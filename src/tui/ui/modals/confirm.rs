@@ -385,7 +385,16 @@ pub(super) fn draw_confirm(frame: &mut Frame, state: &ConfirmState, app: &App) {
     state.viewport.set_drawn(top && forms::contract_fits(area));
     let copy = confirm_copy(state);
     let lines = review_lines(state, &copy, area);
-    let layout = forms::ModalLayout::measure(area, review_rows(&lines));
+    let rows = review_rows(&lines);
+    let layout = forms::ModalLayout::measure(area, rows);
+    let product_subtitle = state
+        .gtt_product
+        .map(|product| format!("Product  {product}"));
+    let subtitle = product_subtitle
+        .as_deref()
+        .filter(|text| text.len() <= usize::from(forms::content_width(area)))
+        .or(state.gtt_product)
+        .unwrap_or(copy.subtitle);
     let Some(layout) = forms::draw_frame(
         frame,
         app,
@@ -394,13 +403,17 @@ pub(super) fn draw_confirm(frame: &mut Frame, state: &ConfirmState, app: &App) {
         Style::default()
             .fg(format::warning())
             .add_modifier(Modifier::BOLD),
-        copy.subtitle,
+        subtitle,
         CONFIRM_TOO_SMALL,
     ) else {
         return;
     };
     draw_review_body(frame, app, &layout, &lines, &state.viewport);
-    forms::draw_footer(frame, app, &layout, confirm_footer(state));
+    let mut footer = *confirm_footer(state);
+    if state.gtt_product.is_some() && rows > layout.body.height {
+        footer.help = &["PgUp/PgDn Scroll"];
+    }
+    forms::draw_footer(frame, app, &layout, &footer);
 }
 
 #[cfg(test)]
@@ -417,6 +430,7 @@ mod render_tests {
     fn mockup_review() -> ConfirmState {
         ConfirmState {
             title: "BUY NSE:INFY".to_string(),
+            gtt_product: None,
             lines: vec![
                 ("Quantity".to_string(), "10".to_string()),
                 ("Order type".to_string(), "LIMIT".to_string()),

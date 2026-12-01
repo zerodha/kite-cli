@@ -767,6 +767,7 @@ impl PendingAction {
 pub struct ConfirmState {
     pub title: String,
     pub lines: Vec<(String, String)>,
+    pub gtt_product: Option<&'static str>,
     pub action: PendingAction,
     pub preview_request: Option<serde_json::Value>,
     pub preview_seq: Option<u64>,
@@ -784,6 +785,7 @@ impl ConfirmState {
         Self {
             title,
             lines,
+            gtt_product: None,
             action,
             preview_request: None,
             preview_seq: None,
@@ -1214,7 +1216,6 @@ fn build_gtt_confirm(
         ("Qty".to_string(), qty.to_string()),
         ("Price".to_string(), format!("{price}")),
         ("Trigger".to_string(), format!("{trigger}")),
-        ("Product".to_string(), product.to_string()),
     ];
     if let Some(points) = trailing_points {
         lines.push(("Trailing".to_string(), format!("{points} points")));
@@ -1225,6 +1226,7 @@ fn build_gtt_confirm(
     Ok(gtt_confirmation(
         modify,
         format!("GTT {} {}", state.side.label(), state.label()),
+        product,
         lines,
         form,
     ))
@@ -1336,7 +1338,6 @@ fn build_gtt_oco_confirm(
             "Target".to_string(),
             format!("trg {} @ {} qty {}", target.0, target.1, target.2),
         ),
-        ("Product".to_string(), product.to_string()),
     ];
     if let Some(points) = trailing_points {
         lines.push(("Trailing".to_string(), format!("{points} points")));
@@ -1350,6 +1351,7 @@ fn build_gtt_oco_confirm(
     Ok(gtt_confirmation(
         modify,
         format!("GTT OCO {} {}", state.side.label(), state.label()),
+        product,
         lines,
         form,
     ))
@@ -1377,10 +1379,11 @@ fn gtt_trailing_points(state: &TicketState) -> Result<Option<f64>, TicketIssue> 
 fn gtt_confirmation(
     modify: Option<i64>,
     title: String,
+    product: &'static str,
     mut lines: Vec<(String, String)>,
     form: Vec<(String, String)>,
 ) -> ConfirmState {
-    match modify {
+    let mut review = match modify {
         Some(trigger_id) => {
             lines.insert(0, ("Trigger ID".to_string(), trigger_id.to_string()));
             ConfirmState::plain(
@@ -1390,7 +1393,9 @@ fn gtt_confirmation(
             )
         }
         None => ConfirmState::plain(title, lines, PendingAction::PlaceGtt { form }),
-    }
+    };
+    review.gtt_product = Some(product);
+    review
 }
 
 const ICEBERG_MIN_EQUITY_VALUE: f64 = 100_000.0;
@@ -1724,6 +1729,7 @@ pub fn build_confirm(
         Ok(ConfirmState {
             title: format!("{} {}", state.side.label(), state.label()),
             lines,
+            gtt_product: None,
             action: PendingAction::Place {
                 variety: fields.variety.to_string(),
                 form,

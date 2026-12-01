@@ -972,6 +972,38 @@ mod render_tests {
     }
 
     #[test]
+    fn gtt_review_keeps_the_product_visible_on_short_terminals() {
+        use super::super::confirm::draw_confirm;
+
+        let app = mockup_app();
+        let mut state = mockup_gtt();
+        state.product = crate::tui::app::product_label_index("MTF");
+
+        for (oco, modify, rows, button) in [
+            (false, None, 10, "[y/Enter Create GTT]"),
+            (true, None, 15, "[y/Enter Create GTT]"),
+            (true, Some(123), 10, "[y/Enter Modify GTT]"),
+        ] {
+            state.gtt_oco = oco;
+            state.gtt_trailing = modify.is_some();
+            state.kind = TicketKind::Gtt { modify };
+            let review = build_confirm(&state, Some(1500.0), 0).expect("GTT review");
+            let render = || modal_ascii(80, rows, |frame| draw_confirm(frame, &review, &app));
+
+            let first = render();
+            assert!(first.contains(button), "{first}");
+            assert!(first.contains("Product  MTF"), "{first}");
+            assert!(first.contains("PgUp/PgDn Scroll"), "{first}");
+
+            review.viewport.page(1);
+            let paged = render();
+            assert_ne!(first, paged, "PageDown should show more of the review");
+            assert!(paged.contains(button), "{paged}");
+            assert!(paged.contains("Product  MTF"), "{paged}");
+        }
+    }
+
+    #[test]
     fn a_form_survives_a_terminal_too_small_to_hold_it() {
         let app = mockup_app();
         let state = mockup_gtt();

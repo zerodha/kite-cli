@@ -481,7 +481,8 @@ mod view_tone_tests {
 
         let none = panel(&app, chart_panel);
         assert!(none.says("Chart unavailable for this row"), "{}", none.text);
-        assert!(none.says("c Close the chart"), "{}", none.text);
+        assert!(none.says("Esc Close the chart"), "{}", none.text);
+        assert!(none.says("Chart · Esc:close"), "{}", none.text);
         normal_tone(&none, "chart with no target");
 
         app.chart_pane
@@ -494,6 +495,12 @@ mod view_tone_tests {
         );
         assert!(
             untokened.says("This row carries no instrument token."),
+            "{}",
+            untokened.text
+        );
+        assert!(untokened.says("Esc Close the chart"), "{}", untokened.text);
+        assert!(
+            untokened.says("NSE:WEIRD · Esc:close"),
             "{}",
             untokened.text
         );

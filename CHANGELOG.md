@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The TUI GTT ticket shows the product it sends. On NSE the Product row used to read `CNC (fixed)` even when it sent MTF.
 - The TUI keeps the GTT product visible while you scroll the review. On short terminals, the review shows the keys for scrolling.
+- The TUI inline chart title says `Esc:close`. On Positions it used to say `c:close`, but `c` there opens Convert position. Chart headers no longer list `c hide`.
 
 ## [0.2.6] - 2026-11-27
 

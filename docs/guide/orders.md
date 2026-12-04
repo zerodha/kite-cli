@@ -115,7 +115,7 @@ Required flags: `--exchange`, `--tradingsymbol`, `--transaction-type`, `--order-
 | `--product` | `CNC`, `NRML`, `MIS`, `MTF`, `CO`, `BO` |
 | `--validity` | `DAY`, `IOC`, `TTL` |
 
-**Optional flags:** `--price`, `--trigger-price`, `--disclosed-quantity`, `--validity-ttl`, `--iceberg-legs`, `--iceberg-quantity`, `--auction-number`, `--market-protection`, `--autoslice`, and `--tag`. Run `kite orders place --help` for descriptions of each flag.
+**Optional flags:** `--price`, `--trigger-price`, `--disclosed-quantity`, `--validity-ttl`, `--iceberg-legs`, `--iceberg-quantity`, `--auction-number`, `--market-protection`, `--autoslice`, and `--tag`. `MARKET` and `SL-M` orders also need `--market-protection`. Run `kite orders place --help` for descriptions of each flag.
 
 **Parameter validation rules:**
 - Prices must be finite and non-negative.
@@ -124,6 +124,7 @@ Required flags: `--exchange`, `--tradingsymbol`, `--transaction-type`, `--order-
 - Iceberg legs (`--iceberg-legs`) must be between `2` and `50`. `--variety iceberg` needs `--iceberg-legs`, and the iceberg flags need `--variety iceberg`. Without `--iceberg-quantity`, the CLI sends what Kite web does: the quantity split across the legs, rounded up to whole lots of the instrument.
 - `--validity TTL` needs `--validity-ttl`, and `--validity-ttl` needs `--validity TTL`.
 - `--variety auction` needs `--auction-number`.
+- `MARKET` and `SL-M` orders need `--market-protection`: `-1` for Kite's automatic protection, or `1` to `100` percent. Kite rejects these orders without it, and treats `0` as unprotected. See [market protection](https://kite.trade/docs/connect/v3/orders/#market-protection).
 - Order tags (`--tag`) must be `1` to `20` ASCII alphanumeric characters, following the [Kite Connect order parameters specification](https://kite.trade/docs/connect/v3/orders/#regular-order-parameters).
 
 When Kite accepts the order:

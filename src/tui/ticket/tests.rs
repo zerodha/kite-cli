@@ -1311,6 +1311,34 @@ fn an_exact_mouse_choice_and_a_keyboard_walk_agree() {
 }
 
 #[test]
+fn switching_to_market_or_sl_m_turns_market_protection_on() {
+    let sends_protection = |state: &TicketState| {
+        place_form(build_confirm(state, None, 0).unwrap().action)
+            .contains(&("market_protection".to_string(), "-1".to_string()))
+    };
+    let mut state = ticket();
+    state.select(TicketField::OrderType, ControlIntent::Option(0), NO_SEED);
+    assert_eq!(state.order_type, OrderType::Market);
+    assert!(state.market_protection);
+    assert!(sends_protection(&state));
+
+    // The user can still turn it off, and re-selecting MARKET keeps that.
+    state.select(TicketField::Protection, ControlIntent::Option(0), NO_SEED);
+    assert!(!state.market_protection);
+    state.select(TicketField::OrderType, ControlIntent::Option(0), NO_SEED);
+    assert!(!state.market_protection);
+    assert!(!sends_protection(&state));
+
+    state.select(TicketField::OrderType, ControlIntent::Option(1), NO_SEED);
+    assert!(!state.market_protection, "LIMIT carries no protection");
+    state.trigger = "1500.00".to_string();
+    state.select(TicketField::OrderType, ControlIntent::Option(3), NO_SEED);
+    assert_eq!(state.order_type, OrderType::SlM);
+    assert!(state.market_protection);
+    assert!(sends_protection(&state));
+}
+
+#[test]
 fn clicking_the_selected_option_changes_nothing() {
     let mut state = ticket();
     state.order_type = OrderType::Limit; // LIMIT

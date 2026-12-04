@@ -527,17 +527,33 @@ mod tests {
                 "--price must be greater than 0 for LIMIT and SL orders",
             ),
             (
-                &["--order-type", "sl-m", "--trigger-price", "0"],
+                &[
+                    "--order-type",
+                    "sl-m",
+                    "--trigger-price",
+                    "0",
+                    "--market-protection",
+                    "-1",
+                ],
                 "--trigger-price must be greater than 0 for SL and SL-M orders",
             ),
             (
-                &["--order-type", "MARKET", "--validity-ttl", "5"],
+                &[
+                    "--order-type",
+                    "MARKET",
+                    "--market-protection",
+                    "-1",
+                    "--validity-ttl",
+                    "5",
+                ],
                 "--validity-ttl requires --validity TTL",
             ),
             (
                 &[
                     "--order-type",
                     "MARKET",
+                    "--market-protection",
+                    "-1",
                     "--validity",
                     "DAY",
                     "--validity-ttl",
@@ -546,11 +562,25 @@ mod tests {
                 "--validity-ttl requires --validity TTL",
             ),
             (
-                &["--order-type", "MARKET", "--iceberg-legs", "3"],
+                &[
+                    "--order-type",
+                    "MARKET",
+                    "--market-protection",
+                    "-1",
+                    "--iceberg-legs",
+                    "3",
+                ],
                 "--iceberg-legs and --iceberg-quantity require --variety iceberg",
             ),
             (
-                &["--order-type", "MARKET", "--iceberg-quantity", "25"],
+                &[
+                    "--order-type",
+                    "MARKET",
+                    "--market-protection",
+                    "-1",
+                    "--iceberg-quantity",
+                    "25",
+                ],
                 "--iceberg-legs and --iceberg-quantity require --variety iceberg",
             ),
         ] {
@@ -578,8 +608,15 @@ mod tests {
     #[test]
     fn complete_orders_pass_validation() {
         for extra in [
-            &["--order-type", "MARKET"][..],
-            &["--order-type", "MARKET", "--price", "0"],
+            &["--order-type", "MARKET", "--market-protection", "-1"][..],
+            &[
+                "--order-type",
+                "MARKET",
+                "--market-protection",
+                "3",
+                "--price",
+                "0",
+            ],
             &["--order-type", "LIMIT", "--price", "100"],
             &[
                 "--order-type",
@@ -589,10 +626,19 @@ mod tests {
                 "--trigger-price",
                 "99",
             ],
-            &["--order-type", "SL-M", "--trigger-price", "99"],
+            &[
+                "--order-type",
+                "SL-M",
+                "--trigger-price",
+                "99",
+                "--market-protection",
+                "-1",
+            ],
             &[
                 "--order-type",
                 "MARKET",
+                "--market-protection",
+                "-1",
                 "--validity",
                 "ttl",
                 "--validity-ttl",
@@ -601,6 +647,8 @@ mod tests {
             &[
                 "--order-type",
                 "MARKET",
+                "--market-protection",
+                "-1",
                 "--variety",
                 "ICEBERG",
                 "--iceberg-legs",

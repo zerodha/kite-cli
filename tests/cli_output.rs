@@ -2483,7 +2483,14 @@ fn order_dry_runs_refuse_flags_that_contradict_each_other() {
             "error: --price must be greater than 0 for LIMIT and SL orders\n",
         ),
         (
-            vec!["--order-type", "SL-M", "--trigger-price", "0"],
+            vec![
+                "--order-type",
+                "SL-M",
+                "--trigger-price",
+                "0",
+                "--market-protection",
+                "-1",
+            ],
             "error: --trigger-price must be greater than 0 for SL and SL-M orders\n",
         ),
         (

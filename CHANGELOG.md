@@ -9,6 +9,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The TUI GTT ticket shows the product it sends. On NSE the Product row used to read `CNC (fixed)` even when it sent MTF.
 - The TUI keeps the GTT product visible while you scroll the review. On short terminals, the review shows the keys for scrolling.
+- `kite orders place` refuses a MARKET or SL-M order without `--market-protection`, and `kite orders place` and `kite orders modify` refuse `--market-protection 0`. Kite rejects both. Pass `-1` for Kite's automatic protection or `1` to `100` percent.
+- The TUI order ticket turns market protection on (automatic) for MARKET and SL-M orders, which Kite rejects without it. It used to start off, so these orders failed unless you switched it on. You can still turn it off.
 
 ## [0.2.6] - 2026-11-27
 

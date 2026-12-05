@@ -523,9 +523,9 @@ impl TicketState {
             return;
         };
         self.order_type = ORDER_TYPES[next];
-        if !self.market_protection_enabled() {
-            self.market_protection = false;
-        }
+        // Kite rejects MARKET and SL-M orders sent without protection, so
+        // switching to either turns it on.
+        self.market_protection = self.market_protection_enabled();
         self.clear_issue(TicketField::OrderType);
     }
 

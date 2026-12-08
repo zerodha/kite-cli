@@ -429,10 +429,12 @@ fn regular_execution_items(state: &TicketState, wide: bool) -> Vec<forms::FormIt
                 state,
                 TicketField::Protection,
                 "Protection",
-                "Off",
+                "CAS",
                 "auto",
                 state.market_protection,
             ));
+        } else if state.market_protection_enabled() {
+            items.push(fixed("Protection", "auto".to_string(), "required"));
         }
         items.push(segments(
             state,
@@ -1059,6 +1061,28 @@ mod render_tests {
             "{text}"
         );
         assert!(text.contains("[Enter Review]"), "{text}");
+    }
+
+    #[test]
+    fn only_cash_market_tickets_offer_the_closing_auction_choice() {
+        use kiteconnect::OrderType;
+
+        let app = test_app();
+        for (exchange, kind, offers_cas) in [
+            ("NSE", OrderType::Market, true),
+            ("NSE", OrderType::SlM, false),
+            ("NFO", OrderType::Market, false),
+        ] {
+            let mut state = ticket(exchange, 0);
+            state.order_type = kind;
+            state.market_protection = true;
+            let text = rendered_text(100, 32, |frame| draw_ticket(frame, &state, &app));
+            assert!(text.contains("Protection"), "{text}");
+            assert_eq!(text.contains("CAS"), offers_cas, "{text}");
+            if !offers_cas {
+                assert!(text.contains("required"), "{text}");
+            }
+        }
     }
 
     #[test]

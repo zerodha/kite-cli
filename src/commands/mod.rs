@@ -124,7 +124,7 @@ mod tests {
         std::fs::write(&path, "{invalid json").unwrap();
         for (args, method, endpoint) in [
             (
-                "orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY --order-type MARKET --quantity 1 --product CNC",
+                "orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY --order-type MARKET --quantity 1 --product CNC --market-protection -1",
                 "POST",
                 "/orders/regular",
             ),

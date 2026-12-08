@@ -2470,6 +2470,67 @@ fn invalid_order_and_market_arguments_fail_before_a_request() {
 }
 
 #[test]
+fn closing_auction_market_orders_omit_protection_and_other_market_orders_require_it() {
+    let setup = Setup::new();
+    let binary = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let writes = setup.server.mock(|when, then| {
+        when.path_prefix("/orders");
+        then.status(500);
+    });
+    for (exchange, kind, extra, allowed) in [
+        ("NSE", "MARKET", &[][..], true),
+        ("BSE", "MARKET", &[][..], true),
+        ("NFO", "MARKET", &[][..], false),
+        ("NSE", "SL-M", &["--trigger-price", "1500"][..], false),
+        ("NSE", "MARKET", &["--variety", "amo"][..], false),
+    ] {
+        let mut args = vec![
+            "orders",
+            "place",
+            "--exchange",
+            exchange,
+            "--tradingsymbol",
+            "INFY",
+            "--transaction-type",
+            "BUY",
+            "--order-type",
+            kind,
+            "--quantity",
+            "1",
+            "--product",
+            "CNC",
+            "--market-protection",
+            "0",
+        ];
+        args.extend(extra);
+        if allowed {
+            let result = setup.run(binary, &args, true);
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let output: Value = serde_json::from_slice(&result.stdout).unwrap();
+            let form = output["body"]["form"].as_object().unwrap();
+            assert_eq!(form["order_type"], "MARKET");
+            assert!(!form.contains_key("market_protection"), "{form:?}");
+        } else {
+            for confirm in [false, true] {
+                let mut args = args.clone();
+                if confirm {
+                    args.push("--confirm");
+                }
+                let result = setup.run(binary, &args, false);
+                let stderr = String::from_utf8_lossy(&result.stderr);
+                assert!(!result.status.success());
+                assert!(stderr.contains("closing auction"), "{stderr}");
+            }
+        }
+    }
+    writes.assert_calls(0);
+}
+
+#[test]
 fn order_dry_runs_refuse_flags_that_contradict_each_other() {
     let setup = Setup::new();
     let binary = Path::new(env!("CARGO_BIN_EXE_kite"));
@@ -2483,7 +2544,14 @@ fn order_dry_runs_refuse_flags_that_contradict_each_other() {
             "error: --price must be greater than 0 for LIMIT and SL orders\n",
         ),
         (
-            vec!["--order-type", "SL-M", "--trigger-price", "0"],
+            vec![
+                "--order-type",
+                "SL-M",
+                "--trigger-price",
+                "0",
+                "--market-protection",
+                "-1",
+            ],
             "error: --trigger-price must be greater than 0 for SL and SL-M orders\n",
         ),
         (

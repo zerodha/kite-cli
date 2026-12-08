@@ -240,7 +240,7 @@ pub enum OrdersCommands {
     },
     /// Place an order. Dry-runs unless --confirm is provided.
     #[command(
-        after_long_help = "Examples:\n  kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY --order-type MARKET --quantity 1 --product CNC --validity DAY\n  kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY --order-type LIMIT --quantity 1 --product CNC --price 1500 --validity DAY\n\nThe command prints a dry-run request by default. Add --confirm only to place a live order."
+        after_long_help = "Examples:\n  kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY --order-type MARKET --quantity 1 --product CNC --validity DAY --market-protection -1\n  kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY --order-type LIMIT --quantity 1 --product CNC --price 1500 --validity DAY\n\nThe command prints a dry-run request by default. Add --confirm only to place a live order."
     )]
     Place(OrderPlaceArgs),
     /// Modify an open/pending order. Dry-runs unless --confirm is provided.
@@ -576,8 +576,8 @@ pub struct OrderPlaceArgs {
     /// Auction number for auction variety orders.
     #[arg(long, required_if_eq("variety", "auction"))]
     pub auction_number: Option<String>,
-    /// -1 for auto protection, or 0-100 percent.
-    #[arg(long, value_parser = clap::value_parser!(i64).range(-1..=100), allow_hyphen_values = true)]
+    /// Required for MARKET and SL-M. Use -1 for automatic protection, 1-100 percent, or 0 for a closing-auction MARKET order.
+    #[arg(long, value_parser = clap::value_parser!(i64).range(-1..=100), allow_hyphen_values = true, required_if_eq_any([("order_type", "MARKET"), ("order_type", "SL-M")]))]
     pub market_protection: Option<i64>,
     /// Enable autoslice for freeze-quantity orders.
     #[arg(long)]
@@ -1042,7 +1042,46 @@ mod tests {
             );
             assert!(error.to_string().contains(missing), "{extra}");
         }
-        assert!(parse_place("--quantity 75 --order-type MARKET").is_ok());
+        assert!(parse_place("--quantity 75 --order-type MARKET --market-protection -1").is_ok());
+    }
+
+    #[test]
+    fn market_and_slm_orders_need_market_protection_kite_accepts() {
+        use clap::Parser;
+        for extra in [
+            "--quantity 75 --order-type MARKET",
+            "--quantity 75 --order-type market",
+            "--quantity 75 --order-type SL-M --trigger-price 99",
+        ] {
+            let error = parse_place(extra).unwrap_err();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::MissingRequiredArgument,
+                "{extra}"
+            );
+            assert!(error.to_string().contains("--market-protection"), "{extra}");
+        }
+        for value in ["-1", "0", "1", "100"] {
+            let extra = format!("--quantity 75 --order-type MARKET --market-protection={value}");
+            assert!(parse_place(&extra).is_ok(), "{extra}");
+        }
+        assert!(parse_place("--quantity 75 --order-type LIMIT --price 100").is_ok());
+        for value in ["101", "-2", "2.5"] {
+            let extra = format!("--quantity 75 --order-type MARKET --market-protection={value}");
+            assert_eq!(
+                parse_place(&extra).unwrap_err().kind(),
+                clap::error::ErrorKind::ValueValidation,
+                "{extra}"
+            );
+            let modify = format!("kite orders modify --order-id 1 --market-protection={value}");
+            assert_eq!(
+                Cli::try_parse_from(modify.split_whitespace())
+                    .unwrap_err()
+                    .kind(),
+                clap::error::ErrorKind::ValueValidation,
+                "{modify}"
+            );
+        }
     }
 
     #[test]

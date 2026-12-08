@@ -148,6 +148,10 @@ pub fn wire_value<T: DeserializeOwned>(value: &str) -> kiteconnect::Result<T> {
         .map_err(|_| kiteconnect::Error::InvalidInput("invalid order parameter"))
 }
 
+pub(crate) fn is_regular_cash_order(exchange: &str, variety: &str) -> bool {
+    matches!(exchange, "NSE" | "BSE") && variety == "regular"
+}
+
 /// Checks that depend on more than one flag, which clap cannot express.
 ///
 /// # Errors
@@ -159,6 +163,14 @@ pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
     }
     if matches!(args.order_type.as_str(), "SL" | "SL-M") && !positive(args.trigger_price) {
         bail!("--trigger-price must be greater than 0 for SL and SL-M orders");
+    }
+    if args.market_protection == Some(0)
+        && matches!(args.order_type.as_str(), "MARKET" | "SL-M")
+        && !(args.order_type == "MARKET" && is_regular_cash_order(&args.exchange, &args.variety))
+    {
+        bail!(
+            "--market-protection 0 is only for regular NSE or BSE MARKET orders in the closing auction"
+        );
     }
     if args.validity_ttl.is_some() && args.validity.as_deref() != Some("TTL") {
         bail!("--validity-ttl requires --validity TTL");
@@ -201,7 +213,10 @@ pub fn order_place_params(args: &OrderPlaceArgs) -> kiteconnect::Result<OrderPar
         clippy::cast_precision_loss,
         reason = "wire API represents integer market protection as f64"
     )]
-    let market_protection = args.market_protection.map(|value| value as f64);
+    let market_protection = args
+        .market_protection
+        .filter(|value| !(*value == 0 && args.order_type == "MARKET"))
+        .map(|value| value as f64);
     params.market_protection = market_protection;
     params.autoslice = args.autoslice.then_some(true);
     params.tag.clone_from(&args.tag);
@@ -527,17 +542,33 @@ mod tests {
                 "--price must be greater than 0 for LIMIT and SL orders",
             ),
             (
-                &["--order-type", "sl-m", "--trigger-price", "0"],
+                &[
+                    "--order-type",
+                    "sl-m",
+                    "--trigger-price",
+                    "0",
+                    "--market-protection",
+                    "-1",
+                ],
                 "--trigger-price must be greater than 0 for SL and SL-M orders",
             ),
             (
-                &["--order-type", "MARKET", "--validity-ttl", "5"],
+                &[
+                    "--order-type",
+                    "MARKET",
+                    "--market-protection",
+                    "-1",
+                    "--validity-ttl",
+                    "5",
+                ],
                 "--validity-ttl requires --validity TTL",
             ),
             (
                 &[
                     "--order-type",
                     "MARKET",
+                    "--market-protection",
+                    "-1",
                     "--validity",
                     "DAY",
                     "--validity-ttl",
@@ -546,11 +577,25 @@ mod tests {
                 "--validity-ttl requires --validity TTL",
             ),
             (
-                &["--order-type", "MARKET", "--iceberg-legs", "3"],
+                &[
+                    "--order-type",
+                    "MARKET",
+                    "--market-protection",
+                    "-1",
+                    "--iceberg-legs",
+                    "3",
+                ],
                 "--iceberg-legs and --iceberg-quantity require --variety iceberg",
             ),
             (
-                &["--order-type", "MARKET", "--iceberg-quantity", "25"],
+                &[
+                    "--order-type",
+                    "MARKET",
+                    "--market-protection",
+                    "-1",
+                    "--iceberg-quantity",
+                    "25",
+                ],
                 "--iceberg-legs and --iceberg-quantity require --variety iceberg",
             ),
         ] {
@@ -578,8 +623,15 @@ mod tests {
     #[test]
     fn complete_orders_pass_validation() {
         for extra in [
-            &["--order-type", "MARKET"][..],
-            &["--order-type", "MARKET", "--price", "0"],
+            &["--order-type", "MARKET", "--market-protection", "-1"][..],
+            &[
+                "--order-type",
+                "MARKET",
+                "--market-protection",
+                "3",
+                "--price",
+                "0",
+            ],
             &["--order-type", "LIMIT", "--price", "100"],
             &[
                 "--order-type",
@@ -589,10 +641,19 @@ mod tests {
                 "--trigger-price",
                 "99",
             ],
-            &["--order-type", "SL-M", "--trigger-price", "99"],
+            &[
+                "--order-type",
+                "SL-M",
+                "--trigger-price",
+                "99",
+                "--market-protection",
+                "-1",
+            ],
             &[
                 "--order-type",
                 "MARKET",
+                "--market-protection",
+                "-1",
                 "--validity",
                 "ttl",
                 "--validity-ttl",
@@ -601,6 +662,8 @@ mod tests {
             &[
                 "--order-type",
                 "MARKET",
+                "--market-protection",
+                "-1",
                 "--variety",
                 "ICEBERG",
                 "--iceberg-legs",

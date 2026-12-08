@@ -125,7 +125,7 @@ impl App {
             freeze_quantity: freeze_qty,
             max_order_quantity: max_order_qty,
             autoslice: prefs.is_some_and(|p| p.autoslice),
-            market_protection: false,
+            market_protection: true,
             variety: 0,
             iceberg_legs: "2".to_string(),
         })));
@@ -385,9 +385,12 @@ impl App {
 mod tests {
     use super::super::super::test_support::{master_inst, sample_order, test_app};
     use super::super::super::{App, Modal, Side};
+    use crate::tui::app::modals::TicketPrefs;
+    use crate::tui::app::segment_class;
     use crate::tui::data::{DataEvent, Order};
     use crate::tui::instruments::InstrumentStore;
     use crate::tui::ticket::{PendingAction, build_confirm};
+    use kiteconnect::OrderType;
     use std::sync::Arc;
 
     fn cds_order() -> Order {
@@ -429,6 +432,41 @@ mod tests {
             Some(83.1225),
             Some(5),
         );
+    }
+
+    #[test]
+    fn a_fresh_market_ticket_sends_market_protection() {
+        let mut app = test_app();
+        app.on_data(DataEvent::Instruments(Ok(Arc::new(InstrumentStore::new(
+            vec![master_inst("NSE", "NSE", "INFY", 408_065)],
+        )))));
+        app.ticket_prefs.insert(
+            segment_class("NSE"),
+            TicketPrefs {
+                product: 0,
+                autoslice: false,
+                order_type: OrderType::Market,
+                validity: 0,
+                validity_ttl: 0,
+            },
+        );
+        app.open_ticket(
+            Side::Buy,
+            "NSE".to_string(),
+            "INFY".to_string(),
+            408_065,
+            1,
+            Some("CNC"),
+        );
+        let Some(Modal::Ticket(state)) = app.modals.last() else {
+            panic!("the ticket opens");
+        };
+        assert_eq!(state.order_type, OrderType::Market);
+        let PendingAction::Place { form, .. } = build_confirm(state, None, 0).unwrap().action
+        else {
+            panic!("expected a place");
+        };
+        assert!(form.contains(&("market_protection".to_string(), "-1".to_string())));
     }
 
     #[test]

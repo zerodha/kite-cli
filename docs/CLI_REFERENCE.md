@@ -445,7 +445,7 @@ Options:
           Auction number for auction variety orders
 
       --market-protection <MARKET_PROTECTION>
-          -1 for auto protection, or 0-100 percent
+          Required for MARKET and SL-M. Use -1 for automatic protection, 1-100 percent, or 0 for a closing-auction MARKET order
 
       --autoslice
           Enable autoslice for freeze-quantity orders
@@ -470,7 +470,7 @@ Global options:
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
 Examples:
-  kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY --order-type MARKET --quantity 1 --product CNC --validity DAY
+  kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY --order-type MARKET --quantity 1 --product CNC --validity DAY --market-protection -1
   kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY --order-type LIMIT --quantity 1 --product CNC --price 1500 --validity DAY
 
 The command prints a dry-run request by default. Add --confirm only to place a live order.

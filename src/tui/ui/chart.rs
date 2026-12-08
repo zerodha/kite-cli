@@ -33,13 +33,7 @@ const TICK_GLYPH: char = '╷';
 const LINE_GLYPH: &str = "─";
 const BAND_GLYPH: &str = "╌";
 const CROSSHAIR: &str = "┊";
-const TITLE_HINTS: &[&str] = &[
-    "c hide",
-    "i interval",
-    "I indicator",
-    "h/l scan",
-    "v volume",
-];
+const TITLE_HINTS: &[&str] = &["i interval", "I indicator", "h/l scan", "v volume"];
 const TITLE_HINT_SEP: &str = " · ";
 
 fn candle_window(candles_len: usize, slots: usize, cursor: Option<usize>) -> (usize, usize) {

@@ -78,11 +78,11 @@ pub(super) fn draw_chart_panel(
         state_panel(
             frame,
             area,
-            " Chart · c:close ",
+            " Chart · Esc:close ",
             ui::MessageTone::Normal,
             "Chart unavailable for this row",
             None,
-            Some("c Close the chart"),
+            Some("Esc Close the chart"),
         );
         return;
     };
@@ -90,16 +90,16 @@ pub(super) fn draw_chart_panel(
         state_panel(
             frame,
             area,
-            &format!(" {} · c:close ", target.label()),
+            &format!(" {} · Esc:close ", target.label()),
             ui::MessageTone::Normal,
             "Historical chart unavailable",
             Some("This row carries no instrument token."),
-            Some("c Close the chart"),
+            Some("Esc Close the chart"),
         );
         return;
     }
     let block = ui::panel(format!(
-        " {} · {} · c:close ",
+        " {} · {} · Esc:close ",
         target.label(),
         chart.interval().label()
     ));

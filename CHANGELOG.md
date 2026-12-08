@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The TUI GTT ticket shows the product it sends. On NSE the Product row used to read `CNC (fixed)` even when it sent MTF.
 - The TUI keeps the GTT product visible while you scroll the review. On short terminals, the review shows the keys for scrolling.
+- TUI charts keep adding live NFO and BFO ticks to candles until 15:45, when equity derivatives close from 7 December 2026. They were taken to close with the cash market at 15:30, so since the closing auction session began on 3 August 2026 the chart stopped forming candles before F&O trading ended while the LTP kept moving.
 - The TUI inline chart title says `Esc:close`. On Positions it used to say `c:close`, but `c` there opens Convert position. Chart headers no longer list `c hide`.
 
 ## [0.2.6] - 2026-11-27

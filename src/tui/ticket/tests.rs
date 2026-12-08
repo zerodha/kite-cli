@@ -1322,7 +1322,7 @@ fn switching_to_market_or_sl_m_turns_market_protection_on() {
     assert!(state.market_protection);
     assert!(sends_protection(&state));
 
-    // The user can still turn it off, and re-selecting MARKET keeps that.
+    // Re-selecting MARKET keeps the closing-auction choice.
     state.select(TicketField::Protection, ControlIntent::Option(0), NO_SEED);
     assert!(!state.market_protection);
     state.select(TicketField::OrderType, ControlIntent::Option(0), NO_SEED);
@@ -1336,6 +1336,51 @@ fn switching_to_market_or_sl_m_turns_market_protection_on() {
     assert_eq!(state.order_type, OrderType::SlM);
     assert!(state.market_protection);
     assert!(sends_protection(&state));
+}
+
+#[test]
+fn closing_auction_is_the_only_market_ticket_without_protection() {
+    for (exchange, kind, variety, closing_auction) in [
+        ("NSE", OrderType::Market, 0, true),
+        ("BSE", OrderType::Market, 0, true),
+        ("NFO", OrderType::Market, 0, false),
+        ("NSE", OrderType::SlM, 0, false),
+        ("NSE", OrderType::Market, 2, false),
+    ] {
+        let mut state = ticket();
+        state.exchange = exchange.into();
+        state.variety = variety;
+        if exchange == "NFO" {
+            state.product = 2; // NRML
+        }
+        if variety == 2 {
+            state.product = 1; // MIS
+        }
+        let order_type = if kind == OrderType::SlM { 3 } else { 0 };
+        state.select(
+            TicketField::OrderType,
+            ControlIntent::Option(order_type),
+            NO_SEED,
+        );
+        state.trigger = "1500.00".into();
+        state.select(TicketField::Protection, ControlIntent::Option(0), NO_SEED);
+        let review = build_confirm(&state, None, 0).unwrap();
+        let form = place_form(review.action);
+        let value = form.iter().find(|(key, _)| key == "market_protection");
+        assert_eq!(
+            value.map(|(_, value)| value.as_str()),
+            if closing_auction { None } else { Some("-1") },
+            "{exchange} {kind} variety {variety}"
+        );
+        if closing_auction {
+            assert!(
+                review
+                    .lines
+                    .iter()
+                    .any(|(key, value)| key == "Protection" && value.contains("closing auction"))
+            );
+        }
+    }
 }
 
 #[test]

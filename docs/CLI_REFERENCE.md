@@ -445,7 +445,7 @@ Options:
           Auction number for auction variety orders
 
       --market-protection <MARKET_PROTECTION>
-          Required for MARKET and SL-M orders: -1 for auto protection, or 1-100 percent
+          Required for MARKET and SL-M. Use -1 for automatic protection, 1-100 percent, or 0 for a closing-auction MARKET order
 
       --autoslice
           Enable autoslice for freeze-quantity orders
@@ -519,7 +519,7 @@ Options:
           New TTL validity in minutes. Used only when --validity TTL
 
       --market-protection <MARKET_PROTECTION>
-          -1 for automatic protection, or 1 to 100 percent
+          -1 for automatic protection, or 0 to 100 percent
 
       --dry-run
           Show the request without sending it

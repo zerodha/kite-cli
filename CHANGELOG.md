@@ -9,8 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The TUI GTT ticket shows the product it sends. On NSE the Product row used to read `CNC (fixed)` even when it sent MTF.
 - The TUI keeps the GTT product visible while you scroll the review. On short terminals, the review shows the keys for scrolling.
-- `kite orders place` refuses a MARKET or SL-M order without `--market-protection`, and `kite orders place` and `kite orders modify` refuse `--market-protection 0`. Kite rejects both. Pass `-1` for Kite's automatic protection or `1` to `100` percent.
-- The TUI order ticket turns market protection on (automatic) for MARKET and SL-M orders, which Kite rejects without it. It used to start off, so these orders failed unless you switched it on. You can still turn it off.
+- TUI charts keep adding live NFO and BFO ticks to candles until 15:45, when equity derivatives close from 7 December 2026. They were taken to close with the cash market at 15:30, so since the closing auction session began on 3 August 2026 the chart stopped forming candles before F&O trading ended while the LTP kept moving.
+- The TUI inline chart title says `Esc:close`. On Positions it used to say `c:close`, but `c` there opens Convert position. Chart headers no longer list `c hide`.
+- `kite orders place` requires an explicit market protection choice for MARKET and SL-M orders. Use `-1` for automatic protection or `1` to `100` percent. Use `0` for an eligible regular NSE or BSE MARKET order in the closing auction.
+- The TUI defaults new MARKET and SL-M tickets to automatic protection. Regular NSE and BSE MARKET tickets offer a closing-auction choice that omits protection.
 
 ## [0.2.6] - 2026-11-27
 

@@ -5,6 +5,7 @@ use crate::tui::app::{
 };
 use crate::tui::data::{CancelOrderTarget, MarginPreview, Position};
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
+use crate::util::is_regular_cash_order;
 use crossterm::event::KeyCode;
 use kiteconnect::OrderType;
 
@@ -346,11 +347,17 @@ impl TicketState {
             .is_none_or(|target| target.quantity_editable)
     }
 
-    fn market_protection_enabled(&self) -> bool {
+    pub(in crate::tui) fn market_protection_enabled(&self) -> bool {
         !self.is_gtt()
             && !self.is_auction()
             && self.modify.is_none()
             && matches!(self.order_type, OrderType::Market | OrderType::SlM)
+    }
+
+    fn offers_closing_auction(&self) -> bool {
+        self.market_protection_enabled()
+            && self.order_type == OrderType::Market
+            && is_regular_cash_order(&self.exchange, self.active_variety())
     }
 
     pub fn visible_fields(&self) -> Vec<TicketField> {
@@ -409,7 +416,7 @@ impl TicketState {
                 fields.push(F::Autoslice);
             }
         }
-        if self.market_protection_enabled() {
+        if self.offers_closing_auction() {
             fields.push(F::Protection);
         }
         fields.push(F::Variety);
@@ -483,7 +490,7 @@ impl TicketState {
                 }
             }
             TicketField::Protection => {
-                if self.market_protection_enabled()
+                if self.offers_closing_auction()
                     && let Some(next) = intent.pick(usize::from(self.market_protection), 2)
                 {
                     self.market_protection = next == 1;
@@ -523,8 +530,6 @@ impl TicketState {
             return;
         };
         self.order_type = ORDER_TYPES[next];
-        // Kite rejects MARKET and SL-M orders sent without protection, so
-        // switching to either turns it on.
         self.market_protection = self.market_protection_enabled();
         self.clear_issue(TicketField::OrderType);
     }
@@ -1645,8 +1650,13 @@ fn regular_confirmation_lines(
     if state.modify.is_none() && state.effective_autoslice() {
         lines.push(("Autoslice".to_string(), "on".to_string()));
     }
-    if state.modify.is_none() && fields.protection {
-        lines.push(("Protection".to_string(), "automatic".to_string()));
+    if state.market_protection_enabled() {
+        let protection = if fields.protection {
+            "automatic"
+        } else {
+            "Off (closing auction only)"
+        };
+        lines.push(("Protection".to_string(), protection.to_string()));
     }
     if state.modify.is_none() && fields.variety != "regular" {
         lines.push(("Variety".to_string(), fields.variety.to_ascii_uppercase()));
@@ -1697,7 +1707,8 @@ pub fn build_confirm(
         } else {
             state.active_variety()
         },
-        protection: state.market_protection && state.market_protection_enabled(),
+        protection: state.market_protection_enabled()
+            && (state.market_protection || !state.offers_closing_auction()),
     };
     let form = regular_order_form(state, &fields);
     let mut lines = regular_confirmation_lines(state, &fields);

@@ -366,7 +366,10 @@ pub fn exchange_session_open(exchange: &str, unix_secs: u64) -> bool {
     }
     let sod = (unix_secs + 19_800) % 86_400;
     let (open, close) = match exchange {
-        "NSE" | "BSE" | "NFO" | "BFO" => (9 * 3600 + 15 * 60, 15 * 3600 + 30 * 60),
+        "NSE" | "BSE" => (9 * 3600 + 15 * 60, 15 * 3600 + 30 * 60),
+        // Equity derivatives trade until 15:45, past the cash close (SEBI
+        // circular of 15 Oct 2026).
+        "NFO" | "BFO" => (9 * 3600 + 15 * 60, 15 * 3600 + 45 * 60),
         "CDS" | "BCD" => (9 * 3600, 17 * 3600),
         // Commodities close at 23:30 while the US observes daylight saving
         // time and at 23:55 otherwise.
@@ -1038,5 +1041,23 @@ mod tests {
         assert!(!exchange_session_open("MCX", ist(2026, 11, 23, 8, 59, 59)));
         assert!(exchange_session_open("MCX", ist(2026, 11, 23, 9, 0, 0)));
         assert!(!exchange_session_open("MCX", ist(2026, 11, 21, 23, 45, 0)));
+    }
+
+    #[test]
+    fn equity_derivatives_trade_past_the_cash_close() {
+        // SEBI, 15 Oct 2026: index and stock derivatives trade until 15:45.
+        for exchange in ["NFO", "BFO"] {
+            let open = |unix_secs| exchange_session_open(exchange, unix_secs);
+            assert!(open(ist(2026, 12, 7, 15, 30, 0)));
+            assert!(open(ist(2026, 12, 7, 15, 44, 59)));
+            assert!(!open(ist(2026, 12, 7, 15, 45, 0)));
+            assert!(open(ist(2027, 3, 10, 15, 44, 59)));
+        }
+        // The cash market, the open and weekends are unchanged.
+        assert!(!exchange_session_open("NSE", ist(2026, 12, 7, 15, 30, 0)));
+        assert!(!exchange_session_open("BSE", ist(2026, 12, 7, 15, 30, 0)));
+        assert!(!exchange_session_open("NFO", ist(2026, 12, 7, 9, 14, 59)));
+        assert!(exchange_session_open("NFO", ist(2026, 12, 7, 9, 15, 0)));
+        assert!(!exchange_session_open("NFO", ist(2026, 12, 5, 15, 35, 0)));
     }
 }

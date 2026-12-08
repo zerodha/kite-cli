@@ -125,7 +125,6 @@ impl App {
             freeze_quantity: freeze_qty,
             max_order_quantity: max_order_qty,
             autoslice: prefs.is_some_and(|p| p.autoslice),
-            // Kite rejects MARKET and SL-M orders sent without protection.
             market_protection: true,
             variety: 0,
             iceberg_legs: "2".to_string(),

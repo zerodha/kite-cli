@@ -744,6 +744,36 @@ mod pane_input_tests {
             "no 5m in the title"
         );
     }
+
+    #[test]
+    fn the_inline_title_names_esc_and_chart_headers_omit_c_hide() {
+        use crate::tui::ui::chrome_tests::{root_buffer, row};
+        let _guard = settings::theme_guard(Theme::DEFAULT);
+        let render_chart = |app: &App, title: &str| {
+            let (width, height) = SIZES[1];
+            let buffer = root_buffer(app, width, height);
+            let mut rows = (0..height).map(|y| row(&buffer, y));
+            let title_row = rows
+                .find(|line| line.contains(title))
+                .unwrap_or_else(|| panic!("missing chart title: {title}"));
+            let header = rows.next().expect("missing chart header below the title");
+            (title_row, header)
+        };
+
+        let mut app = positions_app();
+        app.open_chart_panel_for_test(PaneId::PortfolioPositions);
+        let (title, inline_header) = render_chart(&app, "NSE:GAINER · 5m");
+        assert!(title.contains(" · Esc:close "), "{title}");
+        assert!(!title.contains(" c:close"), "{title}");
+
+        let mut app = watch_app();
+        app.set_pane(PaneId::TradingChart);
+        let (_, full_header) = render_chart(&app, "Chart | NSE:INFY | 5m");
+        for header in [inline_header, full_header] {
+            assert!(header.contains("(i interval"), "{header}");
+            assert!(!header.contains("c hide"), "{header}");
+        }
+    }
 }
 
 #[cfg(test)]

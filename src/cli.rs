@@ -447,16 +447,6 @@ fn parse_order_quantity(raw: &str) -> Result<i64, String> {
         .ok_or_else(|| "quantity must be a positive integer".to_string())
 }
 
-fn parse_market_protection(raw: &str) -> Result<i64, String> {
-    raw.parse::<i64>()
-        .ok()
-        .filter(|percent| *percent == -1 || (1..=100).contains(percent))
-        .ok_or_else(|| {
-            "market protection must be -1 (automatic) or 1 to 100 percent; Kite rejects 0"
-                .to_string()
-        })
-}
-
 fn parse_order_tag(raw: &str) -> Result<String, String> {
     if raw.is_empty() || raw.len() > 20 || !raw.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
         return Err("order tag must contain 1 to 20 ASCII letters or digits".to_string());
@@ -586,8 +576,8 @@ pub struct OrderPlaceArgs {
     /// Auction number for auction variety orders.
     #[arg(long, required_if_eq("variety", "auction"))]
     pub auction_number: Option<String>,
-    /// Required for MARKET and SL-M orders: -1 for auto protection, or 1-100 percent.
-    #[arg(long, value_parser = parse_market_protection, allow_hyphen_values = true, required_if_eq_any([("order_type", "MARKET"), ("order_type", "SL-M")]))]
+    /// Required for MARKET and SL-M. Use -1 for automatic protection, 1-100 percent, or 0 for a closing-auction MARKET order.
+    #[arg(long, value_parser = clap::value_parser!(i64).range(-1..=100), allow_hyphen_values = true, required_if_eq_any([("order_type", "MARKET"), ("order_type", "SL-M")]))]
     pub market_protection: Option<i64>,
     /// Enable autoslice for freeze-quantity orders.
     #[arg(long)]
@@ -632,8 +622,8 @@ pub struct OrderModifyArgs {
     /// New TTL validity in minutes. Used only when --validity TTL.
     #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
     pub validity_ttl: Option<i64>,
-    /// -1 for automatic protection, or 1 to 100 percent.
-    #[arg(long, value_parser = parse_market_protection, allow_hyphen_values = true)]
+    /// -1 for automatic protection, or 0 to 100 percent.
+    #[arg(long, value_parser = clap::value_parser!(i64).range(-1..=100), allow_hyphen_values = true)]
     pub market_protection: Option<i64>,
     #[command(flatten)]
     pub confirm: ConfirmArgs,
@@ -1071,12 +1061,12 @@ mod tests {
             );
             assert!(error.to_string().contains("--market-protection"), "{extra}");
         }
-        for value in ["-1", "1", "100"] {
+        for value in ["-1", "0", "1", "100"] {
             let extra = format!("--quantity 75 --order-type MARKET --market-protection={value}");
             assert!(parse_place(&extra).is_ok(), "{extra}");
         }
         assert!(parse_place("--quantity 75 --order-type LIMIT --price 100").is_ok());
-        for value in ["0", "101", "-2", "2.5"] {
+        for value in ["101", "-2", "2.5"] {
             let extra = format!("--quantity 75 --order-type MARKET --market-protection={value}");
             assert_eq!(
                 parse_place(&extra).unwrap_err().kind(),

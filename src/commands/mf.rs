@@ -83,9 +83,9 @@ pub async fn handle(rt: &Runtime, command: MfCommands) -> Result<Output> {
                     }
                 }
             }
-            render::records(&value, columns, doc);
+            render::mf_records(&value, columns, doc);
         } else {
-            render::records(value, columns, doc);
+            render::mf_records(value, columns, doc);
         }
     }))
 }
@@ -120,6 +120,40 @@ async fn instruments(rt: &Runtime, args: MfInstrumentDumpArgs) -> Result<Output>
     let (records, truncated) = csv_records(&csv, args.limit)?;
     Ok(Output::view(
         json!({ "endpoint": "/mf/instruments", "format": "csv", "limit": args.limit, "truncated": truncated, "records": records }),
-        |value, doc| render::records(value, INSTRUMENT_COLUMNS, doc),
+        |value, doc| render::mf_records(value, INSTRUMENT_COLUMNS, doc),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instrument_tables_render_csv_with_mf_precision() {
+        let csv = concat!(
+            "tradingsymbol,name,minimum_purchase_amount,minimum_redemption_quantity,last_price\n",
+            "MOCK,Mock Fund,500,0.001,2081.4984\n",
+        );
+        let (records, _) = csv_records(csv, 0).unwrap();
+        let matches = search_csv(csv, "Mock", 0).unwrap();
+
+        for value in [json!({"records": records}), json!({"matches": matches})] {
+            let mut doc = render::Doc::default();
+            render::mf_records(&value, INSTRUMENT_COLUMNS, &mut doc);
+            let mut out = Vec::new();
+            doc.write(
+                &mut out,
+                render::Term::default(),
+                &mut Vec::new(),
+                render::Term::default(),
+            )
+            .unwrap();
+            let text = String::from_utf8(out).unwrap();
+            let row: Vec<_> = text.lines().nth(1).unwrap().split_whitespace().collect();
+            assert_eq!(
+                row,
+                ["MOCK", "Mock", "Fund", "500.00", "0.001", "2,081.4984"]
+            );
+        }
+    }
 }

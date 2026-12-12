@@ -577,23 +577,26 @@ pub(crate) fn field(value: &Value, key: &str) -> Cell {
 }
 pub(crate) fn price(value: f64, exchange: &str) -> Cell {
     if matches!(exchange, "CDS" | "BCD") {
-        let fixed = format!("{:.4}", value.abs());
-        let (whole, fraction) = fixed.split_once('.').unwrap_or((&fixed, "0000"));
-        let grouped = whole
-            .parse::<u64>()
-            .map_or_else(|_| whole.into(), format::group_indian);
-        format!(
-            "{}{grouped}.{fraction}",
-            if value < 0.0 && fixed != "0.0000" {
-                "-"
-            } else {
-                ""
-            }
-        )
-        .into()
+        fixed_decimal(value, 4)
     } else {
         format::price(value).into()
     }
+}
+fn fixed_decimal(value: f64, precision: usize) -> Cell {
+    let fixed = format!("{:.precision$}", value.abs());
+    let (whole, fraction) = fixed.split_once('.').unwrap_or((&fixed, "0000"));
+    let grouped = whole
+        .parse::<u64>()
+        .map_or_else(|_| whole.into(), format::group_indian);
+    format!(
+        "{}{grouped}.{fraction}",
+        if value < 0.0 && !fixed.trim_matches(['0', '.']).is_empty() {
+            "-"
+        } else {
+            ""
+        }
+    )
+    .into()
 }
 pub(crate) fn price_field(value: &Value, key: &str) -> Cell {
     nullable_price(&value[key], s(value, "exchange"))
@@ -668,6 +671,14 @@ fn flatten(prefix: &str, value: &Value, fields: &mut Vec<(String, Cell)>) {
 }
 
 pub(crate) fn records(value: &Value, columns: &[&str], doc: &mut Doc) {
+    records_with_precision(value, columns, doc, false);
+}
+
+pub(crate) fn mf_records(value: &Value, columns: &[&str], doc: &mut Doc) {
+    records_with_precision(value, columns, doc, true);
+}
+
+fn records_with_precision(value: &Value, columns: &[&str], doc: &mut Doc, mutual_fund: bool) {
     let value = value
         .get("matches")
         .or_else(|| value.get("records"))
@@ -725,6 +736,16 @@ pub(crate) fn records(value: &Value, columns: &[&str], doc: &mut Doc) {
             columns
                 .iter()
                 .map(|key| match *key {
+                    "quantity" | "minimum_redemption_quantity" | "average_price" | "last_price"
+                        if mutual_fund =>
+                    {
+                        let value = &row[*key];
+                        let precision = if key.ends_with("price") { 4 } else { 3 };
+                        value
+                            .as_f64()
+                            .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
+                            .map_or_else(|| "–".into(), |number| fixed_decimal(number, precision))
+                    }
                     "quantity" | "completed_instalments" | "lot_size" => qty_field(row, key),
                     _ if money(key) => price_field(row, key),
                     _ => field(row, key),

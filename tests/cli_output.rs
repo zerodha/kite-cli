@@ -940,9 +940,16 @@ fn other_command_families_preserve_fixture_json_bytes() {
         let expected: &[&str] = match file {
             "trades.json" => &["AVG", "420.65"],
             "order_trades.json" => &["AVG", "4,852.00"],
-            "mf_holdings.json" => &["QTY", "1,874.10", "84.86"],
+            "mf_holdings.json" => &[
+                "382.488",
+                "1.334",
+                "257.057",
+                "1,874.1011",
+                "2,081.4984",
+                "276.67",
+            ],
             "mf_orders.json" => &["AMOUNT", "1,000.00", "Insufficient balance"],
-            "mf_orders_info.json" => &["5,000.00", "10.43"],
+            "mf_orders_info.json" => &["5,000.00", "10.4324"],
             "mf_sips.json" => &["INSTALMENT AMOUNT", "500.00"],
             "auctions_list.json" => &["AUCTION NUMBER", "131.95", "142.50"],
             "order_margins.json" => &[

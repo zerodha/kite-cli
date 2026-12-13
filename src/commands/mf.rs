@@ -133,6 +133,12 @@ mod tests {
         let csv = concat!(
             "tradingsymbol,name,minimum_purchase_amount,minimum_redemption_quantity,last_price\n",
             "MOCK,Mock Fund,500,0.001,2081.4984\n",
+            "MOCK2,Mock Fund,500,4999.75,13\n",
+            "MOCK3,Mock Fund,500,6777,13\n",
+            "MOCK4,Mock Fund,500,-123456.75,13\n",
+            "MOCK5,Mock Fund,500,-0.0004,13\n",
+            "MOCK6,Mock Fund,500,-0.0006,13\n",
+            "MOCK7,Mock Fund,500,0.9996,13\n",
         );
         let (records, _) = csv_records(csv, 0).unwrap();
         let matches = search_csv(csv, "Mock", 0).unwrap();
@@ -149,10 +155,22 @@ mod tests {
             )
             .unwrap();
             let text = String::from_utf8(out).unwrap();
-            let row: Vec<_> = text.lines().nth(1).unwrap().split_whitespace().collect();
+            let rows: Vec<_> = text
+                .lines()
+                .skip(1)
+                .map(|row| row.split_whitespace().collect::<Vec<_>>())
+                .collect();
             assert_eq!(
-                row,
-                ["MOCK", "Mock", "Fund", "500.00", "0.001", "2,081.4984"]
+                rows,
+                [
+                    ["MOCK", "Mock", "Fund", "500.00", "0.001", "2,081.498"],
+                    ["MOCK2", "Mock", "Fund", "500.00", "4,999.75", "13.000"],
+                    ["MOCK3", "Mock", "Fund", "500.00", "6,777", "13.000"],
+                    ["MOCK4", "Mock", "Fund", "500.00", "-1,23,456.75", "13.000"],
+                    ["MOCK5", "Mock", "Fund", "500.00", "0", "13.000"],
+                    ["MOCK6", "Mock", "Fund", "500.00", "-0.001", "13.000"],
+                    ["MOCK7", "Mock", "Fund", "500.00", "1", "13.000"],
+                ]
             );
         }
     }

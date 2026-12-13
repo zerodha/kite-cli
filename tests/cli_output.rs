@@ -944,12 +944,13 @@ fn other_command_families_preserve_fixture_json_bytes() {
                 "382.488",
                 "1.334",
                 "257.057",
-                "1,874.1011",
-                "2,081.4984",
+                "1,874.10",
+                "84.860",
+                "2,081.498",
                 "276.67",
             ],
             "mf_orders.json" => &["AMOUNT", "1,000.00", "Insufficient balance"],
-            "mf_orders_info.json" => &["5,000.00", "10.4324"],
+            "mf_orders_info.json" => &["5,000.00", "10.432"],
             "mf_sips.json" => &["INSTALMENT AMOUNT", "500.00"],
             "auctions_list.json" => &["AUCTION NUMBER", "131.95", "142.50"],
             "order_margins.json" => &[
@@ -984,7 +985,12 @@ fn other_command_families_preserve_fixture_json_bytes() {
             _ => &[],
         };
         for field in expected {
-            assert!(text.contains(field), "{args:?} missing {field}: {text}");
+            let present = if matches!(file, "mf_holdings.json" | "mf_orders_info.json") {
+                text.split_whitespace().any(|cell| cell == *field)
+            } else {
+                text.contains(field)
+            };
+            assert!(present, "{args:?} missing {field}: {text}");
         }
     }
 }

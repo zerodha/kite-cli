@@ -131,31 +131,29 @@ impl App {
                 position.instrument_token,
                 "",
             ),
-            KeyCode::Char('b' | 's') => self.open_ticket(
-                if key.code == KeyCode::Char('b') {
-                    Side::Buy
-                } else {
+            KeyCode::Char('b') => self.open_position_ticket(Side::Buy, position),
+            KeyCode::Char('s') => self.open_position_ticket(Side::Sell, position),
+            KeyCode::Char('x') if position.quantity == 0 => {
+                self.toast(ToastLevel::Info, "this position is already closed");
+            }
+            KeyCode::Char('x') => {
+                let side = if position.quantity > 0 {
                     Side::Sell
-                },
-                position.exchange,
-                position.tradingsymbol,
-                position.instrument_token,
-                position.quantity.abs(),
-                Some(&position.product),
-            ),
-            KeyCode::Char('x') => self.open_exit_ticket(position),
+                } else {
+                    Side::Buy
+                };
+                self.open_position_ticket(side, position);
+            }
             _ => {}
         }
     }
 
-    fn open_exit_ticket(&mut self, position: Position) {
-        if position.quantity == 0 {
-            self.toast(ToastLevel::Info, "this position is already closed");
-            return;
-        }
+    fn open_position_ticket(&mut self, side: Side, position: Position) {
         // The ticket swaps in another product when it cannot offer the
-        // position's own, and that order would open a new position.
-        if !allowed_products(&position.exchange).contains(&position.product.as_str()) {
+        // position's own, and that order would open a second position.
+        if position.quantity != 0
+            && !allowed_products(&position.exchange).contains(&position.product.as_str())
+        {
             self.toast(
                 ToastLevel::Info,
                 format!(
@@ -166,11 +164,7 @@ impl App {
             return;
         }
         self.open_ticket(
-            if position.quantity > 0 {
-                Side::Sell
-            } else {
-                Side::Buy
-            },
+            side,
             position.exchange,
             position.tradingsymbol,
             position.instrument_token,
@@ -303,7 +297,7 @@ pub(in crate::tui::app) mod tests {
         app
     }
 
-    fn press_x_on(exchange: &str, product: &str, quantity: i64) -> App {
+    fn press_on(key: char, exchange: &str, product: &str, quantity: i64) -> App {
         let mut app = test_app();
         app.set_pane(PaneId::PortfolioPositions);
         app.ticket_prefs.insert(
@@ -324,7 +318,7 @@ pub(in crate::tui::app) mod tests {
             book.net = vec![row];
             book
         })));
-        app.on_key(char_key('x'));
+        app.on_key(char_key(key));
         app
     }
 
@@ -335,7 +329,7 @@ pub(in crate::tui::app) mod tests {
             ("NFO", "MIS", -60, Side::Buy, "60"),
             ("NSE", "MTF", 7, Side::Sell, "7"),
         ] {
-            let app = press_x_on(exchange, product, quantity);
+            let app = press_on('x', exchange, product, quantity);
             let Some(Modal::Ticket(state)) = app.modals.last() else {
                 panic!("{product} {quantity}: expected a ticket");
             };
@@ -353,13 +347,34 @@ pub(in crate::tui::app) mod tests {
             ("CO", 10, "exit CO positions"),
             ("BO", -10, "exit BO positions"),
         ] {
-            let app = press_x_on("NSE", product, quantity);
+            let app = press_on('x', "NSE", product, quantity);
             assert!(app.modals.is_empty(), "{product} {quantity} opened a modal");
             assert!(
                 app.toasts()
                     .iter()
                     .any(|toast| toast.text.contains(message)),
                 "{product} {quantity} said nothing"
+            );
+        }
+    }
+
+    #[test]
+    fn b_and_s_refuse_an_open_position_whose_product_a_ticket_cannot_send() {
+        for (key, product, quantity) in [('s', "CO", 10), ('b', "CO", -10), ('b', "BO", 10)] {
+            let app = press_on(key, "NSE", product, quantity);
+            assert!(app.modals.is_empty(), "{key} on {product} opened a modal");
+            assert!(
+                app.toasts()
+                    .iter()
+                    .any(|toast| toast.text.contains("cancelling their open order")),
+                "{key} on {product} said nothing"
+            );
+        }
+        for (product, quantity) in [("MIS", 10), ("CNC", 0), ("CO", 0)] {
+            let app = press_on('s', "NSE", product, quantity);
+            assert!(
+                matches!(app.modals.last(), Some(Modal::Ticket(_))),
+                "{product} {quantity} can still be traded"
             );
         }
     }

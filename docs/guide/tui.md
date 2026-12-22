@@ -535,6 +535,7 @@ Interactive preferences changed inside the TUI are written back to `tui.json` im
 | --- | --- |
 | `theme` | Preset theme name or custom theme object (see [Themes](#themes)). |
 | `default_product` | `CNC`, `MIS`, `NRML`, or `MTF`. Overrides the order ticket's initial product selection. |
+| `remember_fno_quantity` | Boolean (`false` by default when omitted). When `true`, a new `NFO` or `BFO` ticket starts with the quantity you last sent for the same underlying. It is kept until you quit. Tickets opened from Positions or Holdings neither use nor change it. |
 | `chart_interval` | Initial chart interval at startup: `1m`, `5m`, `15m`, `1h` (also accepts `60m` or `hour`), or `1d`. |
 | `chart_volume` | Boolean (`true` by default when omitted). Controls whether charts open with the volume subplot visible. Pressing `v` toggles volume for the current session only. |
 | `chart_indicator` | `none`, `sma`, `ema`, `bollinger` (or `bb`), `rsi`, `macd`. Updated automatically when you press `I`. Unrecognised values default to `none`. |

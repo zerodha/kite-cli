@@ -449,6 +449,7 @@ mod render_tests {
                 charges: 18.5,
             })),
             ticket_prefs: None,
+            fno_quantity: None,
             viewport: FormViewport::default(),
         }
     }

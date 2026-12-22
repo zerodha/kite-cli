@@ -142,6 +142,8 @@ impl App {
             uuid: String::new(),
             last_subs: HashMap::new(),
             ticket_prefs: HashMap::new(),
+            remember_fno_quantity: settings.remember_fno_quantity.unwrap_or(false),
+            fno_quantities: HashMap::new(),
         }
     }
 

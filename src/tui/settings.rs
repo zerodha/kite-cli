@@ -532,6 +532,7 @@ pub struct PollIntervals {
 pub struct Settings {
     pub theme: ThemeSetting,
     pub default_product: Option<String>,
+    pub remember_fno_quantity: Option<bool>,
     pub chart_interval: Option<String>,
     pub chart_volume: Option<bool>,
     pub chart_indicator: Option<String>,

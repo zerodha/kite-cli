@@ -1,4 +1,4 @@
-use super::super::{App, Modal, Side, ToastLevel, segment_class};
+use super::super::{App, Modal, SegmentClass, Side, ToastLevel, segment_class};
 use super::products::{
     ORDER_TYPES, PRODUCTS, allowed_gtt_products, allowed_products, clamp_product_index,
     default_product_index, validity_indices,
@@ -52,6 +52,16 @@ impl App {
             })
     }
 
+    /// Lot sizes differ by underlying, so each keeps its own quantity.
+    fn fno_quantity_key(&self, token: u32) -> Option<String> {
+        if !self.remember_fno_quantity {
+            return None;
+        }
+        let instrument = self.instruments.as_ref()?.by_token(token)?;
+        (segment_class(&instrument.exchange) == SegmentClass::Fno && !instrument.name.is_empty())
+            .then(|| format!("{}:{}", instrument.exchange, instrument.name))
+    }
+
     pub(in crate::tui::app) fn modify_specs(
         &mut self,
         token: u32,
@@ -89,6 +99,17 @@ impl App {
             .get(&instrument_token)
             .and_then(|tick| tick.last_price);
 
+        // A caller with its own quantity is exiting or was told what to trade.
+        let fno_quantity_key = (qty == 0)
+            .then(|| self.fno_quantity_key(instrument_token))
+            .flatten();
+        let seeded = fno_quantity_key
+            .as_ref()
+            .and_then(|key| self.fno_quantities.get(key))
+            .copied()
+            .filter(|kept| kept % i64::from(lot_size.max(1)) == 0)
+            .unwrap_or(qty);
+
         let prefs = self.ticket_prefs.get(&segment_class(&exchange)).copied();
         let product_idx = product
             .and_then(|p| PRODUCTS.iter().position(|candidate| *candidate == p))
@@ -103,7 +124,7 @@ impl App {
             instrument_token,
             modify: None,
             kind: TicketKind::Regular,
-            qty: seed_qty(qty, lot_size),
+            qty: seed_qty(seeded, lot_size),
             price: ltp.map(|p| tick_price(p, tick_size)).unwrap_or_default(),
             trigger: String::new(),
             gtt_oco: false,
@@ -128,6 +149,7 @@ impl App {
             market_protection: true,
             variety: 0,
             iceberg_legs: "2".to_string(),
+            fno_quantity_key,
         })));
     }
 
@@ -208,6 +230,7 @@ impl App {
             market_protection: false,
             variety: 0,
             iceberg_legs: "2".to_string(),
+            fno_quantity_key: None,
         })));
     }
 
@@ -283,6 +306,7 @@ impl App {
             market_protection: false,
             variety: 0,
             iceberg_legs: "2".to_string(),
+            fno_quantity_key: None,
         })));
     }
 
@@ -377,6 +401,7 @@ impl App {
             market_protection: false,
             variety: 0,
             iceberg_legs: "2".to_string(),
+            fno_quantity_key: None,
         })));
     }
 }

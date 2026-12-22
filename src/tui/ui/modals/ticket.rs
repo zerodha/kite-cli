@@ -537,6 +537,7 @@ mod render_tests {
             market_protection: false,
             variety: 0,
             iceberg_legs: "2".to_string(),
+            fno_quantity_key: None,
         }
     }
 
@@ -572,6 +573,7 @@ mod render_tests {
             market_protection: false,
             variety: 0,
             iceberg_legs: "2".to_string(),
+            fno_quantity_key: None,
         }
     }
 

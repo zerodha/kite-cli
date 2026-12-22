@@ -176,6 +176,15 @@ fn parses_chart_interval() {
 }
 
 #[test]
+fn remembering_the_fno_quantity_is_opt_in() {
+    assert_eq!(from_json("{}").remember_fno_quantity, None);
+    assert_eq!(
+        from_json(r#"{"remember_fno_quantity":true}"#).remember_fno_quantity,
+        Some(true)
+    );
+}
+
+#[test]
 fn parses_chart_volume_toggle() {
     assert_eq!(
         from_json(r#"{"chart_volume":false}"#).chart_volume,

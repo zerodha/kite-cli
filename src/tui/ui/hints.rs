@@ -368,7 +368,7 @@ pub(super) fn hints_for(
                 const {
                     &[
                         always(&["Ctrl-K:commands", "Tab:pane", "?:help"]),
-                        trade(&["b:buy", "s:sell", "a:alert"]),
+                        trade(&["x:exit", "b:buy", "s:sell", "a:alert"]),
                         act(&["c:convert"]),
                         nav(&["j/k:move"]),
                         show(&["Enter:chart", "S:sort", "r:refresh", "z:zoom", "=:dividers"]),

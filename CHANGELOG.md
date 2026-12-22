@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `x` on the TUI Positions pane opens a ticket that exits the selected position, with the opposite side, full quantity and product filled in. It refuses closed positions and cover order positions.
+
 ### Fixed
 
 - The TUI GTT ticket shows the product it sends. On NSE the Product row used to read `CNC (fixed)` even when it sent MTF.

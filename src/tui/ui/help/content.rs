@@ -132,6 +132,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
             group(
                 "Trading",
                 vec![
+                    b("x", "exit the selected position"),
                     b("b / s", "buy / sell the selected position"),
                     b("a", "set price alert (server-side, simple or ATO)"),
                     b(

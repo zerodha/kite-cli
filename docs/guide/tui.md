@@ -157,7 +157,8 @@ The default workspace at session start. It is strictly read-only.
 
 **Positions** displays your open and closed positions for the day: product, symbol, net quantity, average price, live LTP, live P&L, and change `%` from the average price (Kite Web's `Chg.`; a short shows a price fall as negative). A summary header above the table shows total P&L (Kite's `pnl`, including carried-forward derivatives positions) broken down into realised and unrealised P&L, alongside the `open/total` position count. A closed position (net quantity `0`) counts entirely as realised, and its symbol and P&L are greyed out.
 
-- **Trade or exit:** Press `b` or `s` to open the order ticket. Pressing `s` on a long position (or `b` on a short position) pre-fills the quantity required to exit.
+- **Exit:** Press `x` to open an order ticket for the opposite side, filled in with the position's full quantity and product. Nothing is sent until you confirm the review. `x` does nothing on a closed position. Exit a cover order (`CO`) position by cancelling its open order in Orders.
+- **Trade:** Press `b` or `s` to open the order ticket with the position's quantity and product.
 - **Convert product:** Press `c` to open the position conversion modal (for example, `MIS` to `CNC` or `NRML`).
 - **Chart:** Press `Enter` to open an inline candlestick chart for the selected position; press `Enter` or `Esc` to close it. The instrument does not need to be in a watchlist.
 - **Alerts and sorting:** Press `a` to create a price alert for the selected position. Press `S` to cycle the sort column (`P&L`, `quantity`, `chg %`, `symbol`).
@@ -477,6 +478,7 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 | `[` / `]` | Alert form (basket focused) | Move selected basket order earlier / later |
 | `b` / `s` | Watch, Positions, Holdings, Chain | Open Buy / Sell order ticket (Chain: focused leg) |
 | `g` | Watch, Holdings | Open GTT ticket |
+| `x` | Positions | Open a ticket that exits the selected position |
 | `c` | Positions | Open product conversion form |
 | `S` | Positions, Orders, Holdings, MF, GTT, Alerts | Cycle sort column (`▲`/`▼` indicator; clicking a column header also sorts) |
 | `Space` / `Ctrl-A` | Orders | Mark selected open order / mark all open orders |

@@ -1,4 +1,5 @@
 use super::super::{App, Modal, Side, ToastLevel, cmp_desc};
+use crate::tui::app::modals::products::allowed_products;
 use crate::tui::data::Position;
 use crate::tui::pane_state::{self, PositionKey};
 use crate::tui::ticket::PositionConversionState;
@@ -142,8 +143,40 @@ impl App {
                 position.quantity.abs(),
                 Some(&position.product),
             ),
+            KeyCode::Char('x') => self.open_exit_ticket(position),
             _ => {}
         }
+    }
+
+    fn open_exit_ticket(&mut self, position: Position) {
+        if position.quantity == 0 {
+            self.toast(ToastLevel::Info, "this position is already closed");
+            return;
+        }
+        // The ticket swaps in another product when it cannot offer the
+        // position's own, and that order would open a new position.
+        if !allowed_products(&position.exchange).contains(&position.product.as_str()) {
+            self.toast(
+                ToastLevel::Info,
+                format!(
+                    "exit {} positions by cancelling their open order in Orders",
+                    position.product
+                ),
+            );
+            return;
+        }
+        self.open_ticket(
+            if position.quantity > 0 {
+                Side::Sell
+            } else {
+                Side::Buy
+            },
+            position.exchange,
+            position.tradingsymbol,
+            position.instrument_token,
+            position.quantity.abs(),
+            Some(&position.product),
+        );
     }
 
     pub fn positions_order_in(&self, pane: PaneId) -> Vec<usize> {
@@ -191,8 +224,10 @@ impl App {
 
 #[cfg(test)]
 pub(in crate::tui::app) mod tests {
-    use super::super::super::test_support::{position, test_app};
-    use super::super::super::{App, PositionsSort};
+    use super::super::super::test_support::{char_key, position, test_app};
+    use super::super::super::{
+        App, Modal, PRODUCTS, PositionsSort, Side, TicketPrefs, segment_class,
+    };
     use super::{position_key, positions_order};
     use crate::tui::data::DataEvent;
     use crate::tui::pane_state::PositionsPane;
@@ -266,6 +301,67 @@ pub(in crate::tui::app) mod tests {
             row
         })));
         app
+    }
+
+    fn press_x_on(exchange: &str, product: &str, quantity: i64) -> App {
+        let mut app = test_app();
+        app.set_pane(PaneId::PortfolioPositions);
+        app.ticket_prefs.insert(
+            segment_class(exchange),
+            TicketPrefs {
+                product: 0,
+                autoslice: false,
+                order_type: kiteconnect::OrderType::Limit,
+                validity: 0,
+                validity_ttl: 0,
+            },
+        );
+        app.on_data(DataEvent::Positions(Ok({
+            let mut book = crate::tui::data::test_models::positions();
+            let mut row = position("HELD", 1, quantity, 0.0, 100.0, 100.0);
+            row.exchange = exchange.into();
+            row.product = product.into();
+            book.net = vec![row];
+            book
+        })));
+        app.on_key(char_key('x'));
+        app
+    }
+
+    #[test]
+    fn x_opens_the_opposite_side_for_the_whole_position() {
+        for (exchange, product, quantity, side, qty) in [
+            ("NFO", "NRML", 150, Side::Sell, "150"),
+            ("NFO", "MIS", -60, Side::Buy, "60"),
+            ("NSE", "MTF", 7, Side::Sell, "7"),
+        ] {
+            let app = press_x_on(exchange, product, quantity);
+            let Some(Modal::Ticket(state)) = app.modals.last() else {
+                panic!("{product} {quantity}: expected a ticket");
+            };
+            assert_eq!(state.side, side, "{product} {quantity}");
+            assert_eq!(state.qty, qty);
+            assert_eq!(PRODUCTS[state.product], product);
+            assert!(!app.pending_action, "nothing is sent before the review");
+        }
+    }
+
+    #[test]
+    fn x_refuses_positions_a_ticket_cannot_close() {
+        for (product, quantity, message) in [
+            ("MIS", 0, "already closed"),
+            ("CO", 10, "exit CO positions"),
+            ("BO", -10, "exit BO positions"),
+        ] {
+            let app = press_x_on("NSE", product, quantity);
+            assert!(app.modals.is_empty(), "{product} {quantity} opened a modal");
+            assert!(
+                app.toasts()
+                    .iter()
+                    .any(|toast| toast.text.contains(message)),
+                "{product} {quantity} said nothing"
+            );
+        }
     }
 
     #[test]

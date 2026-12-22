@@ -525,7 +525,7 @@ fn gtt_modify_targets_trigger_id() {
     state.kind = TicketKind::Gtt {
         modify: Some(123_456_789),
     };
-    let confirm = build_confirm(&state, None, 0).unwrap();
+    let confirm = build_confirm(&state, Some(1523.40), 0).unwrap();
     match confirm.action {
         super::PendingAction::ModifyGtt { trigger_id, .. } => {
             assert_eq!(trigger_id, 123_456_789);
@@ -558,16 +558,18 @@ fn build_confirm_stamps_preview_seq_only_for_place() {
 }
 
 #[test]
-fn gtt_confirm_flags_fallback_ref_price() {
-    let confirm = build_confirm(&gtt_ticket(), None, 0).unwrap();
-    assert!(
-        confirm
-            .lines
-            .iter()
-            .any(|(k, v)| k == "Ref price" && v.contains("no live tick"))
-    );
-    let confirm = build_confirm(&gtt_ticket(), Some(1523.40), 0).unwrap();
-    assert!(confirm.lines.iter().all(|(k, _)| k != "Ref price"));
+fn a_gtt_is_refused_without_a_live_price() {
+    for state in [gtt_ticket(), oco_ticket()] {
+        for ltp in [None, Some(0.0)] {
+            let issue = build_confirm(&state, ltp, 0).unwrap_err();
+            assert_eq!(
+                issue.message,
+                "no live price for NSE:INFY yet; try again in a moment"
+            );
+            assert_eq!(issue.field, None);
+        }
+        assert!(build_confirm(&state, Some(1523.40), 0).is_ok());
+    }
 }
 
 fn oco_ticket() -> TicketState {

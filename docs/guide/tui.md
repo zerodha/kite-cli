@@ -276,6 +276,7 @@ Press `g` on a Watch or Holdings row to open the Good Till Triggered (GTT) ticke
 - **Two-leg (OCO) triggers:** Setting `GTT type` to `OCO` configures a stop-loss leg below the current price and a target leg above the current price. Initial limit prices match their respective trigger prices; verify both before saving.
 - **Holdings and MTF awareness:** Opening a `SELL` or `GTT` ticket from an MTF-only holding pre-selects the `MTF` product and your MTF quantity. Holdings with both `CNC` and `MTF` quantities default to the available `CNC` quantity. NSE equity GTT tickets offer `CNC` and `MTF`; derivative GTT tickets offer `NRML`.
 - **Trailing GTT:** Available for `SELL` triggers (both single-leg and OCO), adding a trailing distance in price points. Switching the side to `BUY` disables trailing automatically.
+- **Live price:** Kite uses the last price to decide whether a single trigger waits for a rise or a fall, so the TUI does not send a GTT until it has a live price for the instrument. Opening the ticket subscribes to it.
 - **Review:** Saving a GTT trigger goes through the same two-step review and confirmation screen as an order ticket.
 
 ---

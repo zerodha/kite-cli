@@ -1186,8 +1186,7 @@ fn build_gtt_confirm(
     require_on_tick(trigger, "trigger", TicketField::Trigger, state.tick_size)?;
     let product = resolve_product(state)?;
     let trailing_points = gtt_trailing_points(state)?;
-    let fallback_ref = ltp.is_none();
-    let last_price = ltp.unwrap_or(price);
+    let last_price = gtt_last_price(state, ltp)?;
     let mut condition = serde_json::json!({
         "exchange": state.exchange,
         "tradingsymbol": state.tradingsymbol,
@@ -1229,9 +1228,6 @@ fn build_gtt_confirm(
     if let Some(points) = trailing_points {
         lines.push(("Trailing".to_string(), format!("{points} points")));
     }
-    if fallback_ref {
-        lines.push(("Ref price".to_string(), format!("{price} (no live tick)")));
-    }
     Ok(gtt_confirmation(
         modify,
         format!("GTT {} {}", state.side.label(), state.label()),
@@ -1239,6 +1235,17 @@ fn build_gtt_confirm(
         lines,
         form,
     ))
+}
+
+/// Kite reads a single trigger's direction from `last_price`, so a stand-in
+/// can turn a stop loss into a trigger that fires at once.
+fn gtt_last_price(state: &TicketState, ltp: Option<f64>) -> Result<f64, TicketIssue> {
+    ltp.filter(|price| *price > 0.0).ok_or_else(|| {
+        FormIssue::general(format!(
+            "no live price for {} yet; try again in a moment",
+            state.label()
+        ))
+    })
 }
 
 fn require_oco_direction(side: Side, stoploss: f64, target: f64) -> Result<bool, TicketIssue> {
@@ -1299,8 +1306,7 @@ fn build_gtt_oco_confirm(
     } else {
         (target, stoploss)
     };
-    let fallback_ref = ltp.is_none();
-    let last_price = ltp.unwrap_or(lower.0.midpoint(upper.0));
+    let last_price = gtt_last_price(state, ltp)?;
     let leg = |price: f64, qty: u64| {
         serde_json::json!({
             "exchange": state.exchange,
@@ -1350,12 +1356,6 @@ fn build_gtt_oco_confirm(
     ];
     if let Some(points) = trailing_points {
         lines.push(("Trailing".to_string(), format!("{points} points")));
-    }
-    if fallback_ref {
-        lines.push((
-            "Ref price".to_string(),
-            format!("{last_price} (no live tick)"),
-        ));
     }
     Ok(gtt_confirmation(
         modify,

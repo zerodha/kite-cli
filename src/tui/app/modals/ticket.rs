@@ -81,8 +81,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        H, W, char_key_code, edit_ticket, master_inst, open_and_review, render, sample_order,
-        set_non_default_fields, test_app,
+        H, W, char_key_code, edit_ticket, ltp_tick, master_inst, open_and_review, render,
+        sample_order, set_non_default_fields, test_app,
     };
     use super::super::super::{App, Modal, PRODUCTS, Side, segment_class};
     use crate::tui::data::Order;
@@ -351,6 +351,7 @@ mod tests {
             Some(1490.0),
             None,
         );
+        app.ticks.insert(1, ltp_tick(1, 1500.0));
         app.on_key(char_key_code(KeyCode::Enter));
         let Some(Modal::Confirm(state)) = app.modals.last() else {
             panic!("expected a confirm modal");

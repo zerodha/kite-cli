@@ -403,6 +403,7 @@ impl App {
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
         })));
+        self.sync_subscriptions();
     }
 }
 

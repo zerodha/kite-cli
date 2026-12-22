@@ -175,15 +175,17 @@ mod width_render_tests {
     use super::super::{
         GTT_COLS, GTT_LABELS, HOLDINGS_COLS, HOLDINGS_LABELS, MF_COLS, MF_LABELS, ORD_COLS,
         ORD_LABELS, POS_COLS, POS_LABELS, WATCH_COLS, WATCH_LABELS, draw_holdings, draw_positions,
-        holdings_sort_targets, table_budget,
+        draw_watch, holdings_sort_targets, table_budget,
     };
     use crate::tui::app::App;
     use crate::tui::data::Holding;
+    use crate::tui::marketwatch::WatchItem;
     use crate::tui::notes::Pad;
     use crate::tui::settings::Settings;
     use crate::tui::ui::columns;
     use crate::tui::ui::columns::FitCol;
     use kiteconnect::KiteConnect;
+    use kiteconnect::ticker::Tick;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
@@ -260,6 +262,52 @@ mod width_render_tests {
         let mut app = test_app();
         app.holdings = Some(vec![reported_holding()]);
         app
+    }
+
+    #[test]
+    fn percent_columns_keep_large_moves_whole_at_eight_cells() {
+        let mut app = test_app();
+        app.watch.test_push(WatchItem {
+            exchange: "NFO".into(),
+            tradingsymbol: "OPT".into(),
+            instrument_token: 1,
+            ..WatchItem::default()
+        });
+        let mut tick = Tick::default();
+        tick.instrument_token = 1;
+        tick.last_price = Some(12.45);
+        tick.close = Some(0.10);
+        app.ticks.insert(1, tick);
+        let mut position = crate::tui::data::test_models::position();
+        position.exchange = "NFO".into();
+        position.tradingsymbol = "POS".into();
+        position.instrument_token = 2;
+        position.quantity = 1;
+        position.average_price = 0.05;
+        position.last_price = 50.0;
+        let mut positions = crate::tui::data::test_models::positions();
+        positions.net = vec![position];
+        app.positions = Some(positions);
+        let mut holding = reported_holding();
+        holding.tradingsymbol = "BIG".into();
+        holding.instrument_token = 3;
+        holding.average_price = 10.0;
+        holding.last_price = 110.0;
+        holding.close_price = 100.0;
+        app.holdings = Some(vec![holding]);
+
+        for width in [80, 120] {
+            let check = |symbol: &str,
+                         draw: fn(&mut ratatui::Frame, ratatui::layout::Rect, &App),
+                         expected: &str| {
+                let rows = rows_at(width, &app, draw);
+                let row = rows.iter().find(|row| row.contains(symbol)).unwrap();
+                assert!(row.contains(expected), "width {width}: {row:?}");
+            };
+            check("NFO:OPT", draw_watch, "+12350%");
+            check("NFO:POS", draw_positions, "+99900%");
+            check("NSE:BIG", draw_holdings, "+1000%");
+        }
     }
 
     #[test]

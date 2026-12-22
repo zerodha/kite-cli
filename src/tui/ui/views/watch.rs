@@ -267,7 +267,7 @@ fn draw_watch_table(
                     &|| right_styled(fmt(ltp), ltp_style),
                     &|| {
                         right_styled(
-                            change_pct.map_or_else(|| ".".into(), format::percent),
+                            change_pct.map_or_else(|| ".".into(), format::fit_percent),
                             change_style,
                         )
                     },

@@ -83,9 +83,9 @@ pub async fn handle(rt: &Runtime, command: MfCommands) -> Result<Output> {
                     }
                 }
             }
-            render::records(&value, columns, doc);
+            render::mf_records(&value, columns, doc);
         } else {
-            render::records(value, columns, doc);
+            render::mf_records(value, columns, doc);
         }
     }))
 }
@@ -120,6 +120,58 @@ async fn instruments(rt: &Runtime, args: MfInstrumentDumpArgs) -> Result<Output>
     let (records, truncated) = csv_records(&csv, args.limit)?;
     Ok(Output::view(
         json!({ "endpoint": "/mf/instruments", "format": "csv", "limit": args.limit, "truncated": truncated, "records": records }),
-        |value, doc| render::records(value, INSTRUMENT_COLUMNS, doc),
+        |value, doc| render::mf_records(value, INSTRUMENT_COLUMNS, doc),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn instrument_tables_render_csv_with_mf_precision() {
+        let csv = concat!(
+            "tradingsymbol,name,minimum_purchase_amount,minimum_redemption_quantity,last_price\n",
+            "MOCK,Mock Fund,500,0.001,2081.4984\n",
+            "MOCK2,Mock Fund,500,4999.75,13\n",
+            "MOCK3,Mock Fund,500,6777,13\n",
+            "MOCK4,Mock Fund,500,-123456.75,13\n",
+            "MOCK5,Mock Fund,500,-0.0004,13\n",
+            "MOCK6,Mock Fund,500,-0.0006,13\n",
+            "MOCK7,Mock Fund,500,0.9996,13\n",
+        );
+        let (records, _) = csv_records(csv, 0).unwrap();
+        let matches = search_csv(csv, "Mock", 0).unwrap();
+
+        for value in [json!({"records": records}), json!({"matches": matches})] {
+            let mut doc = render::Doc::default();
+            render::mf_records(&value, INSTRUMENT_COLUMNS, &mut doc);
+            let mut out = Vec::new();
+            doc.write(
+                &mut out,
+                render::Term::default(),
+                &mut Vec::new(),
+                render::Term::default(),
+            )
+            .unwrap();
+            let text = String::from_utf8(out).unwrap();
+            let rows: Vec<_> = text
+                .lines()
+                .skip(1)
+                .map(|row| row.split_whitespace().collect::<Vec<_>>())
+                .collect();
+            assert_eq!(
+                rows,
+                [
+                    ["MOCK", "Mock", "Fund", "500.00", "0.001", "2,081.498"],
+                    ["MOCK2", "Mock", "Fund", "500.00", "4,999.75", "13.000"],
+                    ["MOCK3", "Mock", "Fund", "500.00", "6,777", "13.000"],
+                    ["MOCK4", "Mock", "Fund", "500.00", "-1,23,456.75", "13.000"],
+                    ["MOCK5", "Mock", "Fund", "500.00", "0", "13.000"],
+                    ["MOCK6", "Mock", "Fund", "500.00", "-0.001", "13.000"],
+                    ["MOCK7", "Mock", "Fund", "500.00", "1", "13.000"],
+                ]
+            );
+        }
+    }
 }

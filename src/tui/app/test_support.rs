@@ -93,7 +93,7 @@ pub(super) fn position(
     row.day_buy_quantity = 0;
     row.day_sell_quantity = 0;
     row.quantity = qty;
-    row.average_price = 0.0;
+    row.average_price = 100.0;
     row.last_price = last;
     row.close_price = close;
     row.pnl = pnl;

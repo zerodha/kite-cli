@@ -81,10 +81,14 @@ fn position_panel_row(
             &|| right_styled(format::price(position.average_price), format::dim()),
             &|| right_styled(format::price(ltp), Style::default()),
             &|| {
-                right_styled(
-                    format::fit_money(pnl, &format::signed_price(pnl), PANEL_PNL_W as usize),
-                    format::change_style(pnl),
-                )
+                if crate::tui::data::position_has_pnl(position) {
+                    right_styled(
+                        format::fit_money(pnl, &format::signed_price(pnl), PANEL_PNL_W as usize),
+                        format::change_style(pnl),
+                    )
+                } else {
+                    right_styled("N/A", format::dim())
+                }
             },
             &|| {
                 right_styled(

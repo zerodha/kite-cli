@@ -14,12 +14,24 @@ fn position_move_since_poll(row: &Position, live_ltp: Option<f64>) -> f64 {
     })
 }
 
+/// Kite Web shows `N/A` for an open position without an average price, and
+/// leaves it out of the totals.
+pub fn position_has_pnl(row: &Position) -> bool {
+    row.quantity == 0 || row.average_price != 0.0
+}
+
 pub fn position_live_pnl(row: &Position, live_ltp: Option<f64>) -> f64 {
+    if !position_has_pnl(row) {
+        return 0.0;
+    }
     row.pnl + position_move_since_poll(row, live_ltp)
 }
 
 /// Kite's `m2m` measures an overnight quantity from the previous close.
 pub fn position_live_day_pnl(row: &Position, live_ltp: Option<f64>) -> f64 {
+    if !position_has_pnl(row) {
+        return 0.0;
+    }
     row.m2m + position_move_since_poll(row, live_ltp)
 }
 

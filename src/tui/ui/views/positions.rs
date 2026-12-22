@@ -36,6 +36,10 @@ fn positions_summary(positions: &[Position], ltp: impl Fn(u32) -> Option<f64>) -
         total_count: positions.len(),
     };
     for position in positions {
+        if !crate::tui::data::position_has_pnl(position) {
+            summary.open += 1;
+            continue;
+        }
         let live_ltp = ltp(position.instrument_token);
         let live_pnl = crate::tui::data::position_live_pnl(position, live_ltp);
         summary.total += live_pnl;
@@ -154,7 +158,11 @@ fn position_row(
     } else {
         Style::default()
     };
+    let has_pnl = crate::tui::data::position_has_pnl(position);
     let money = |amount: f64| {
+        if !has_pnl {
+            return right_styled("N/A", format::dim());
+        }
         let style = if closed {
             format::dim()
         } else {
@@ -287,7 +295,7 @@ mod positions_tests {
             row.day_buy_quantity = 0;
             row.day_sell_quantity = 0;
             row.quantity = quantity;
-            row.average_price = 0.0;
+            row.average_price = 40.0;
             row.last_price = last_price;
             row.close_price = 0.0;
             row.pnl = pnl;
@@ -313,12 +321,29 @@ mod positions_tests {
     }
 
     #[test]
+    fn an_open_position_without_an_average_price_stays_out_of_the_totals() {
+        let priced = position(1, 10, 100.0, 0.0, 50.0);
+        let mut unpriced = position(2, 10, 5_000.0, 40.0, 500.0);
+        unpriced.average_price = 0.0;
+        unpriced.m2m = 700.0;
+
+        let summary = positions_summary(&[priced, unpriced], |_| None);
+
+        assert_eq!(summary.total.to_bits(), 100.0_f64.to_bits());
+        assert_eq!(summary.day.to_bits(), 0.0_f64.to_bits());
+        assert_eq!(summary.realized.to_bits(), 0.0_f64.to_bits());
+        assert_eq!(summary.unrealized.to_bits(), 100.0_f64.to_bits());
+        assert_eq!(summary.open, 2);
+    }
+
+    #[test]
     fn day_pnl_moves_with_the_ltp_apart_from_total_pnl() {
         let mut carried = position(1, -10, 900.0, 0.0, 50.0);
         carried.m2m = -40.0;
         carried.multiplier = 2.0;
         let mut squared = position(2, 0, 801.0, 0.0, 50.0);
         squared.m2m = 276.0;
+        squared.average_price = 0.0;
 
         let summary = positions_summary(&[carried, squared], |_| Some(53.0));
 

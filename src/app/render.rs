@@ -943,24 +943,35 @@ pub(crate) fn positions(value: &Value, doc: &mut Doc) {
         let mut table = Table::new(columns);
         let (mut total, mut day_total) = (0.0, 0.0);
         for row in rows {
+            // Kite Web leaves these out of its totals too.
+            let has_pnl = f(row, "quantity") == 0.0 || f(row, "average_price") != 0.0;
+            let profit = |key: &str| {
+                if has_pnl {
+                    row[key].as_f64().map_or_else(|| "–".into(), change)
+                } else {
+                    "N/A".into()
+                }
+            };
             let mut cells = vec![
                 field(row, "product"),
                 instrument(row).into(),
                 qty_field(row, "quantity"),
                 price_field(row, "average_price"),
                 price_field(row, "last_price"),
-                row["pnl"].as_f64().map_or_else(|| "–".into(), change),
+                profit("pnl"),
             ];
             if net {
-                cells.push(row["m2m"].as_f64().map_or_else(|| "–".into(), change));
+                cells.push(profit("m2m"));
             }
             if row["quantity"] == 0 {
                 table.dim_row(cells);
             } else {
                 table.row(cells);
             }
-            total += f(row, "pnl");
-            day_total += f(row, "m2m");
+            if has_pnl {
+                total += f(row, "pnl");
+                day_total += f(row, "m2m");
+            }
         }
         let mut totals = vec![
             "Total".into(),
@@ -1547,6 +1558,35 @@ pub(crate) fn prompt(message: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_open_position_without_an_average_price_has_no_pnl() {
+        let row = |symbol: &str, quantity: i64, average: f64, pnl: f64| {
+            serde_json::json!({
+                "product": "NRML", "exchange": "NFO", "tradingsymbol": symbol,
+                "quantity": quantity, "average_price": average, "last_price": 50.0,
+                "pnl": pnl, "m2m": pnl
+            })
+        };
+        let value = serde_json::json!({
+            "net": [row("PRICED", 1, 40.0, 10.0), row("UNPRICED", 1, 0.0, 999.0), row("CLOSED", 0, 0.0, 5.0)],
+            "day": []
+        });
+        let mut doc = Doc::default();
+        positions(&value, &mut doc);
+        let mut out = Vec::new();
+        doc.write(&mut out, Term::default(), &mut Vec::new(), Term::default())
+            .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let ends = |name: &str| {
+            let line = text.lines().find(|line| line.contains(name)).unwrap();
+            let cells: Vec<_> = line.split_whitespace().rev().take(2).collect();
+            (cells[1].to_owned(), cells[0].to_owned())
+        };
+        assert_eq!(ends("UNPRICED"), ("N/A".into(), "N/A".into()));
+        assert_eq!(ends("CLOSED"), ("+5.00".into(), "+5.00".into()));
+        assert_eq!(ends("Total"), ("+15.00".into(), "+15.00".into()));
+    }
 
     #[test]
     fn autoslice_errors_and_malformed_ids_stay_visible() {

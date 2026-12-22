@@ -91,6 +91,7 @@ Total                                                       -95.00
 - **Day positions** show activity from today's trading session only.
 - `P&L` displays Kite's `pnl` field for each row, and `Total` is the sum of that column.
 - `DAY P&L` displays Kite's `m2m` field, today's profit or loss. Quantity carried overnight is measured from the previous close.
+- An open position without an average price shows `N/A` for both and is left out of the totals, matching Kite Web.
 - A row with `QTY` of `0` represents a closed position (dimmed on colour terminals). A negative `QTY` indicates a short position.
 
 ## Convert a position

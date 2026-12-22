@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Mutual fund tables show units and minimum redemption quantities with up to three decimals and NAVs with three, matching Kite web.
 - Quitting the TUI clears its last frame in terminals without an alternate screen, such as GNU screen with default settings. The shell prompt used to land on top of it.
 - `b` and `s` on an open cover order position in the TUI no longer open a ticket. The ticket switched to another product, so the order would have opened a second position.
+- On small terminals, the TUI's `+N hidden` count no longer covers the Positions P&L summary or the option chain's top line.
 
 ## [0.2.6] - 2026-11-27
 

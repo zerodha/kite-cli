@@ -214,11 +214,17 @@ fn draw_hidden_badge(frame: &mut Frame, area: Rect, hidden: usize) {
     if area.width < width.saturating_add(4) {
         return;
     }
+    // Positions and the option chain print a line of text above their panel.
+    let corner = area.right() - 1;
+    let border = (area.y..area.bottom())
+        .take(2)
+        .find(|&y| frame.buffer_mut()[(corner, y)].symbol() == "┐")
+        .unwrap_or(area.y);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(text, format::dim()))),
         Rect {
             x: area.right() - width - 2,
-            y: area.y,
+            y: border,
             width,
             height: 1,
         },

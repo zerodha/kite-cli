@@ -918,6 +918,24 @@ pub(in crate::tui::app) mod tests {
     }
 
     #[test]
+    fn the_hidden_count_never_covers_the_positions_summary() {
+        let mut app = stocked();
+        app.set_workspace(Preset::Portfolio);
+        app.focus_pane_for_test(PaneId::PortfolioPositions);
+        for width in 70..119u16 {
+            let mut terminal = Terminal::new(TestBackend::new(width, 24)).expect("test terminal");
+            terminal
+                .draw(|frame| ui::draw(frame, &app))
+                .expect("frame draws");
+            let buffer = terminal.backend().buffer().clone();
+            let row = |y: u16| -> String { (0..width).map(|x| buffer[(x, y)].symbol()).collect() };
+            assert!(row(1).contains("Positions P&L"), "{width}: {:?}", row(1));
+            assert!(!row(1).contains("hidden"), "{width}: {:?}", row(1));
+            assert!(row(2).contains("+3 hidden"), "{width}: {:?}", row(2));
+        }
+    }
+
+    #[test]
     fn trading_links_follow_its_watch_and_derivatives_follows_the_underlying() {
         let mut app = stocked();
         app.set_workspace(Preset::Trading);

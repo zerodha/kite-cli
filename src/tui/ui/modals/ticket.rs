@@ -371,15 +371,14 @@ fn regular_execution_items(state: &TicketState, wide: bool) -> Vec<forms::FormIt
     let co = state.variety_is_co();
     let mut items = Vec::new();
     items.push(forms::FormItem::Section("Execution".to_string()));
-    let validity_label = if state.validity == 2 {
-        format!("TTL {}m", TTL_MINUTES[state.validity_ttl])
-    } else {
-        VALIDITIES[state.validity].to_string()
-    };
     if co {
         items.push(fixed("Validity", "DAY".to_string(), "cover order"));
-    } else if modify {
-        items.push(fixed("Validity", validity_label, "fixed on modify"));
+    } else if let Some(target) = &state.modify {
+        items.push(fixed(
+            "Validity",
+            target.validity.clone(),
+            "fixed on modify",
+        ));
     } else {
         items.push(segments(
             state,
@@ -420,22 +419,22 @@ fn regular_execution_items(state: &TicketState, wide: bool) -> Vec<forms::FormIt
             ));
         }
     }
+    if !modify && co {
+        items.push(fixed("Autoslice", "Off".to_string(), "cover order"));
+    }
+    if visible.contains(&TicketField::Protection) {
+        items.push(toggle(
+            state,
+            TicketField::Protection,
+            "Protection",
+            "CAS",
+            "auto",
+            state.market_protection,
+        ));
+    } else if state.market_protection_enabled() {
+        items.push(fixed("Protection", "auto".to_string(), "required"));
+    }
     if !modify {
-        if co {
-            items.push(fixed("Autoslice", "Off".to_string(), "cover order"));
-        }
-        if visible.contains(&TicketField::Protection) {
-            items.push(toggle(
-                state,
-                TicketField::Protection,
-                "Protection",
-                "CAS",
-                "auto",
-                state.market_protection,
-            ));
-        } else if state.market_protection_enabled() {
-            items.push(fixed("Protection", "auto".to_string(), "required"));
-        }
         items.push(segments(
             state,
             TicketField::Variety,
@@ -701,6 +700,8 @@ mod render_tests {
             order_id: "241010000123456".to_string(),
             variety: "regular".to_string(),
             quantity_editable: true,
+            order_type: kiteconnect::OrderType::Limit,
+            validity: "DAY".to_string(),
         });
         let text = modal_ascii(80, 24, |frame| draw_ticket(frame, &state, &app));
         assert!(

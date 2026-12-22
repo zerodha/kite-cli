@@ -622,8 +622,8 @@ pub struct OrderModifyArgs {
     /// New TTL validity in minutes. Used only when --validity TTL.
     #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
     pub validity_ttl: Option<i64>,
-    /// -1 for automatic protection, or 0 to 100 percent.
-    #[arg(long, value_parser = clap::value_parser!(i64).range(-1..=100), allow_hyphen_values = true)]
+    /// Required when --order-type is MARKET or SL-M. Use -1 for automatic protection, 1-100 percent, or 0 for a closing-auction MARKET order.
+    #[arg(long, value_parser = clap::value_parser!(i64).range(-1..=100), allow_hyphen_values = true, required_if_eq_any([("order_type", "MARKET"), ("order_type", "SL-M")]))]
     pub market_protection: Option<i64>,
     #[command(flatten)]
     pub confirm: ConfirmArgs,
@@ -1060,6 +1060,19 @@ mod tests {
                 "{extra}"
             );
             assert!(error.to_string().contains("--market-protection"), "{extra}");
+        }
+        for order_type in ["MARKET", "SL-M"] {
+            let modify = format!("kite orders modify --order-id 1 --order-type {order_type}");
+            let error = Cli::try_parse_from(modify.split_whitespace()).unwrap_err();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::MissingRequiredArgument,
+                "{modify}"
+            );
+            assert!(
+                error.to_string().contains("--market-protection"),
+                "{modify}"
+            );
         }
         for value in ["-1", "0", "1", "100"] {
             let extra = format!("--quantity 75 --order-type MARKET --market-protection={value}");

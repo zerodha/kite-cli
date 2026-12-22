@@ -216,6 +216,8 @@ fn existing_amo_order_keeps_amo_modify_endpoint() {
         order_id: "AMO-1".to_string(),
         variety: "amo".to_string(),
         quantity_editable: true,
+        order_type: OrderType::Limit,
+        validity: "DAY".to_string(),
     });
     let confirm = build_confirm(&state, None, 0).expect("AMO modify remains valid");
     let PendingAction::Modify {
@@ -236,6 +238,8 @@ fn iceberg_modify_locks_and_omits_quantity() {
         order_id: "OID1".to_string(),
         variety: "iceberg".to_string(),
         quantity_editable: false,
+        order_type: OrderType::Limit,
+        validity: "DAY".to_string(),
     });
     assert!(!state.quantity_editable());
     assert!(!state.visible_fields().contains(&TicketField::Quantity));
@@ -255,6 +259,8 @@ fn modify_form_omits_validity_and_field_is_locked() {
         order_id: "241010000123456".to_string(),
         variety: "regular".to_string(),
         quantity_editable: true,
+        order_type: OrderType::Limit,
+        validity: "DAY".to_string(),
     });
     state.validity = 1; // IOC
     assert_eq!(
@@ -289,6 +295,8 @@ fn modify_locks_product_and_keeps_original() {
         order_id: "241010000123456".to_string(),
         variety: "regular".to_string(),
         quantity_editable: true,
+        order_type: OrderType::Limit,
+        validity: "DAY".to_string(),
     });
     let confirm = build_confirm(&state, None, 0).unwrap();
     assert!(
@@ -547,6 +555,8 @@ fn build_confirm_stamps_preview_seq_only_for_place() {
         order_id: "X1".to_string(),
         variety: "regular".to_string(),
         quantity_editable: true,
+        order_type: OrderType::Limit,
+        validity: "DAY".to_string(),
     });
     let confirm = build_confirm(&modify, None, 42).unwrap();
     assert!(matches!(confirm.action, PendingAction::Modify { .. }));
@@ -569,6 +579,100 @@ fn a_gtt_is_refused_without_a_live_price() {
             assert_eq!(issue.field, None);
         }
         assert!(build_confirm(&state, Some(1523.40), 0).is_ok());
+    }
+}
+
+#[test]
+fn a_modify_to_market_or_sl_m_sends_market_protection() {
+    use OrderType::{Limit, Market, Sl, SlM};
+    for (from, to, sent, review) in [
+        (Limit, Market, Some("-1"), Some("automatic")),
+        (Limit, SlM, Some("-1"), Some("automatic")),
+        (Sl, Market, Some("-1"), Some("automatic")),
+        (Sl, SlM, Some("-1"), Some("automatic")),
+        (SlM, Market, Some("-1"), Some("automatic")),
+        // Kite keeps the protection an order already has.
+        (Market, Market, None, Some("unchanged")),
+        (SlM, SlM, None, Some("unchanged")),
+        (Market, Limit, None, None),
+        (Limit, Sl, None, None),
+    ] {
+        let mut state = ticket();
+        state.trigger = "1500.00".to_string();
+        state.order_type = from;
+        state.market_protection = true;
+        state.modify = Some(ModifyTarget {
+            parent_order_id: None,
+            order_id: "1".to_string(),
+            variety: "regular".to_string(),
+            quantity_editable: true,
+            order_type: from,
+            validity: "DAY".to_string(),
+        });
+        let option = crate::tui::app::ORDER_TYPES
+            .iter()
+            .position(|t| *t == to)
+            .unwrap();
+        state.select(
+            TicketField::OrderType,
+            ControlIntent::Option(option),
+            NO_SEED,
+        );
+        let confirm = build_confirm(&state, None, 0).unwrap();
+        let PendingAction::Modify { form, .. } = &confirm.action else {
+            panic!("expected modify action")
+        };
+        let get = |rows: &[(String, String)], key: &str| {
+            rows.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+        };
+        assert_eq!(
+            get(form, "market_protection").as_deref(),
+            sent,
+            "{from} to {to}"
+        );
+        assert_eq!(
+            get(&confirm.lines, "Protection").as_deref(),
+            review,
+            "{from} to {to}"
+        );
+    }
+}
+
+#[test]
+fn only_a_cash_modify_to_market_offers_the_closing_auction() {
+    for (exchange, product, to, offered) in [
+        ("NSE", 0, OrderType::Market, true),
+        ("NSE", 0, OrderType::SlM, false),
+        ("NFO", 2, OrderType::Market, false),
+    ] {
+        let mut state = ticket();
+        state.exchange = exchange.to_string();
+        state.product = product;
+        state.trigger = "1500.00".to_string();
+        state.order_type = to;
+        state.market_protection = false;
+        state.modify = Some(ModifyTarget {
+            parent_order_id: None,
+            order_id: "1".to_string(),
+            variety: "regular".to_string(),
+            quantity_editable: true,
+            order_type: OrderType::Limit,
+            validity: "DAY".to_string(),
+        });
+        assert_eq!(
+            state.visible_fields().contains(&TicketField::Protection),
+            offered,
+            "{exchange} {to}"
+        );
+        let PendingAction::Modify { form, .. } = build_confirm(&state, None, 0).unwrap().action
+        else {
+            panic!("expected modify action")
+        };
+        assert_eq!(
+            form.iter().any(|(key, _)| key == "market_protection"),
+            !offered,
+            "{exchange} {to}"
+        );
     }
 }
 
@@ -1058,6 +1162,8 @@ fn visible_fields_track_mode_and_variety() {
         order_id: "X1".to_string(),
         variety: "regular".to_string(),
         quantity_editable: true,
+        order_type: OrderType::Limit,
+        validity: "DAY".to_string(),
     });
     assert_eq!(
         state.visible_fields(),
@@ -1101,6 +1207,8 @@ fn autoslice_param_forced_above_freeze_and_iceberg_skips() {
         order_id: "X1".to_string(),
         variety: "regular".to_string(),
         quantity_editable: true,
+        order_type: OrderType::Limit,
+        validity: "DAY".to_string(),
     });
     assert!(!modify.effective_autoslice());
 }

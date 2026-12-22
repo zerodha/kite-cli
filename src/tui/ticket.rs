@@ -1,7 +1,7 @@
 use crate::tui::app::{
     ORDER_TYPES, PRODUCTS, SegmentClass, Side, TTL_MINUTES, TicketPrefs, VALIDITIES,
     allowed_gtt_products, allowed_products, cycle_product, product_label_index, segment_class,
-    validity_params,
+    validity_label, validity_params,
 };
 use crate::tui::data::{CancelOrderTarget, MarginPreview, Position};
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
@@ -19,6 +19,9 @@ pub struct ModifyTarget {
     pub order_id: String,
     pub variety: String,
     pub quantity_editable: bool,
+    pub order_type: OrderType,
+    /// As the review shows it. A modify cannot change it.
+    pub validity: String,
 }
 
 const TICKET_VARIETIES: [&str; 3] = ["regular", "iceberg", "co"];
@@ -352,8 +355,12 @@ impl TicketState {
     pub(in crate::tui) fn market_protection_enabled(&self) -> bool {
         !self.is_gtt()
             && !self.is_auction()
-            && self.modify.is_none()
             && matches!(self.order_type, OrderType::Market | OrderType::SlM)
+            // An order that keeps its type keeps its protection.
+            && self
+                .modify
+                .as_ref()
+                .is_none_or(|target| target.order_type != self.order_type)
     }
 
     fn offers_closing_auction(&self) -> bool {
@@ -406,6 +413,9 @@ impl TicketState {
             fields.push(F::Trigger);
         }
         if self.modify.is_some() {
+            if self.offers_closing_auction() {
+                fields.push(F::Protection);
+            }
             return fields;
         }
         if !co {
@@ -1614,13 +1624,13 @@ fn regular_order_form(state: &TicketState, fields: &OrderFields<'_>) -> Vec<(Str
         if state.effective_autoslice() {
             push("autoslice", "true".to_string());
         }
-        if fields.protection {
-            push("market_protection", "-1".to_string());
-        }
         if let Some((legs, per_leg)) = fields.iceberg {
             push("iceberg_legs", legs.to_string());
             push("iceberg_quantity", per_leg.to_string());
         }
+    }
+    if fields.protection {
+        push("market_protection", "-1".to_string());
     }
     form
 }
@@ -1629,10 +1639,10 @@ fn regular_confirmation_lines(
     state: &TicketState,
     fields: &OrderFields<'_>,
 ) -> Vec<(String, String)> {
-    let validity_label = fields.validity_ttl.map_or_else(
-        || fields.validity.to_string(),
-        |minutes| format!("TTL {minutes}m"),
-    );
+    let validity_label = match &state.modify {
+        Some(target) => target.validity.clone(),
+        None => validity_label(fields.validity, fields.validity_ttl),
+    };
     let order_type = state.order_type;
     let type_line = match (fields.price, fields.trigger) {
         (Some(price), Some(trigger)) => format!("{order_type} @ {price} trg {trigger}"),
@@ -1661,6 +1671,8 @@ fn regular_confirmation_lines(
             "Off (closing auction only)"
         };
         lines.push(("Protection".to_string(), protection.to_string()));
+    } else if matches!(order_type, OrderType::Market | OrderType::SlM) {
+        lines.push(("Protection".to_string(), "unchanged".to_string()));
     }
     if state.modify.is_none() && fields.variety != "regular" {
         lines.push(("Variety".to_string(), fields.variety.to_ascii_uppercase()));

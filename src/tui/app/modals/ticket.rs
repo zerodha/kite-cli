@@ -331,6 +331,8 @@ mod tests {
                 order_id: "OID1".to_string(),
                 variety: "regular".to_string(),
                 quantity_editable: true,
+                order_type: OrderType::Limit,
+                validity: "DAY".to_string(),
             });
         });
         app.on_key(char_key_code(KeyCode::Enter));

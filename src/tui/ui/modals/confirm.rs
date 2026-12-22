@@ -439,8 +439,8 @@ mod render_tests {
                 ("Validity".to_string(), "DAY".to_string()),
             ],
             action: PendingAction::Place {
-                variety: "regular".to_string(),
-                form: Vec::new(),
+                variety: kiteconnect::Variety::Regular,
+                params: Box::default(),
             },
             preview_request: Some(serde_json::json!({})),
             preview_seq: Some(1),
@@ -661,13 +661,14 @@ mod render_tests {
         vec![
             PendingAction::Logout,
             PendingAction::Place {
-                variety: "regular".to_string(),
-                form: Vec::new(),
+                variety: kiteconnect::Variety::Regular,
+                params: Box::default(),
             },
             PendingAction::Modify {
-                variety: "regular".to_string(),
+                variety: kiteconnect::Variety::Regular,
                 order_id: "1".to_string(),
-                form: Vec::new(),
+                parent_order_id: None,
+                params: Box::default(),
             },
             PendingAction::ConvertPosition { form: Vec::new() },
             PendingAction::AuthoriseHoldings,

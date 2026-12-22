@@ -64,6 +64,7 @@ src/app/              config, sessions, output and error display
 src/app_api/      CLI-only Kite routes: sign-in, screener
 src/instruments/      instrument cache, search, resolve and option-chain helpers
 src/tui.rs, src/tui/  terminal trading UI
+src/orders.rs         order rules the CLI and TUI share
 src/util.rs           form builders, JSON input, dry-run payloads, atomic file writes
 mock_responses/       kiteconnect-mocks submodule used by the tests
 tests/                integration tests

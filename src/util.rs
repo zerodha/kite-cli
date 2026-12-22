@@ -2,6 +2,7 @@ use crate::cli::{
     GttWriteArgs, JsonArrayInput, OrderModifyArgs, OrderPlaceArgs, QuoteArgs, StreamTicksArgs,
     TuiArgs,
 };
+use crate::orders::{self, OrderField, OrderIssue};
 use anyhow::{Context, Result, bail};
 use kiteconnect::{Body, OrderParams, Request};
 use serde::de::DeserializeOwned;
@@ -148,8 +149,18 @@ pub fn wire_value<T: DeserializeOwned>(value: &str) -> kiteconnect::Result<T> {
         .map_err(|_| kiteconnect::Error::InvalidInput("invalid order parameter"))
 }
 
-pub(crate) fn is_regular_cash_order(exchange: &str, variety: &str) -> bool {
-    matches!(exchange, "NSE" | "BSE") && variety == "regular"
+fn flag(field: OrderField) -> &'static str {
+    match field {
+        OrderField::OrderType => "--order-type",
+        OrderField::Price => "--price",
+        OrderField::Trigger => "--trigger-price",
+        OrderField::Protection => "--market-protection 0",
+        OrderField::Legs => "--iceberg-legs",
+    }
+}
+
+pub(crate) fn order_error(issue: &OrderIssue) -> anyhow::Error {
+    anyhow::Error::msg(issue.message(flag(issue.field)))
 }
 
 /// Checks that depend on more than one flag, which clap cannot express.
@@ -157,21 +168,6 @@ pub(crate) fn is_regular_cash_order(exchange: &str, variety: &str) -> bool {
 /// # Errors
 /// Returns an error if the flags describe an order Kite cannot accept as written.
 pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
-    let positive = |value: Option<f64>| value.is_some_and(|value| value > 0.0);
-    if matches!(args.order_type.as_str(), "LIMIT" | "SL") && !positive(args.price) {
-        bail!("--price must be greater than 0 for LIMIT and SL orders");
-    }
-    if matches!(args.order_type.as_str(), "SL" | "SL-M") && !positive(args.trigger_price) {
-        bail!("--trigger-price must be greater than 0 for SL and SL-M orders");
-    }
-    if args.market_protection == Some(0)
-        && matches!(args.order_type.as_str(), "MARKET" | "SL-M")
-        && !(args.order_type == "MARKET" && is_regular_cash_order(&args.exchange, &args.variety))
-    {
-        bail!(
-            "--market-protection 0 is only for regular NSE or BSE MARKET orders in the closing auction"
-        );
-    }
     if args.validity_ttl.is_some() && args.validity.as_deref() != Some("TTL") {
         bail!("--validity-ttl requires --validity TTL");
     }
@@ -179,36 +175,23 @@ pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
     {
         bail!("--iceberg-legs and --iceberg-quantity require --variety iceberg");
     }
-    Ok(())
+    let variety = wire_value(&args.variety)?;
+    orders::check_place(variety, &order_place_params(args)?).map_err(|issue| order_error(&issue))
 }
 
 /// # Errors
 /// Returns an error if the flags describe a change Kite cannot accept as written.
 pub fn validate_order_modify(args: &OrderModifyArgs) -> Result<()> {
-    let order_type = args.order_type.as_deref();
-    if args.price == Some(0.0) && !matches!(order_type, Some("MARKET" | "SL-M")) {
-        bail!("--price must be greater than 0");
-    }
-    if args.trigger_price == Some(0.0) && !matches!(order_type, Some("MARKET" | "LIMIT")) {
-        bail!("--trigger-price must be greater than 0");
-    }
     if args.market_protection == Some(0)
-        && !(order_type == Some("MARKET") && args.variety == "regular")
+        && !matches!(args.order_type.as_deref(), Some("MARKET" | "SL-M"))
     {
-        bail!(
-            "--market-protection 0 is only for changing a regular NSE or BSE order to MARKET in the closing auction"
-        );
+        bail!("--market-protection 0 needs --order-type MARKET");
     }
-    Ok(())
-}
-
-/// Kite web's quantity per iceberg leg: the order split evenly across the
-/// legs, rounded up to a whole number of lots.
-#[must_use]
-pub fn iceberg_leg_quantity(quantity: i64, legs: i64, lot_size: u32) -> i64 {
-    let lot = i64::from(lot_size.max(1));
-    let per_leg = legs.max(2) * lot;
-    (quantity + per_leg - 1) / per_leg * lot
+    let Some(params) = order_modify_params(args)? else {
+        return Ok(());
+    };
+    let variety = wire_value(&args.variety)?;
+    orders::check_modify(variety, &params, None).map_err(|issue| order_error(&issue))
 }
 
 /// # Errors
@@ -235,7 +218,7 @@ pub fn order_place_params(args: &OrderPlaceArgs) -> kiteconnect::Result<OrderPar
     )]
     let market_protection = args
         .market_protection
-        .filter(|value| !(*value == 0 && args.order_type == "MARKET"))
+        .filter(|value| *value != 0)
         .map(|value| value as f64);
     params.market_protection = market_protection;
     params.autoslice = args.autoslice.then_some(true);
@@ -513,8 +496,8 @@ fn read_one_json(inline: Option<&str>, file: Option<&Path>, name: &str) -> Resul
 #[cfg(test)]
 mod tests {
     use super::{
-        csv_records, gtt_payload, iceberg_leg_quantity, order_modify_params, parse_key_values,
-        validate_order_modify, validate_order_place,
+        csv_records, gtt_payload, order_modify_params, parse_key_values, validate_order_modify,
+        validate_order_place,
     };
     use crate::cli::{Cli, Commands, ConfirmArgs, GttWriteArgs, OrdersCommands};
     use clap::Parser;
@@ -575,6 +558,30 @@ mod tests {
                     "-1",
                 ],
                 "--trigger-price must be greater than 0 for SL and SL-M orders",
+            ),
+            (
+                &[
+                    "--variety",
+                    "co",
+                    "--order-type",
+                    "MARKET",
+                    "--market-protection",
+                    "-1",
+                ],
+                "--trigger-price must be greater than 0 for cover orders",
+            ),
+            (
+                &[
+                    "--variety",
+                    "co",
+                    "--order-type",
+                    "LIMIT",
+                    "--price",
+                    "100",
+                    "--trigger-price",
+                    "101",
+                ],
+                "cover-order trigger cannot be higher than price",
             ),
             (
                 &[
@@ -648,8 +655,12 @@ mod tests {
                 Some("--market-protection 0 is only for"),
             ),
             (
-                "--market-protection 0",
-                Some("--market-protection 0 is only for"),
+                "--quantity 2 --market-protection 0",
+                Some("--market-protection 0 needs --order-type MARKET"),
+            ),
+            (
+                "--order-type LIMIT --price 100 --market-protection 0",
+                Some("--market-protection 0 needs --order-type MARKET"),
             ),
             ("--quantity 2 --price 1490", None),
             ("--order-type MARKET --price 0 --market-protection=-1", None),
@@ -676,23 +687,6 @@ mod tests {
                 (Some(error), Some(message)) => assert!(error.starts_with(message), "{error}"),
                 (error, _) => panic!("{extra}: {error:?}"),
             }
-        }
-    }
-
-    #[test]
-    fn iceberg_legs_split_like_kite_web_and_round_up_to_whole_lots() {
-        for (quantity, legs, lot, per_leg) in [
-            (100, 4, 1, 25),
-            (101, 4, 1, 26),
-            (750, 4, 75, 225),
-            (750, 10, 75, 75),
-            (9000, 3, 0, 3000),
-        ] {
-            assert_eq!(
-                iceberg_leg_quantity(quantity, legs, lot),
-                per_leg,
-                "{quantity} over {legs} legs of lot {lot}"
-            );
         }
     }
 

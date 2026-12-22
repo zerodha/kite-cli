@@ -338,12 +338,8 @@ fn regular_ticket_items(state: &TicketState, wide: bool) -> Vec<forms::FormItem>
     }
     if co {
         items.push(fixed("Product", "MIS".to_string(), "cover order"));
-    } else if modify {
-        items.push(fixed(
-            "Product",
-            PRODUCTS[state.product].to_string(),
-            "fixed on modify",
-        ));
+    } else if let Some(target) = &state.modify {
+        items.push(fixed("Product", target.product.clone(), "fixed on modify"));
     } else {
         let allowed = allowed_products(&state.exchange);
         let selected = allowed
@@ -701,6 +697,7 @@ mod render_tests {
             variety: "regular".to_string(),
             quantity_editable: true,
             order_type: kiteconnect::OrderType::Limit,
+            product: "CNC".to_string(),
             validity: "DAY".to_string(),
         });
         let text = modal_ascii(80, 24, |frame| draw_ticket(frame, &state, &app));

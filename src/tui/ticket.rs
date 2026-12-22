@@ -1,3 +1,4 @@
+use crate::orders::{self, Existing, OrderField, OrderIssue};
 use crate::tui::app::{
     ORDER_TYPES, PRODUCTS, SegmentClass, Side, TTL_MINUTES, TicketPrefs, VALIDITIES,
     allowed_gtt_products, allowed_products, cycle_product, product_label_index, segment_class,
@@ -5,9 +6,9 @@ use crate::tui::app::{
 };
 use crate::tui::data::{CancelOrderTarget, MarginPreview, Position};
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
-use crate::util::is_regular_cash_order;
+use crate::util::wire_value;
 use crossterm::event::KeyCode;
-use kiteconnect::OrderType;
+use kiteconnect::{Exchange, OrderParams, OrderType, Product, TransactionType, Validity, Variety};
 
 pub type TicketIssue = FormIssue<TicketField>;
 
@@ -20,7 +21,8 @@ pub struct ModifyTarget {
     pub variety: String,
     pub quantity_editable: bool,
     pub order_type: OrderType,
-    /// As the review shows it. A modify cannot change it.
+    /// A modify cannot change these. The review shows them as unchanged.
+    pub product: String,
     pub validity: String,
 }
 
@@ -355,7 +357,7 @@ impl TicketState {
     pub(in crate::tui) fn market_protection_enabled(&self) -> bool {
         !self.is_gtt()
             && !self.is_auction()
-            && matches!(self.order_type, OrderType::Market | OrderType::SlM)
+            && orders::needs_protection(self.order_type)
             // An order that keeps its type keeps its protection.
             && self
                 .modify
@@ -364,9 +366,14 @@ impl TicketState {
     }
 
     fn offers_closing_auction(&self) -> bool {
+        let (Ok(exchange), Ok(variety)) = (
+            wire_value(&self.exchange),
+            wire_value(self.active_variety()),
+        ) else {
+            return false;
+        };
         self.market_protection_enabled()
-            && self.order_type == OrderType::Market
-            && is_regular_cash_order(&self.exchange, self.active_variety())
+            && orders::may_omit_protection(exchange, variety, self.order_type)
     }
 
     pub fn visible_fields(&self) -> Vec<TicketField> {
@@ -721,13 +728,14 @@ pub enum PendingAction {
         alert_type: kiteconnect::AlertType,
     },
     Place {
-        variety: String,
-        form: Vec<(String, String)>,
+        variety: Variety,
+        params: Box<OrderParams>,
     },
     Modify {
-        variety: String,
+        variety: Variety,
         order_id: String,
-        form: Vec<(String, String)>,
+        parent_order_id: Option<String>,
+        params: Box<OrderParams>,
     },
     ConvertPosition {
         form: Vec<(String, String)>,
@@ -1034,7 +1042,7 @@ fn parse_qty_at(state: &TicketState, raw: &str, field: TicketField) -> Result<u6
     let qty: u64 = raw
         .parse()
         .ok()
-        .filter(|qty| *qty > 0)
+        .filter(|qty| i64::try_from(*qty).is_ok_and(|qty| qty > 0))
         .ok_or_else(|| FormIssue::at(field, "quantity must be a positive integer"))?;
     if state.lot_size > 1 && !qty.is_multiple_of(u64::from(state.lot_size)) {
         return Err(FormIssue::at(
@@ -1122,29 +1130,22 @@ fn build_auction_confirm(
     if auction_number.trim().is_empty() {
         return Err(FormIssue::general("auction number is required"));
     }
-    let form = vec![
-        ("exchange".to_string(), state.exchange.clone()),
-        ("tradingsymbol".to_string(), state.tradingsymbol.clone()),
-        ("transaction_type".to_string(), "SELL".to_string()),
-        ("product".to_string(), "CNC".to_string()),
-        ("order_type".to_string(), "LIMIT".to_string()),
-        ("quantity".to_string(), quantity.to_string()),
-        ("price".to_string(), format!("{price}")),
-        ("validity".to_string(), "DAY".to_string()),
-        ("auction_number".to_string(), auction_number.to_string()),
-    ];
+    let params = OrderParams::new()
+        .exchange(wire(&state.exchange)?)
+        .tradingsymbol(&state.tradingsymbol)
+        .transaction_type(TransactionType::Sell)
+        .product(Product::Cnc)
+        .order_type(OrderType::Limit)
+        .quantity(quantity.cast_signed())
+        .price(price)
+        .validity(Validity::Day)
+        .auction_number(auction_number);
     Ok(ConfirmState::plain(
         format!("Auction SELL {}", state.label()),
-        vec![
-            ("Auction".to_string(), auction_number.to_string()),
-            ("Qty".to_string(), quantity.to_string()),
-            ("Type".to_string(), format!("LIMIT @ {price}")),
-            ("Product".to_string(), "CNC".to_string()),
-            ("Validity".to_string(), "DAY".to_string()),
-        ],
+        order_review(state, Variety::Auction, &params),
         PendingAction::Place {
-            variety: "auction".to_string(),
-            form,
+            variety: Variety::Auction,
+            params: Box::new(params),
         },
     ))
 }
@@ -1169,12 +1170,6 @@ fn resolve_product(state: &TicketState) -> Result<&'static str, TicketIssue> {
         return Err(FormIssue::at(
             TicketField::Product,
             format!("{product} is not a valid product for {}", state.exchange),
-        ));
-    }
-    if state.active_variety() == "amo" && product == "MTF" {
-        return Err(FormIssue::at(
-            TicketField::Product,
-            "AMO supports CNC, NRML, or MIS; MTF is not available",
         ));
     }
     Ok(product)
@@ -1488,21 +1483,15 @@ fn iceberg_quantities(
             .ok_or_else(|| {
                 FormIssue::at(TicketField::Legs, "iceberg legs must be between 2 and 50")
             })?;
-        let lot = u64::from(state.lot_size.max(1));
-        let lots = qty / lot;
         iceberg_size_rule(state, qty, price, ltp)?;
-        if lots < legs {
-            let unit = if matches!(state.exchange.as_str(), "NSE" | "BSE") {
-                "qty."
-            } else {
-                "lots"
-            };
-            return Err(FormIssue::at(
-                TicketField::Legs,
-                format!("Order {unit} should be greater than Iceberg legs"),
-            ));
-        }
-        let per_leg = lots.div_ceil(legs) * lot;
+        let per_leg = orders::iceberg_leg_quantity(
+            &state.exchange,
+            qty.cast_signed(),
+            legs.cast_signed(),
+            state.lot_size,
+        )
+        .map_err(|issue| ticket_issue(&issue))?
+        .cast_unsigned();
         if let Some(fz) = state.freeze_quantity
             && per_leg > u64::from(fz)
         {
@@ -1525,159 +1514,169 @@ fn iceberg_quantities(
     }
 }
 
-fn regular_prices(state: &TicketState) -> Result<(Option<f64>, Option<f64>), TicketIssue> {
-    let order_type = state.order_type;
-    let fresh_cover = state.variety_is_co() && state.modify.is_none();
-    if fresh_cover && !matches!(order_type, OrderType::Market | OrderType::Limit) {
-        return Err(FormIssue::at(
-            TicketField::OrderType,
-            "cover orders support MARKET or LIMIT entry orders",
-        ));
-    }
-    let needs_price = matches!(order_type, OrderType::Limit | OrderType::Sl);
-    let needs_trigger = fresh_cover || matches!(order_type, OrderType::Sl | OrderType::SlM);
-
-    let price = needs_price
-        .then(|| parse_price(&state.price, "price", TicketField::Price))
-        .transpose()?;
-    let trigger = needs_trigger
-        .then(|| parse_price(&state.trigger, "trigger price", TicketField::Trigger))
-        .transpose()?;
-
-    if fresh_cover
-        && order_type == OrderType::Limit
-        && let (Some(price), Some(trigger)) = (price, trigger)
-    {
-        let invalid = match state.side {
-            Side::Buy => trigger > price,
-            Side::Sell => trigger < price,
-        };
-        if invalid {
-            return Err(FormIssue::at(
-                TicketField::Trigger,
-                match state.side {
-                    Side::Buy => "cover-order trigger cannot be higher than price",
-                    Side::Sell => "cover-order trigger cannot be lower than price",
-                },
-            ));
-        }
-    }
-
-    if let Some(price) = price {
-        require_on_tick(price, "price", TicketField::Price, state.tick_size)?;
-    }
-    if let Some(trigger) = trigger {
-        require_on_tick(
-            trigger,
-            "trigger price",
-            TicketField::Trigger,
-            state.tick_size,
-        )?;
-    }
-
-    Ok((price, trigger))
+fn ticket_issue(issue: &OrderIssue) -> TicketIssue {
+    let (field, name) = match issue.field {
+        OrderField::OrderType => (TicketField::OrderType, "order type"),
+        OrderField::Price => (TicketField::Price, "price"),
+        OrderField::Trigger => (TicketField::Trigger, "trigger price"),
+        OrderField::Protection => (TicketField::OrderType, "no market protection"),
+        OrderField::Legs => (TicketField::Legs, "iceberg legs"),
+    };
+    FormIssue::at(field, issue.message(name))
 }
 
-struct OrderFields<'a> {
-    qty: u64,
-    price: Option<f64>,
-    trigger: Option<f64>,
-    product: &'static str,
-    validity: &'static str,
-    validity_ttl: Option<u16>,
-    iceberg: Option<(u64, u64)>,
-    variety: &'a str,
-    protection: bool,
+fn wire<T: serde::de::DeserializeOwned>(value: &str) -> Result<T, TicketIssue> {
+    wire_value(value)
+        .map_err(|_| FormIssue::general(format!("{value} orders are not supported here")))
 }
 
-fn regular_order_form(state: &TicketState, fields: &OrderFields<'_>) -> Vec<(String, String)> {
-    let mut form: Vec<(String, String)> = Vec::new();
-    let mut push = |key: &str, value: String| form.push((key.to_string(), value));
-    if state.modify.is_none() {
-        push("exchange", state.exchange.clone());
-        push("tradingsymbol", state.tradingsymbol.clone());
-        push("transaction_type", state.side.label().to_string());
-        push("product", fields.product.to_string());
-    }
-    push("order_type", state.order_type.to_string());
+fn typed_price(raw: &str) -> Option<f64> {
+    raw.trim()
+        .parse()
+        .ok()
+        .filter(|value: &f64| value.is_finite())
+}
+
+const AUTOMATIC_PROTECTION: f64 = -1.0;
+
+/// The fields a modify may change, which a new order needs too.
+fn changeable_params(state: &TicketState, qty: u64) -> OrderParams {
+    let mut params = OrderParams::new().order_type(state.order_type);
     if state.quantity_editable() {
-        push("quantity", fields.qty.to_string());
+        params.quantity = Some(qty.cast_signed());
     }
-    if let Some(price) = fields.price {
-        push("price", format!("{price}"));
+    if orders::needs_price(state.order_type) {
+        params.price = typed_price(&state.price);
     }
-    if let Some(trigger) = fields.trigger {
-        push("trigger_price", format!("{trigger}"));
+    let fresh_cover = state.variety_is_co() && state.modify.is_none();
+    if fresh_cover || orders::is_stop(state.order_type) {
+        params.trigger_price = typed_price(&state.trigger);
     }
-    if let Some(parent) = state
-        .modify
-        .as_ref()
-        .and_then(|target| target.parent_order_id.as_ref())
+    if state.market_protection_enabled()
+        && (state.market_protection || !state.offers_closing_auction())
     {
-        push("parent_order_id", parent.clone());
+        params.market_protection = Some(AUTOMATIC_PROTECTION);
     }
-    if state.modify.is_none() {
-        push("validity", fields.validity.to_string());
-        if let Some(minutes) = fields.validity_ttl {
-            push("validity_ttl", minutes.to_string());
-        }
-        if state.effective_autoslice() {
-            push("autoslice", "true".to_string());
-        }
-        if let Some((legs, per_leg)) = fields.iceberg {
-            push("iceberg_legs", legs.to_string());
-            push("iceberg_quantity", per_leg.to_string());
-        }
-    }
-    if fields.protection {
-        push("market_protection", "-1".to_string());
-    }
-    form
+    params
 }
 
-fn regular_confirmation_lines(
+fn require_order_on_tick(state: &TicketState, params: &OrderParams) -> Result<(), TicketIssue> {
+    for (value, name, field) in [
+        (params.price, "price", TicketField::Price),
+        (params.trigger_price, "trigger price", TicketField::Trigger),
+    ] {
+        if let Some(value) = value {
+            require_on_tick(value, name, field, state.tick_size)?;
+        }
+    }
+    Ok(())
+}
+
+/// Reads the review off the parameters the request sends, so it cannot state
+/// anything else. A modify marks what it leaves alone as unchanged.
+fn order_review(
     state: &TicketState,
-    fields: &OrderFields<'_>,
+    variety: Variety,
+    params: &OrderParams,
 ) -> Vec<(String, String)> {
-    let validity_label = match &state.modify {
-        Some(target) => target.validity.clone(),
-        None => validity_label(fields.validity, fields.validity_ttl),
-    };
-    let order_type = state.order_type;
-    let type_line = match (fields.price, fields.trigger) {
-        (Some(price), Some(trigger)) => format!("{order_type} @ {price} trg {trigger}"),
-        (Some(price), None) => format!("{order_type} @ {price}"),
-        (None, Some(trigger)) => format!("{order_type} trg {trigger}"),
-        (None, None) => state.order_type.to_string(),
-    };
-    let mut lines = vec![
-        ("Symbol".to_string(), state.label()),
-        ("Side".to_string(), state.side.label().to_string()),
-        ("Qty".to_string(), fields.qty.to_string()),
-        ("Type".to_string(), type_line),
-        ("Product".to_string(), fields.product.to_string()),
-        ("Validity".to_string(), validity_label),
-    ];
-    if let Some((legs, per_leg)) = fields.iceberg {
-        lines.push(("Iceberg".to_string(), format!("{legs} legs × {per_leg}")));
+    let modify = state.modify.as_ref();
+    let mut lines: Vec<(String, String)> = Vec::new();
+    let mut push = |row: &str, value: String| lines.push((row.to_string(), value));
+    let kept = |value: &str| format!("{value} (unchanged)");
+
+    if let Some(target) = modify {
+        push("Order", target.order_id.clone());
     }
-    if state.modify.is_none() && state.effective_autoslice() {
-        lines.push(("Autoslice".to_string(), "on".to_string()));
+    if let Some(auction) = &params.auction_number {
+        push("Auction", auction.clone());
     }
-    if state.market_protection_enabled() {
-        let protection = if fields.protection {
-            "automatic"
-        } else {
-            "Off (closing auction only)"
-        };
-        lines.push(("Protection".to_string(), protection.to_string()));
-    } else if matches!(order_type, OrderType::Market | OrderType::SlM) {
-        lines.push(("Protection".to_string(), "unchanged".to_string()));
+    push("Symbol", state.label());
+    push(
+        "Side",
+        params
+            .transaction_type
+            .map_or_else(|| state.side.label().to_string(), |side| side.to_string()),
+    );
+    push(
+        "Qty",
+        params
+            .quantity
+            .map_or_else(|| kept(&state.qty), |qty| qty.to_string()),
+    );
+    if let Some(order_type) = params.order_type {
+        push(
+            "Type",
+            match (params.price, params.trigger_price) {
+                (Some(price), Some(trigger)) => format!("{order_type} @ {price} trg {trigger}"),
+                (Some(price), None) => format!("{order_type} @ {price}"),
+                (None, Some(trigger)) => format!("{order_type} trg {trigger}"),
+                (None, None) => order_type.to_string(),
+            },
+        );
     }
-    if state.modify.is_none() && fields.variety != "regular" {
-        lines.push(("Variety".to_string(), fields.variety.to_ascii_uppercase()));
+    if let Some(product) = params.product {
+        push("Product", product.to_string());
+    } else if let Some(target) = modify {
+        push("Product", kept(&target.product));
+    }
+    if let Some(validity) = params.validity {
+        push(
+            "Validity",
+            validity_label(&validity.to_string(), params.validity_ttl),
+        );
+    } else if let Some(target) = modify {
+        push("Validity", kept(&target.validity));
+    }
+    if let (Some(legs), Some(per_leg)) = (params.iceberg_legs, params.iceberg_quantity) {
+        push("Iceberg", format!("{legs} legs × {per_leg}"));
+    }
+    if params.autoslice == Some(true) {
+        push("Autoslice", "on".to_string());
+    }
+    if params.order_type.is_some_and(orders::needs_protection) {
+        push(
+            "Protection",
+            if params.market_protection.is_some() {
+                "automatic".to_string()
+            } else if modify.is_some_and(|target| Some(target.order_type) == params.order_type) {
+                "unchanged".to_string()
+            } else {
+                "Off (closing auction only)".to_string()
+            },
+        );
+    }
+    if modify.is_none() && variety != Variety::Regular {
+        push("Variety", variety.to_string().to_ascii_uppercase());
     }
     lines
+}
+
+fn build_modify_confirm(
+    state: &TicketState,
+    target: &ModifyTarget,
+) -> Result<ConfirmState, TicketIssue> {
+    let qty = parse_qty(state)?;
+    let variety = wire(&target.variety)?;
+    let params = changeable_params(state, qty);
+    let existing = Existing {
+        exchange: wire(&state.exchange)?,
+        order_type: target.order_type,
+    };
+    orders::check_modify(variety, &params, Some(existing)).map_err(|issue| ticket_issue(&issue))?;
+    require_order_on_tick(state, &params)?;
+    if state.quantity_editable() {
+        require_max_qty(state, qty)?;
+    }
+    Ok(ConfirmState::plain(
+        format!("Modify {} {}", state.side.label(), state.label()),
+        order_review(state, variety, &params),
+        PendingAction::Modify {
+            variety,
+            order_id: target.order_id.clone(),
+            parent_order_id: target.parent_order_id.clone(),
+            params: Box::new(params),
+        },
+    ))
 }
 
 pub fn build_confirm(
@@ -1691,99 +1690,106 @@ pub fn build_confirm(
     if let TicketKind::Auction { auction_number } = &state.kind {
         return build_auction_confirm(state, auction_number);
     }
+    if let Some(target) = &state.modify {
+        return build_modify_confirm(state, target);
+    }
     let qty = parse_qty(state)?;
-    let (price, trigger) = regular_prices(state)?;
-    let product = resolve_product(state)?;
+    let variety = wire(state.active_variety())?;
+    let exchange: Exchange = wire(&state.exchange)?;
     let (validity, validity_ttl) = if state.variety_is_co() {
         ("DAY", None)
     } else {
         validity_params(state.validity, state.validity_ttl)
     };
-    let iceberg = iceberg_quantities(state, qty, price, ltp)?;
-    if iceberg.is_none()
-        && !state.effective_autoslice()
-        && let Some(max) = state.max_order_quantity
-        && qty > u64::from(max)
-    {
-        return Err(FormIssue::at(
-            TicketField::Quantity,
-            format!("quantity {qty} exceeds max order quantity {max}"),
-        ));
-    }
-    let fields = OrderFields {
-        qty,
-        price,
-        trigger,
-        product,
-        validity,
-        validity_ttl,
-        iceberg,
-        variety: if iceberg.is_some() {
-            "iceberg"
-        } else {
-            state.active_variety()
-        },
-        protection: state.market_protection_enabled()
-            && (state.market_protection || !state.offers_closing_auction()),
-    };
-    let form = regular_order_form(state, &fields);
-    let mut lines = regular_confirmation_lines(state, &fields);
-
-    if let Some(target) = &state.modify {
-        lines.insert(0, ("Order".to_string(), target.order_id.clone()));
-        Ok(ConfirmState::plain(
-            format!("Modify {} {}", state.side.label(), state.label()),
-            lines,
-            PendingAction::Modify {
-                variety: target.variety.clone(),
-                order_id: target.order_id.clone(),
-                form,
-            },
-        ))
-    } else {
-        let preview_request = serde_json::json!({
-            "exchange": state.exchange,
-            "tradingsymbol": state.tradingsymbol,
-            "transaction_type": state.side.label(),
-            "variety": fields.variety,
-            "product": fields.product,
-            "order_type": state.order_type,
-            "quantity": fields.qty,
-            "price": fields.price.unwrap_or(0.0),
-            "trigger_price": fields.trigger.unwrap_or(0.0),
-            "market_protection": if fields.protection { -1 } else { 0 },
-        });
-        Ok(ConfirmState {
-            title: format!("{} {}", state.side.label(), state.label()),
-            lines,
-            gtt_product: None,
-            action: PendingAction::Place {
-                variety: fields.variety.to_string(),
-                form,
-            },
-            preview_request: Some(preview_request),
-            preview_seq: Some(seq),
-            margin: None,
-            ticket_prefs: Some((
-                segment_class(&state.exchange),
-                TicketPrefs {
-                    product: state.product,
-                    autoslice: state.autoslice,
-                    order_type: match state.order_type {
-                        OrderType::Sl | OrderType::SlM => OrderType::Limit,
-                        _ => state.order_type,
-                    },
-                    validity: state.validity,
-                    validity_ttl: state.validity_ttl,
-                },
-            )),
-            fno_quantity: state
-                .fno_quantity_key
-                .clone()
-                .zip(i64::try_from(fields.qty).ok()),
-            viewport: FormViewport::default(),
+    let mut params = changeable_params(state, qty)
+        .exchange(exchange)
+        .tradingsymbol(&state.tradingsymbol)
+        .transaction_type(match state.side {
+            Side::Buy => TransactionType::Buy,
+            Side::Sell => TransactionType::Sell,
         })
+        .validity(wire(validity)?);
+    params.validity_ttl = validity_ttl.map(i64::from);
+    params.autoslice = state.effective_autoslice().then_some(true);
+    orders::check_place(variety, &params).map_err(|issue| ticket_issue(&issue))?;
+    require_order_on_tick(state, &params)?;
+    params.product = Some(wire(resolve_product(state)?)?);
+    if let Some((legs, per_leg)) = iceberg_quantities(state, qty, params.price, ltp)? {
+        params.iceberg_legs = Some(legs.cast_signed());
+        params.iceberg_quantity = Some(per_leg.cast_signed());
+    } else if !state.effective_autoslice() {
+        require_max_qty(state, qty)?;
     }
+
+    let preview_request = serde_json::json!({
+        "exchange": params.exchange,
+        "tradingsymbol": params.tradingsymbol,
+        "transaction_type": params.transaction_type,
+        "variety": variety,
+        "product": params.product,
+        "order_type": params.order_type,
+        "quantity": params.quantity,
+        "price": params.price.unwrap_or(0.0),
+        "trigger_price": params.trigger_price.unwrap_or(0.0),
+        "market_protection": if params.market_protection.is_some() { -1 } else { 0 },
+    });
+    Ok(ConfirmState {
+        title: format!("{} {}", state.side.label(), state.label()),
+        lines: order_review(state, variety, &params),
+        gtt_product: None,
+        preview_request: Some(preview_request),
+        preview_seq: Some(seq),
+        margin: None,
+        ticket_prefs: Some((
+            segment_class(&state.exchange),
+            TicketPrefs {
+                product: state.product,
+                autoslice: state.autoslice,
+                order_type: match state.order_type {
+                    OrderType::Sl | OrderType::SlM => OrderType::Limit,
+                    _ => state.order_type,
+                },
+                validity: state.validity,
+                validity_ttl: state.validity_ttl,
+            },
+        )),
+        fno_quantity: state.fno_quantity_key.clone().zip(params.quantity),
+        action: PendingAction::Place {
+            variety,
+            params: Box::new(params),
+        },
+        viewport: FormViewport::default(),
+    })
+}
+
+/// What the action sends to Kite, sorted by field name.
+#[cfg(test)]
+pub(in crate::tui) fn wire_form(action: &PendingAction) -> Vec<(String, String)> {
+    let client = kiteconnect::KiteConnect::builder("test").build().unwrap();
+    let request = match action {
+        PendingAction::Place { variety, params } => client
+            .place_order(*variety, OrderParams::clone(params))
+            .request()
+            .clone(),
+        PendingAction::Modify {
+            variety,
+            order_id,
+            parent_order_id,
+            params,
+        } => crate::tui::data::modify_request(
+            &client,
+            *variety,
+            order_id,
+            parent_order_id.clone(),
+            OrderParams::clone(params),
+        ),
+        other => panic!("expected a place or modify, got {other:?}"),
+    };
+    let kiteconnect::Body::Form(mut form) = request.body().clone() else {
+        panic!("expected a form body");
+    };
+    form.sort();
+    form
 }
 
 #[cfg(test)]

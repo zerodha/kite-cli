@@ -87,7 +87,7 @@ mod tests {
     use super::super::super::{App, Modal, PRODUCTS, Side, segment_class};
     use crate::tui::data::Order;
     use crate::tui::instruments::InstrumentStore;
-    use crate::tui::ticket::{ModifyTarget, PendingAction, TicketField, build_confirm};
+    use crate::tui::ticket::{ModifyTarget, TicketField, build_confirm, wire_form};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use kiteconnect::OrderType;
     use std::sync::Arc;
@@ -313,8 +313,8 @@ mod tests {
             panic!("expected a ticket modal");
         };
         assert_eq!(
-            state.product,
-            PRODUCTS.iter().position(|p| *p == order.product).unwrap(),
+            state.modify.as_ref().unwrap().product,
+            order.product,
             "modify must keep the order's own product, not the remembered MIS"
         );
         assert!(!state.autoslice, "modify never carries autoslice");
@@ -332,6 +332,7 @@ mod tests {
                 variety: "regular".to_string(),
                 quantity_editable: true,
                 order_type: OrderType::Limit,
+                product: "CNC".to_string(),
                 validity: "DAY".to_string(),
             });
         });
@@ -418,21 +419,15 @@ mod tests {
         assert_eq!(state.trigger, "83.1225");
 
         let confirm = build_confirm(state, None, 0).expect("the untouched modify is valid");
-        let PendingAction::Modify { form, .. } = confirm.action else {
-            panic!("expected a modify");
-        };
-        let form: Vec<(&str, &str)> = form
-            .iter()
-            .map(|(key, value)| (key.as_str(), value.as_str()))
-            .collect();
         assert_eq!(
-            form,
-            vec![
+            wire_form(&confirm.action),
+            [
                 ("order_type", "SL"),
-                ("quantity", "1"),
                 ("price", "83.1275"),
+                ("quantity", "1"),
                 ("trigger_price", "83.1225"),
             ]
+            .map(|(key, value)| (key.to_string(), value.to_string()))
         );
     }
 

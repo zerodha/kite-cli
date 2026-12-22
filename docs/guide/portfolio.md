@@ -71,12 +71,12 @@ This matches Kite Web's behaviour. Check the flagged holding in Kite Web or Cons
 ```text
 $ kite portfolio positions
 Net positions
-PRODUCT  INSTRUMENT              QTY     AVG        LTP      P&L
-NRML     MCX:LEADMINI17DECFUT      1  161.05     161.05     0.00
-NRML     MCX:GOLDGUINEA17DECFUT    0    0.00  23,355.00  +801.00
-CO       NSE:SBIN                  0    0.00     308.40    -2.00
-────────────────────────────────────────────────────────────────
-Total                                                    +799.00
+PRODUCT  INSTRUMENT              QTY     AVG        LTP      P&L  DAY P&L
+NRML     MCX:LEADMINI17DECFUT      1  161.05     161.05     0.00     0.00
+NRML     MCX:GOLDGUINEA17DECFUT    0    0.00  23,355.00  +801.00  +276.00
+CO       NSE:SBIN                  0    0.00     308.40    -2.00    -2.00
+─────────────────────────────────────────────────────────────────────────
+Total                                                    +799.00  +274.00
 
 Day positions
 PRODUCT  INSTRUMENT              QTY        AVG        LTP     P&L
@@ -90,6 +90,7 @@ Total                                                       -95.00
 - **Net positions** include overnight positions carried forward from previous sessions.
 - **Day positions** show activity from today's trading session only.
 - `P&L` displays Kite's `pnl` field for each row, and `Total` is the sum of that column.
+- `DAY P&L` displays Kite's `m2m` field, today's profit or loss. Quantity carried overnight is measured from the previous close.
 - A row with `QTY` of `0` represents a closed position (dimmed on colour terminals). A negative `QTY` indicates a short position.
 
 ## Convert a position

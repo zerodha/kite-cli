@@ -8,14 +8,19 @@ use crate::tui::alerts::Attribute;
     clippy::cast_precision_loss,
     reason = "display P&L retains existing f64 quantity rounding"
 )]
+fn position_move_since_poll(row: &Position, live_ltp: Option<f64>) -> f64 {
+    live_ltp.map_or(0.0, |ltp| {
+        (ltp - row.last_price) * row.quantity as f64 * position_effective_multiplier(row)
+    })
+}
+
 pub fn position_live_pnl(row: &Position, live_ltp: Option<f64>) -> f64 {
-    match live_ltp {
-        Some(ltp) => {
-            row.pnl
-                + (ltp - row.last_price) * row.quantity as f64 * position_effective_multiplier(row)
-        }
-        None => row.pnl,
-    }
+    row.pnl + position_move_since_poll(row, live_ltp)
+}
+
+/// Kite's `m2m` measures an overnight quantity from the previous close.
+pub fn position_live_day_pnl(row: &Position, live_ltp: Option<f64>) -> f64 {
+    row.m2m + position_move_since_poll(row, live_ltp)
 }
 
 /// Kite's position `Chg.`: the LTP move from the average price, unsigned by

@@ -406,6 +406,7 @@ mod width_render_tests {
     fn positions_summary_strip_drops_segments_instead_of_clipping() {
         let summary = super::super::PositionsSummary {
             total: 358_831.05,
+            day: 2_468.0,
             realized: 1_234.0,
             unrealized: 357_597.05,
             open: 1,
@@ -422,6 +423,7 @@ mod width_render_tests {
             "Positions P&L",
             "realized",
             "unrealized",
+            "day +₹2,468.00",
             "1 open / 1 total",
         ] {
             assert!(full.contains(part), "missing {part:?} in {full:?}");

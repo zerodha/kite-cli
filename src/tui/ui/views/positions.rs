@@ -19,6 +19,7 @@ use ratatui::widgets::{Cell, Paragraph, Row, Table};
 
 pub(super) struct PositionsSummary {
     pub(super) total: f64,
+    pub(super) day: f64,
     pub(super) realized: f64,
     pub(super) unrealized: f64,
     pub(super) open: usize,
@@ -28,15 +29,17 @@ pub(super) struct PositionsSummary {
 fn positions_summary(positions: &[Position], ltp: impl Fn(u32) -> Option<f64>) -> PositionsSummary {
     let mut summary = PositionsSummary {
         total: 0.0,
+        day: 0.0,
         realized: 0.0,
         unrealized: 0.0,
         open: 0,
         total_count: positions.len(),
     };
     for position in positions {
-        let live_pnl =
-            crate::tui::data::position_live_pnl(position, ltp(position.instrument_token));
+        let live_ltp = ltp(position.instrument_token);
+        let live_pnl = crate::tui::data::position_live_pnl(position, live_ltp);
         summary.total += live_pnl;
+        summary.day += crate::tui::data::position_live_day_pnl(position, live_ltp);
         // Kite leaves `realised` at zero for positions squared off today, so a
         // flat position's whole P&L is booked.
         if position.quantity == 0 {
@@ -74,6 +77,7 @@ pub(super) fn positions_summary_spans(
             signed_inr(summary.unrealized),
             summary.unrealized,
         ),
+        ("  ·  day ", signed_inr(summary.day), summary.day),
     ];
     let counts = format!(
         "   ·   {} open / {} total",
@@ -89,6 +93,7 @@ pub(super) fn positions_summary_spans(
             col(width_of(segments[0].0, &segments[0].1), 0), // P&L total
             col(width_of(segments[1].0, &segments[1].1), 2), // realized
             col(width_of(segments[2].0, &segments[2].1), 1), // unrealized
+            col(width_of(segments[3].0, &segments[3].1), 4), // day
             col(u16::try_from(counts.chars().count()).unwrap_or(u16::MAX), 3), // counts
         ],
     );
@@ -100,7 +105,7 @@ pub(super) fn positions_summary_spans(
             spans.push(Span::styled(value, format::change_style(amount)));
         }
     }
-    if fit.shows(3) {
+    if fit.shows(4) {
         spans.push(Span::styled(counts, format::dim()));
     }
     spans
@@ -110,23 +115,25 @@ const POS_SYM_MIN: u16 = 10;
 const POS_SYM_MAX: u16 = 24;
 const POS_PNL_W: u16 = 12;
 
-pub(super) const POS_COLS: [FitCol; 7] = [
+pub(super) const POS_COLS: [FitCol; 8] = [
     col(POS_SYM_MIN, 0), // SYMBOL
     col(6, 6),           // PROD
     col(7, 3),           // QTY
     col(11, 5),          // AVG
     col(11, 2),          // LTP
     col(POS_PNL_W, 1),   // P&L
+    col(POS_PNL_W, 7),   // DAY P&L
     col(8, 4),           // CHG%
 ];
 
-pub(super) const POS_LABELS: [(&str, bool); 7] = [
+pub(super) const POS_LABELS: [(&str, bool); 8] = [
     ("SYMBOL", false),
     ("PROD", false),
     ("QTY", true),
     ("AVG", true),
     ("LTP", true),
     ("P&L", true),
+    ("DAY P&L", true),
     ("CHG%", true),
 ];
 
@@ -138,13 +145,25 @@ fn position_row(
 ) -> Row<'static> {
     let live_ltp = app.live_ltp(position.instrument_token);
     let pnl = crate::tui::data::position_live_pnl(position, live_ltp);
+    let day_pnl = crate::tui::data::position_live_day_pnl(position, live_ltp);
     let ltp = live_ltp.unwrap_or(position.last_price);
     let chg_pct = crate::tui::data::position_change_pct(position, ltp);
     let closed = position.quantity == 0;
-    let (qty_style, pnl_style) = if closed {
-        (format::dim(), format::dim())
+    let qty_style = if closed {
+        format::dim()
     } else {
-        (Style::default(), format::change_style(pnl))
+        Style::default()
+    };
+    let money = |amount: f64| {
+        let style = if closed {
+            format::dim()
+        } else {
+            format::change_style(amount)
+        };
+        right_styled(
+            format::fit_money(amount, &format::signed_price(amount), POS_PNL_W as usize),
+            style,
+        )
     };
     fit_row(
         fit,
@@ -161,12 +180,8 @@ fn position_row(
             &|| right_styled(position.quantity.to_string(), qty_style),
             &|| right(format::price(position.average_price)),
             &|| right(format::price(ltp)),
-            &|| {
-                right_styled(
-                    format::fit_money(pnl, &format::signed_price(pnl), POS_PNL_W as usize),
-                    pnl_style,
-                )
-            },
+            &|| money(pnl),
+            &|| money(day_pnl),
             &|| {
                 right_styled(
                     chg_pct.map_or_else(|| ".".into(), format::percent),
@@ -295,5 +310,19 @@ mod positions_tests {
         assert_eq!(summary.unrealized.to_bits(), 150.0_f64.to_bits());
         assert_eq!(summary.open, 1);
         assert_eq!(summary.total_count, 2);
+    }
+
+    #[test]
+    fn day_pnl_moves_with_the_ltp_apart_from_total_pnl() {
+        let mut carried = position(1, -10, 900.0, 0.0, 50.0);
+        carried.m2m = -40.0;
+        carried.multiplier = 2.0;
+        let mut squared = position(2, 0, 801.0, 0.0, 50.0);
+        squared.m2m = 276.0;
+
+        let summary = positions_summary(&[carried, squared], |_| Some(53.0));
+
+        assert_eq!(summary.total.to_bits(), (840.0_f64 + 801.0).to_bits());
+        assert_eq!(summary.day.to_bits(), (-100.0_f64 + 276.0).to_bits());
     }
 }

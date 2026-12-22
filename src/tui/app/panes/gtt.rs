@@ -241,11 +241,13 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::test_support::{master_inst, test_app};
+    use super::super::super::test_support::{ltp_tick, master_inst, test_app};
     use super::super::super::{GttSort, Modal};
     use super::gtts_order;
     use crate::tui::data::Gtt;
     use crate::tui::instruments::InstrumentStore;
+    use crate::tui::ticket::PendingAction;
+    use crossterm::event::{KeyCode, KeyEvent};
     use std::sync::Arc;
 
     fn gtt(id: i64, created: &str, status: &str, symbol: &str, trigger_type: &str) -> Gtt {
@@ -376,6 +378,49 @@ mod tests {
         };
         assert_eq!(form[0].1, "trailing-single");
     }
+
+    #[tokio::test]
+    async fn a_gtt_waits_for_a_live_price_so_its_direction_cannot_flip() {
+        let mut app = test_app();
+        app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+            "NSE", "NSE", "INFY", 408_065,
+        )])));
+        // A stop loss under the market, with its limit under the trigger.
+        let mut stop_loss = gtt(42, "2026-12-01 10:00:00", "active", "INFY", "single");
+        stop_loss.condition.exchange = "NSE".into();
+        stop_loss.condition.trigger_values = vec![1450.0];
+        stop_loss.orders = oco_with_uneven_legs().orders;
+        stop_loss.orders.truncate(1);
+        stop_loss.orders[0].price = 1445.0;
+
+        assert!(!app.desired_subscriptions().contains_key(&408_065));
+        app.open_gtt_modify(&stop_loss);
+        assert!(app.desired_subscriptions().contains_key(&408_065));
+
+        let enter = KeyEvent::from(KeyCode::Enter);
+        app.on_key(enter);
+        let Some(Modal::Ticket(state)) = app.modals.last() else {
+            panic!("expected the ticket to stay open");
+        };
+        assert!(
+            state
+                .issue
+                .as_ref()
+                .is_some_and(|issue| issue.message.contains("no live price"))
+        );
+
+        app.ticks.insert(408_065, ltp_tick(408_065, 1500.0));
+        app.on_key(enter);
+        let Some(Modal::Confirm(confirm)) = app.modals.last() else {
+            panic!("expected the review");
+        };
+        let PendingAction::ModifyGtt { form, .. } = &confirm.action else {
+            panic!("expected modify GTT action");
+        };
+        let condition: serde_json::Value = serde_json::from_str(&form[1].1).unwrap();
+        assert_eq!(condition["last_price"], 1500.0);
+    }
+
     fn buy_oco_with_uneven_legs() -> Gtt {
         let mut row = oco_with_uneven_legs();
         row.condition.trigger_values = vec![900.0, 1150.0];

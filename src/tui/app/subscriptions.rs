@@ -1,4 +1,4 @@
-use super::{App, PaneId};
+use super::{App, Modal, PaneId};
 use crate::cli::StreamMode;
 use crate::tui::subscriptions::{self, Demands, Reserve};
 use std::collections::HashMap;
@@ -39,6 +39,14 @@ impl App {
                 PaneId::TradingChart => demands.absorb(self.trading_chart.demands()),
                 PaneId::DerivativesChart => demands.absorb(self.derivatives_chart.demands()),
                 _ => {}
+            }
+        }
+
+        // A GTT cannot be sent without a live price, and its instrument may be
+        // on no other pane.
+        for modal in &self.modals {
+            if let Modal::Ticket(ticket) = modal {
+                demands.want(Reserve::Target, ticket.instrument_token, StreamMode::Ltp);
             }
         }
 

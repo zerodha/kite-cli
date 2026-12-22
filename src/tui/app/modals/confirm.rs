@@ -19,6 +19,9 @@ impl App {
                 if let Some((segment, prefs)) = state.ticket_prefs {
                     self.ticket_prefs.insert(segment, prefs);
                 }
+                if let Some((key, quantity)) = state.fno_quantity {
+                    self.fno_quantities.insert(key, quantity);
+                }
 
                 if !local {
                     self.modals.clear();

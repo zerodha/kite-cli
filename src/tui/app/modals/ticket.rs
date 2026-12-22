@@ -81,7 +81,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        char_key_code, edit_ticket, master_inst, open_and_review, sample_order,
+        H, W, char_key_code, edit_ticket, master_inst, open_and_review, render, sample_order,
         set_non_default_fields, test_app,
     };
     use super::super::super::{App, Modal, PRODUCTS, Side, segment_class};
@@ -137,6 +137,107 @@ mod tests {
         assert!(state.autoslice);
         assert_eq!(state.order_type, OrderType::Market);
         assert_eq!(state.validity, 1);
+    }
+
+    fn fno_app(remember: bool) -> App {
+        let mut app = test_app();
+        app.remember_fno_quantity = remember;
+        let contract = |symbol: &str, name: &str, token: u32, lot_size: u32| {
+            let mut row = master_inst("NFO", "NFO-FUT", symbol, token);
+            row.name = name.into();
+            row.lot_size = lot_size;
+            row
+        };
+        app.instruments = Some(Arc::new(InstrumentStore::new(vec![
+            contract("NIFTY26DECFUT", "NIFTY", 1, 65),
+            contract("NIFTY27JANFUT", "NIFTY", 2, 65),
+            contract("NIFTY27FEBFUT", "NIFTY", 3, 50),
+            contract("BANKNIFTY26DECFUT", "BANKNIFTY", 4, 30),
+            master_inst("NSE", "NSE", "INFY", 5),
+        ])));
+        app
+    }
+
+    fn send_quantity(app: &mut App, exchange: &str, symbol: &str, token: u32, qty: &str) {
+        open_and_review(app, exchange, symbol, token, |state| {
+            state.qty = qty.to_string();
+            state.price = "100.00".to_string();
+        });
+        app.on_key(char_key_code(KeyCode::Char('y')));
+        app.pending_action = false;
+        assert!(app.modals.is_empty(), "{symbol} {qty} was not sent");
+    }
+
+    fn seeded(app: &mut App, exchange: &str, token: u32, qty: i64) -> String {
+        app.open_ticket(
+            Side::Buy,
+            exchange.to_string(),
+            "ANY".to_string(),
+            token,
+            qty,
+            None,
+        );
+        let Some(Modal::Ticket(state)) = app.modals.pop() else {
+            panic!("expected a ticket modal");
+        };
+        state.qty
+    }
+
+    #[tokio::test]
+    async fn a_sent_fno_quantity_seeds_the_same_underlying_only() {
+        let mut app = fno_app(true);
+        send_quantity(&mut app, "NFO", "NIFTY26DECFUT", 1, "195");
+        send_quantity(&mut app, "NSE", "INFY", 5, "40");
+
+        assert_eq!(seeded(&mut app, "NFO", 2, 0), "195", "next expiry");
+        assert_eq!(
+            seeded(&mut app, "NFO", 3, 0),
+            "50",
+            "195 is not a lot of 50"
+        );
+        assert_eq!(seeded(&mut app, "NFO", 4, 0), "30", "another underlying");
+        assert_eq!(seeded(&mut app, "NSE", 5, 0), "1", "equity is not kept");
+    }
+
+    #[tokio::test]
+    async fn exits_neither_use_nor_replace_the_kept_fno_quantity() {
+        let mut app = fno_app(true);
+        send_quantity(&mut app, "NFO", "NIFTY26DECFUT", 1, "130");
+        assert_eq!(seeded(&mut app, "NFO", 1, 650), "650");
+
+        app.open_ticket(
+            Side::Sell,
+            "NFO".to_string(),
+            "NIFTY26DECFUT".to_string(),
+            1,
+            650,
+            Some("NRML"),
+        );
+        edit_ticket(&mut app, |state| state.price = "100.00".to_string());
+        app.on_key(char_key_code(KeyCode::Enter));
+        render(&app, W, H);
+        app.on_key(char_key_code(KeyCode::Char('y')));
+        app.pending_action = false;
+        assert!(app.modals.is_empty(), "the exit was not sent");
+
+        assert_eq!(seeded(&mut app, "NFO", 1, 0), "130");
+    }
+
+    #[tokio::test]
+    async fn fno_quantity_is_kept_only_when_enabled_and_sent() {
+        let mut app = fno_app(false);
+        send_quantity(&mut app, "NFO", "NIFTY26DECFUT", 1, "195");
+        assert_eq!(seeded(&mut app, "NFO", 1, 0), "65", "off by default");
+
+        let mut app = fno_app(true);
+        open_and_review(&mut app, "NFO", "NIFTY26DECFUT", 1, |state| {
+            state.qty = "195".to_string();
+            state.price = "100.00".to_string();
+        });
+        app.on_key(char_key_code(KeyCode::Esc));
+        app.on_key(char_key_code(KeyCode::Esc));
+        assert!(app.modals.is_empty());
+        assert_eq!(seeded(&mut app, "NFO", 1, 0), "65", "Esc keeps nothing");
     }
 
     #[tokio::test]

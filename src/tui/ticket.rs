@@ -281,6 +281,8 @@ pub struct TicketState {
     pub market_protection: bool,
     pub variety: usize,
     pub iceberg_legs: String,
+    /// Where the sent quantity is kept, when it should be.
+    pub fno_quantity_key: Option<String>,
 }
 
 impl TicketState {
@@ -778,6 +780,7 @@ pub struct ConfirmState {
     pub preview_seq: Option<u64>,
     pub margin: Option<Result<MarginPreview, String>>,
     pub ticket_prefs: Option<(SegmentClass, TicketPrefs)>,
+    pub fno_quantity: Option<(String, i64)>,
     pub viewport: FormViewport,
 }
 
@@ -796,6 +799,7 @@ impl ConfirmState {
             preview_seq: None,
             margin: None,
             ticket_prefs: None,
+            fno_quantity: None,
             viewport: FormViewport::default(),
         }
     }
@@ -1761,6 +1765,10 @@ pub fn build_confirm(
                     validity_ttl: state.validity_ttl,
                 },
             )),
+            fno_quantity: state
+                .fno_quantity_key
+                .clone()
+                .zip(i64::try_from(fields.qty).ok()),
             viewport: FormViewport::default(),
         })
     }

@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `x` on the TUI Positions pane opens a ticket that exits the selected position, with the opposite side, full quantity and product filled in. It refuses closed positions and cover order positions.
 - Net positions show today's P&L in a `DAY P&L` column, in the TUI and in `kite portfolio positions`.
+- `"remember_fno_quantity": true` in `tui.json` starts new F&O tickets with the quantity you last sent for the same underlying. It is off by default.
 
 ### Fixed
 

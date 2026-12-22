@@ -341,6 +341,8 @@ pub struct App {
     last_subs: HashMap<u32, StreamMode>,
 
     ticket_prefs: HashMap<SegmentClass, TicketPrefs>,
+    remember_fno_quantity: bool,
+    fno_quantities: HashMap<String, i64>,
 }
 
 #[cfg(test)]

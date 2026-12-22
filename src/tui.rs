@@ -32,12 +32,13 @@ use crate::tui::marketwatch::{WatchId, WatchItem};
 use crate::tui::notes::Pad;
 use crate::util::tui_tokens;
 use anyhow::{Context, Result};
+use crossterm::cursor::MoveTo;
 use crossterm::event::{
     DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
 };
 use crossterm::execute;
 use crossterm::terminal::{
-    EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
+    Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
 use kiteconnect::KiteConnect;
 use ratatui::Terminal;
@@ -322,9 +323,15 @@ pub(crate) fn setup_terminal() -> Result<Terminal<ratatui::backend::CrosstermBac
 
 fn restore_terminal_modes() {
     let _ = disable_raw_mode();
-    let _ = execute!(io::stdout(), DisableMouseCapture);
-    let _ = execute!(io::stdout(), DisableBracketedPaste);
-    let _ = execute!(io::stdout(), LeaveAlternateScreen);
+    leave_screen(&mut io::stdout());
+}
+
+fn leave_screen(out: &mut impl io::Write) {
+    let _ = execute!(out, DisableMouseCapture);
+    let _ = execute!(out, DisableBracketedPaste);
+    // GNU screen and others can ignore the alternate screen, leaving the last frame behind.
+    let _ = execute!(out, Clear(ClearType::All), MoveTo(0, 0));
+    let _ = execute!(out, LeaveAlternateScreen);
 }
 
 pub(crate) fn restore_terminal(
@@ -396,6 +403,18 @@ mod tests {
             .iter()
             .map(|note| note.body.clone())
             .collect()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn leaving_clears_the_last_frame_before_the_alternate_screen() {
+        let mut out = Vec::new();
+        leave_screen(&mut out);
+        assert!(
+            String::from_utf8(out)
+                .unwrap()
+                .ends_with("\x1b[2J\x1b[1;1H\x1b[?1049l")
+        );
     }
 
     #[tokio::test]

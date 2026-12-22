@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite orders place` requires an explicit market protection choice for MARKET and SL-M orders. Use `-1` for automatic protection or `1` to `100` percent. Use `0` for an eligible regular NSE or BSE MARKET order in the closing auction.
 - The TUI defaults new MARKET and SL-M tickets to automatic protection. Regular NSE and BSE MARKET tickets offer a closing-auction choice that omits protection.
 - Mutual fund tables show units and minimum redemption quantities with up to three decimals and NAVs with three, matching Kite web.
+- Quitting the TUI clears its last frame in terminals without an alternate screen, such as GNU screen with default settings. The shell prompt used to land on top of it.
 
 ## [0.2.6] - 2026-11-27
 

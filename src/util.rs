@@ -182,6 +182,26 @@ pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
     Ok(())
 }
 
+/// # Errors
+/// Returns an error if the flags describe a change Kite cannot accept as written.
+pub fn validate_order_modify(args: &OrderModifyArgs) -> Result<()> {
+    let order_type = args.order_type.as_deref();
+    if args.price == Some(0.0) && !matches!(order_type, Some("MARKET" | "SL-M")) {
+        bail!("--price must be greater than 0");
+    }
+    if args.trigger_price == Some(0.0) && !matches!(order_type, Some("MARKET" | "LIMIT")) {
+        bail!("--trigger-price must be greater than 0");
+    }
+    if args.market_protection == Some(0)
+        && !(order_type == Some("MARKET") && args.variety == "regular")
+    {
+        bail!(
+            "--market-protection 0 is only for changing a regular NSE or BSE order to MARKET in the closing auction"
+        );
+    }
+    Ok(())
+}
+
 /// Kite web's quantity per iceberg leg: the order split evenly across the
 /// legs, rounded up to a whole number of lots.
 #[must_use]
@@ -240,7 +260,10 @@ pub fn order_modify_params(args: &OrderModifyArgs) -> kiteconnect::Result<Option
         clippy::cast_precision_loss,
         reason = "wire API represents integer market protection as f64"
     )]
-    let market_protection = args.market_protection.map(|value| value as f64);
+    let market_protection = args
+        .market_protection
+        .filter(|value| *value != 0)
+        .map(|value| value as f64);
     params.market_protection = market_protection;
     let empty = params.order_type.is_none()
         && params.quantity.is_none()
@@ -490,7 +513,8 @@ fn read_one_json(inline: Option<&str>, file: Option<&Path>, name: &str) -> Resul
 #[cfg(test)]
 mod tests {
     use super::{
-        csv_records, gtt_payload, iceberg_leg_quantity, parse_key_values, validate_order_place,
+        csv_records, gtt_payload, iceberg_leg_quantity, order_modify_params, parse_key_values,
+        validate_order_modify, validate_order_place,
     };
     use crate::cli::{Cli, Commands, ConfirmArgs, GttWriteArgs, OrdersCommands};
     use clap::Parser;
@@ -600,6 +624,58 @@ mod tests {
             ),
         ] {
             assert_eq!(place_error(extra).as_deref(), Some(message), "{extra:?}");
+        }
+    }
+
+    #[test]
+    fn order_changes_kite_cannot_accept_are_refused() {
+        for (extra, message) in [
+            ("--price 0", Some("--price must be greater than 0")),
+            (
+                "--order-type LIMIT --price 0",
+                Some("--price must be greater than 0"),
+            ),
+            (
+                "--order-type SL-M --trigger-price 0 --market-protection=-1",
+                Some("--trigger-price must be greater than 0"),
+            ),
+            (
+                "--order-type SL-M --trigger-price 99 --market-protection 0",
+                Some("--market-protection 0 is only for"),
+            ),
+            (
+                "--variety amo --order-type MARKET --market-protection 0",
+                Some("--market-protection 0 is only for"),
+            ),
+            (
+                "--market-protection 0",
+                Some("--market-protection 0 is only for"),
+            ),
+            ("--quantity 2 --price 1490", None),
+            ("--order-type MARKET --price 0 --market-protection=-1", None),
+            ("--order-type MARKET --market-protection 0", None),
+            ("--order-type LIMIT --price 99 --trigger-price 0", None),
+        ] {
+            let args = "kite orders modify --order-id 1"
+                .split_whitespace()
+                .chain(extra.split_whitespace());
+            let Some(Commands::Orders {
+                command: OrdersCommands::Modify(args),
+            }) = Cli::try_parse_from(args).unwrap().command
+            else {
+                panic!("expected orders modify")
+            };
+            let error = validate_order_modify(&args)
+                .err()
+                .map(|error| error.to_string());
+            match (error, message) {
+                (None, None) => {
+                    let params = order_modify_params(&args).unwrap().unwrap();
+                    assert_ne!(params.market_protection, Some(0.0), "{extra}");
+                }
+                (Some(error), Some(message)) => assert!(error.starts_with(message), "{error}"),
+                (error, _) => panic!("{extra}: {error:?}"),
+            }
         }
     }
 

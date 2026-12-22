@@ -19,19 +19,10 @@ pub fn validity_params(index: usize, ttl_index: usize) -> (&'static str, Option<
     }
 }
 
-pub(in crate::tui::app) fn validity_indices(validity: &str, ttl: Option<i64>) -> (usize, usize) {
-    let ttl_index = ttl
-        .and_then(|minutes| {
-            TTL_MINUTES
-                .iter()
-                .position(|candidate| i64::from(*candidate) == minutes)
-        })
-        .unwrap_or(0);
-    match validity {
-        "IOC" => (1, ttl_index),
-        "TTL" => (2, ttl_index),
-        _ => (0, ttl_index),
-    }
+pub fn validity_label(validity: &str, ttl_minutes: Option<impl std::fmt::Display>) -> String {
+    ttl_minutes
+        .filter(|_| validity == "TTL")
+        .map_or_else(|| validity.to_string(), |minutes| format!("TTL {minutes}m"))
 }
 
 pub(in crate::tui::app) fn default_product_index(exchange: &str) -> usize {

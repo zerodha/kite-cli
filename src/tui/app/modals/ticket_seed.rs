@@ -1,7 +1,7 @@
 use super::super::{App, Modal, SegmentClass, Side, ToastLevel, segment_class};
 use super::products::{
     ORDER_TYPES, PRODUCTS, allowed_gtt_products, allowed_products, clamp_product_index,
-    default_product_index, validity_indices,
+    default_product_index, validity_label,
 };
 use crate::tui::data::{AuctionHolding, Order};
 use crate::tui::form::FormViewport;
@@ -254,7 +254,11 @@ impl App {
             order.variety.clone()
         };
         let quantity_editable = !matches!(variety.as_str(), "iceberg" | "co");
-        let (validity, validity_ttl) = validity_indices(&order.validity, order.validity_ttl);
+        let order_type = ORDER_TYPES
+            .iter()
+            .copied()
+            .find(|t| t.to_string() == order.order_type)
+            .unwrap_or(OrderType::Limit);
         self.modals.push(Modal::Ticket(Box::new(TicketState {
             side,
             exchange: order.exchange.clone(),
@@ -265,6 +269,8 @@ impl App {
                 order_id: order.order_id.clone(),
                 variety,
                 quantity_editable,
+                order_type,
+                validity: validity_label(&order.validity, order.validity_ttl),
             }),
             kind: TicketKind::Regular,
             qty: order.quantity.to_string(),
@@ -284,17 +290,13 @@ impl App {
             trigger2: String::new(),
             price2: String::new(),
             qty2: String::new(),
-            order_type: ORDER_TYPES
-                .iter()
-                .copied()
-                .find(|t| t.to_string() == order.order_type)
-                .unwrap_or(OrderType::Limit),
+            order_type,
             product: PRODUCTS
                 .iter()
                 .position(|p| *p == order.product)
                 .unwrap_or(0),
-            validity,
-            validity_ttl,
+            validity: 0,
+            validity_ttl: 0,
             focus: TicketField::Quantity,
             issue: None,
             viewport: FormViewport::default(),
@@ -303,7 +305,7 @@ impl App {
             freeze_quantity: freeze_qty,
             max_order_quantity: max_order_qty,
             autoslice: false,
-            market_protection: false,
+            market_protection: true,
             variety: 0,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
@@ -436,6 +438,34 @@ mod tests {
         let mut future = master_inst("CDS", "CDS-FUT", "USDINR26SEPFUT", 7001);
         future.tick_size = 0.0025;
         DataEvent::Instruments(Ok(Arc::new(InstrumentStore::new(vec![future]))))
+    }
+
+    #[test]
+    fn a_modify_shows_the_validity_the_order_has() {
+        for (validity, ttl, shown) in [
+            ("TTL", Some(20), "TTL 20m"),
+            ("TTL", Some(5), "TTL 5m"),
+            ("DAY", Some(0), "DAY"),
+            ("IOC", None, "IOC"),
+        ] {
+            let mut app = test_app();
+            app.on_data(cds_master());
+            let mut order = cds_order();
+            order.validity = validity.into();
+            order.validity_ttl = ttl;
+            app.open_modify_ticket(&order);
+            let Some(Modal::Ticket(state)) = app.modals.last() else {
+                panic!("expected modify ticket");
+            };
+            let confirm = build_confirm(state, None, 0).unwrap();
+            assert!(
+                confirm
+                    .lines
+                    .contains(&("Validity".to_string(), shown.to_string())),
+                "{:?}",
+                confirm.lines
+            );
+        }
     }
 
     fn refused_for_specs(app: &App) -> bool {

@@ -150,6 +150,12 @@ kite orders cancel --order-id 151220000000000
 
 Both commands run as dry runs until you pass `--confirm`. `--variety` defaults to `regular`; specify `--variety` if the order belongs to a different variety (`amo`, `co`, `iceberg`, `auction`).
 
+Changing an order to `MARKET` or `SL-M` needs `--market-protection`, with the same values as `kite orders place`:
+
+```bash
+kite orders modify --order-id 151220000000000 --order-type MARKET --market-protection -1
+```
+
 `kite orders modify` sends only the fields you explicitly provide:
 
 ```text

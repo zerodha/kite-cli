@@ -519,7 +519,7 @@ Options:
           New TTL validity in minutes. Used only when --validity TTL
 
       --market-protection <MARKET_PROTECTION>
-          -1 for automatic protection, or 0 to 100 percent
+          Required when --order-type is MARKET or SL-M. Use -1 for automatic protection, 1-100 percent, or 0 for a closing-auction MARKET order
 
       --dry-run
           Show the request without sending it

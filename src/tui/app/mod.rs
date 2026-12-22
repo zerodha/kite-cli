@@ -75,7 +75,7 @@ pub use modals::order_detail::OrderDetailState;
 pub use modals::picker::WorkspacePickerState;
 pub use modals::products::{
     ORDER_TYPES, PRODUCTS, TTL_MINUTES, VALIDITIES, allowed_gtt_products, allowed_products,
-    cycle_product, product_label_index, validity_params,
+    cycle_product, product_label_index, validity_label, validity_params,
 };
 pub use modals::search::SearchState;
 pub use modals::theme::ThemePickerState;

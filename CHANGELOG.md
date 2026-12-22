@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - The TUI refuses to create or modify a GTT until it has a live price for the instrument, and now subscribes to that price when the ticket opens. It used to send your limit price as the last price instead. Kite reads a single trigger's direction from the last price, so saving a GTT without changing it could turn a stop loss into a trigger that fires at once.
+- Changing an open LIMIT or SL order to MARKET or SL-M sends market protection, which Kite requires. The TUI sends automatic protection, with the closing-auction choice a new order has. `kite orders modify` requires `--market-protection`, as `kite orders place` does.
+- `kite orders modify` refuses a price or trigger price of 0 where the order needs one, and `--market-protection 0` outside a closing-auction MARKET change.
+- Modifying a TTL order in the TUI shows the order's own minutes. It showed `TTL 1m` for any duration the ticket does not offer, such as 20 minutes.
 - Overview shows `N/A` for the P&L of holdings Kite marks as discrepant, as Portfolio does.
 
 ## [0.2.7] - 2026-12-22

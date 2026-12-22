@@ -4,7 +4,8 @@ use crate::app::render;
 use crate::app::runtime::Runtime;
 use crate::cli::OrdersCommands;
 use crate::util::{
-    iceberg_leg_quantity, order_modify_params, order_place_params, validate_order_place, wire_value,
+    iceberg_leg_quantity, order_modify_params, order_place_params, validate_order_modify,
+    validate_order_place, wire_value,
 };
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
@@ -72,6 +73,7 @@ pub async fn handle(rt: &Runtime, command: OrdersCommands) -> Result<Output> {
             .await;
         }
         OrdersCommands::Modify(args) => {
+            validate_order_modify(&args)?;
             let Some(params) = order_modify_params(&args)? else {
                 bail!("nothing to modify; pass at least one order parameter");
             };

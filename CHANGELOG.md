@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-22
+
 ### Fixed
 
 - The TUI refuses to create or modify a GTT until it has a live price for the instrument, and now subscribes to that price when the ticket opens. It used to send your limit price as the last price instead. Kite reads a single trigger's direction from the last price, so saving a GTT without changing it could turn a stop loss into a trigger that fires at once.

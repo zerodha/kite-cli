@@ -8,7 +8,7 @@ pub(super) fn positions_header_sort(mode: PositionsSort) -> HeaderSort {
         PositionsSort::Symbol => asc(0),
         PositionsSort::Qty => desc(2),
         PositionsSort::Pnl => desc(5),
-        PositionsSort::ChgPct => desc(6),
+        PositionsSort::ChgPct => desc(7),
     }
 }
 
@@ -261,7 +261,7 @@ mod sort_header_tests {
     fn each_sort_mode_marks_the_column_it_orders_by() {
         assert_eq!(positions_header_sort(PositionsSort::Pnl), desc(5));
         assert_eq!(positions_header_sort(PositionsSort::Qty), desc(2));
-        assert_eq!(positions_header_sort(PositionsSort::ChgPct), desc(6));
+        assert_eq!(positions_header_sort(PositionsSort::ChgPct), desc(7));
         assert_eq!(positions_header_sort(PositionsSort::Symbol), asc(0));
         assert_eq!(orders_header_sort(OrdersSort::Time), desc(1));
         assert_eq!(orders_header_sort(OrdersSort::Status), asc(10));
@@ -292,7 +292,7 @@ mod sort_header_tests {
             ("positions", 0, "SYMBOL"),
             ("positions", 2, "QTY"),
             ("positions", 5, "P&L"),
-            ("positions", 6, "CHG%"),
+            ("positions", 7, "CHG%"),
             ("orders", 1, "TIME"),
             ("orders", 2, "SYMBOL"),
             ("orders", 10, "STATUS"),

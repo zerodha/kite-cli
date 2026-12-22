@@ -928,17 +928,22 @@ pub(crate) fn positions(value: &Value, doc: &mut Doc) {
         }
         emitted = true;
         doc.title(title);
-        let mut table = Table::new(vec![
+        let net = key == "net";
+        let mut columns = vec![
             Col::text("PRODUCT"),
             Col::text("INSTRUMENT"),
             Col::number("QTY"),
             Col::decimal("AVG").drop(1),
             Col::decimal("LTP"),
             Col::decimal("P&L"),
-        ]);
-        let mut total = 0.0;
+        ];
+        if net {
+            columns.push(Col::decimal("DAY P&L").drop(2));
+        }
+        let mut table = Table::new(columns);
+        let (mut total, mut day_total) = (0.0, 0.0);
         for row in rows {
-            let cells = vec![
+            let mut cells = vec![
                 field(row, "product"),
                 instrument(row).into(),
                 qty_field(row, "quantity"),
@@ -946,21 +951,29 @@ pub(crate) fn positions(value: &Value, doc: &mut Doc) {
                 price_field(row, "last_price"),
                 row["pnl"].as_f64().map_or_else(|| "–".into(), change),
             ];
+            if net {
+                cells.push(row["m2m"].as_f64().map_or_else(|| "–".into(), change));
+            }
             if row["quantity"] == 0 {
                 table.dim_row(cells);
             } else {
                 table.row(cells);
             }
             total += f(row, "pnl");
+            day_total += f(row, "m2m");
         }
-        table.total(vec![
+        let mut totals = vec![
             "Total".into(),
             "".into(),
             "".into(),
             "".into(),
             "".into(),
             change(total),
-        ]);
+        ];
+        if net {
+            totals.push(change(day_total));
+        }
+        table.total(totals);
         doc.table(table);
     }
 }

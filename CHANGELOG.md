@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-22
+
 ### Added
 
 - `x` on the TUI Positions pane opens a ticket that exits the selected position, with the opposite side, full quantity and product filled in. It refuses closed positions and cover order positions.

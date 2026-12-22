@@ -336,7 +336,12 @@ async fn an_order_timeout_reports_uncertainty_without_retrying() {
         .build()
         .unwrap();
     let (tx, mut rx) = mpsc::channel(8);
-    spawn_place_order(client, tx, "regular".into(), vec![]);
+    spawn_place_order(
+        client,
+        tx,
+        kiteconnect::Variety::Regular,
+        kiteconnect::OrderParams::new(),
+    );
     let event = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
         .await
         .unwrap()

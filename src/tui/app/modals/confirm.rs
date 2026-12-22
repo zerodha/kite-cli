@@ -49,7 +49,7 @@ pub(in crate::tui::app) mod tests {
     use super::super::super::{Modal, ui};
     use super::super::notes::tests::notes_app;
     use crate::tui::data::DataEvent;
-    use crate::tui::ticket::{PendingAction, TicketField};
+    use crate::tui::ticket::{PendingAction, TicketField, wire_form};
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
     use kiteconnect::ticker::TickerEvent;
 
@@ -247,7 +247,7 @@ pub(in crate::tui::app) mod tests {
         matches!(
             app.modals.last(),
             Some(Modal::Confirm(review)) if review.viewport.drawn()
-                && matches!(&review.action, PendingAction::Place { form, .. } if form.contains(&pair))
+                && wire_form(&review.action).contains(&pair)
         )
     }
 

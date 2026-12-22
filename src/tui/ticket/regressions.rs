@@ -208,11 +208,10 @@ fn a_cover_leg_modify_keeps_its_parent_id_in_the_wire_request() {
         variety: "co".into(),
         quantity_editable: false,
         order_type: OrderType::Limit,
+        product: "CNC".to_string(),
         validity: "DAY".to_string(),
     });
     let review = build_confirm(&state, None, 1).unwrap();
-    let PendingAction::Modify { form, .. } = review.action else {
-        panic!("missing modify")
-    };
+    let form = wire_form(&review.action);
     assert!(form.contains(&("parent_order_id".into(), "parent".into())));
 }

@@ -60,8 +60,8 @@ impl App {
                 },
                 marketwatch::Origin::Command,
             ),
-            PendingAction::Place { variety, form } => {
-                data::spawn_place_order(client, tx, variety, form);
+            PendingAction::Place { variety, params } => {
+                data::spawn_place_order(client, tx, variety, *params);
             }
             PendingAction::ConvertPosition { form } => {
                 data::spawn_convert_position(client, tx, form);
@@ -72,8 +72,9 @@ impl App {
             PendingAction::Modify {
                 variety,
                 order_id,
-                form,
-            } => data::spawn_modify_order(client, tx, variety, order_id, form),
+                parent_order_id,
+                params,
+            } => data::spawn_modify_order(client, tx, variety, order_id, parent_order_id, *params),
             PendingAction::CancelOrders { targets } => {
                 data::spawn_cancel_orders(client, tx, targets);
             }

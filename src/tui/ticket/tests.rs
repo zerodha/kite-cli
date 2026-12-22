@@ -2,13 +2,13 @@ use super::{
     ConversionField, ModifyTarget, PendingAction, PositionConversionState, TicketField, TicketKind,
     TicketState, build_confirm, build_position_conversion_confirm, conversion_target, edit_numeric,
     edit_signed_numeric, gtt_default_trigger_percent, gtt_seed_trigger,
-    position_conversion_choices, step_legs, step_price, step_qty, step_signed_number,
+    position_conversion_choices, step_legs, step_price, step_qty, step_signed_number, wire_form,
 };
 use crate::tui::app::Side;
 use crate::tui::data::Position;
 use crate::tui::form::{ControlIntent, FormViewport};
 use crossterm::event::KeyCode;
-use kiteconnect::OrderType;
+use kiteconnect::{OrderType, Variety};
 use proptest::prelude::*;
 
 fn ticket() -> TicketState {
@@ -114,23 +114,27 @@ fn auction_confirm_is_an_invariant_sell_cnc_limit_day_order() {
     state.qty = "7".to_string();
     state.price = "1523.40".to_string();
     let confirm = build_confirm(&state, None, 0).expect("auction confirmation");
-    let PendingAction::Place { variety, form } = confirm.action else {
-        panic!("expected auction placement");
-    };
-    assert_eq!(variety, "auction");
+    assert!(matches!(
+        confirm.action,
+        PendingAction::Place {
+            variety: Variety::Auction,
+            ..
+        }
+    ));
     assert_eq!(
-        form,
-        vec![
-            ("exchange".to_string(), "NSE".to_string()),
-            ("tradingsymbol".to_string(), "INFY".to_string()),
-            ("transaction_type".to_string(), "SELL".to_string()),
-            ("product".to_string(), "CNC".to_string()),
-            ("order_type".to_string(), "LIMIT".to_string()),
-            ("quantity".to_string(), "7".to_string()),
-            ("price".to_string(), "1523.4".to_string()),
-            ("validity".to_string(), "DAY".to_string()),
-            ("auction_number".to_string(), "AUC-42".to_string()),
+        wire_form(&confirm.action),
+        [
+            ("auction_number", "AUC-42"),
+            ("exchange", "NSE"),
+            ("order_type", "LIMIT"),
+            ("price", "1523.4"),
+            ("product", "CNC"),
+            ("quantity", "7"),
+            ("tradingsymbol", "INFY"),
+            ("transaction_type", "SELL"),
+            ("validity", "DAY"),
         ]
+        .map(|(key, value)| (key.to_string(), value.to_string()))
     );
 }
 
@@ -150,19 +154,10 @@ fn auction_confirm_rejects_quantity_above_instrument_maximum() {
     );
 }
 
-fn place_form(action: PendingAction) -> Vec<(String, String)> {
-    match action {
-        PendingAction::Place { form, .. } => form,
-        other => panic!("expected place action, got {other:?}"),
-    }
-}
-
 #[test]
 fn builds_limit_order_form() {
     let confirm = build_confirm(&ticket(), None, 0).unwrap();
-    let super::PendingAction::Place { form, .. } = confirm.action else {
-        panic!("expected place action")
-    };
+    let form = wire_form(&confirm.action);
     let get = |key: &str| form.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
     assert_eq!(get("exchange"), Some("NSE"));
     assert_eq!(get("transaction_type"), Some("BUY"));
@@ -177,14 +172,17 @@ fn builds_automatic_amo_regular_and_other_varieties() {
     let confirm = build_confirm(&ticket(), None, 0).unwrap();
     assert!(matches!(
         confirm.action,
-        PendingAction::Place { ref variety, .. } if variety == "regular"
+        PendingAction::Place {
+            variety: Variety::Regular,
+            ..
+        }
     ));
     assert!(!super::ticket_varieties("NSE").contains(&"amo"));
 
     let mut protected = ticket();
     protected.order_type = OrderType::Market;
     protected.market_protection = true;
-    let form = place_form(build_confirm(&protected, None, 0).unwrap().action);
+    let form = wire_form(&build_confirm(&protected, None, 0).unwrap().action);
     assert!(
         form.iter()
             .any(|(key, value)| { key == "market_protection" && value == "-1" })
@@ -195,17 +193,130 @@ fn builds_automatic_amo_regular_and_other_varieties() {
     cover.trigger = "1500.00".to_string();
     cover.validity = 2;
     let confirm = build_confirm(&cover, None, 0).unwrap();
-    let form = match confirm.action {
-        PendingAction::Place { variety, form } => {
-            assert_eq!(variety, "co");
-            form
+    assert!(matches!(
+        confirm.action,
+        PendingAction::Place {
+            variety: Variety::Co,
+            ..
         }
-        other => panic!("expected place action, got {other:?}"),
-    };
+    ));
+    let form = wire_form(&confirm.action);
     let get = |key: &str| form.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
     assert_eq!(get("product"), Some("MIS"));
     assert_eq!(get("validity"), Some("DAY"));
     assert_eq!(get("trigger_price"), Some("1500"));
+}
+
+#[test]
+fn a_review_shows_every_value_the_request_sends_and_nothing_else() {
+    const ROWS: [(&str, &str); 15] = [
+        ("exchange", "Symbol"),
+        ("tradingsymbol", "Symbol"),
+        ("transaction_type", "Side"),
+        ("quantity", "Qty"),
+        ("order_type", "Type"),
+        ("price", "Type"),
+        ("trigger_price", "Type"),
+        ("product", "Product"),
+        ("validity", "Validity"),
+        ("validity_ttl", "Validity"),
+        ("iceberg_legs", "Iceberg"),
+        ("iceberg_quantity", "Iceberg"),
+        ("autoslice", "Autoslice"),
+        ("market_protection", "Protection"),
+        ("auction_number", "Auction"),
+    ];
+    let mut states = Vec::new();
+    for order_type in crate::tui::app::ORDER_TYPES {
+        for side in [Side::Buy, Side::Sell] {
+            for (variety, validity, autoslice) in [
+                (0, 0, true),
+                (0, 1, false),
+                (0, 2, false),
+                (1, 2, true),
+                (2, 0, true),
+            ] {
+                let mut state = ticket();
+                state.side = side;
+                state.order_type = order_type;
+                state.trigger = "1523.40".into();
+                state.market_protection = true;
+                state.variety = variety;
+                state.validity = validity;
+                state.autoslice = autoslice;
+                if variety != 2 || !crate::orders::is_stop(order_type) {
+                    states.push(state);
+                }
+            }
+            for from in crate::tui::app::ORDER_TYPES {
+                for quantity_editable in [true, false] {
+                    let mut state = ticket();
+                    state.side = side;
+                    state.order_type = order_type;
+                    state.trigger = "1523.40".into();
+                    state.modify = Some(ModifyTarget {
+                        parent_order_id: None,
+                        order_id: "1".into(),
+                        variety: "regular".into(),
+                        quantity_editable,
+                        order_type: from,
+                        product: "MTF".into(),
+                        validity: "TTL 5m".into(),
+                    });
+                    states.push(state);
+                }
+            }
+        }
+    }
+    let mut auction = ticket();
+    auction.kind = TicketKind::Auction {
+        auction_number: "AUC-42".into(),
+    };
+    states.push(auction);
+
+    for state in states {
+        let review = build_confirm(&state, None, 0).unwrap();
+        let form = wire_form(&review.action);
+        let shown = |row: &str| {
+            review
+                .lines
+                .iter()
+                .find(|(key, _)| key == row)
+                .map(|(_, value)| value.as_str())
+        };
+        for (key, value) in &form {
+            let row = ROWS
+                .iter()
+                .find(|(field, _)| field == key)
+                .unwrap_or_else(|| panic!("the review has no row for {key}"))
+                .1;
+            let expected = match key.as_str() {
+                "market_protection" => "automatic",
+                "autoslice" => "on",
+                _ => value,
+            };
+            let text = shown(row).unwrap_or_else(|| panic!("{key} is sent but not shown"));
+            assert!(text.contains(expected), "{key}={value} shown as {text:?}");
+        }
+        for row in ["Qty", "Product", "Validity", "Iceberg", "Autoslice"] {
+            let sent = ROWS
+                .iter()
+                .any(|(field, name)| *name == row && form.iter().any(|(key, _)| key == field));
+            if let Some(text) = shown(row) {
+                assert_ne!(sent, text.ends_with("(unchanged)"), "{row} {text:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_quantity_too_large_to_send_is_refused() {
+    let mut state = ticket();
+    state.qty = u64::MAX.to_string();
+    assert_eq!(
+        build_confirm(&state, None, 0).unwrap_err().message,
+        "quantity must be a positive integer"
+    );
 }
 
 #[test]
@@ -217,6 +328,7 @@ fn existing_amo_order_keeps_amo_modify_endpoint() {
         variety: "amo".to_string(),
         quantity_editable: true,
         order_type: OrderType::Limit,
+        product: "CNC".to_string(),
         validity: "DAY".to_string(),
     });
     let confirm = build_confirm(&state, None, 0).expect("AMO modify remains valid");
@@ -226,7 +338,7 @@ fn existing_amo_order_keeps_amo_modify_endpoint() {
     else {
         panic!("expected AMO modify action");
     };
-    assert_eq!(variety, "amo");
+    assert_eq!(variety, Variety::Amo);
     assert_eq!(order_id, "AMO-1");
 }
 
@@ -239,15 +351,13 @@ fn iceberg_modify_locks_and_omits_quantity() {
         variety: "iceberg".to_string(),
         quantity_editable: false,
         order_type: OrderType::Limit,
+        product: "CNC".to_string(),
         validity: "DAY".to_string(),
     });
     assert!(!state.quantity_editable());
     assert!(!state.visible_fields().contains(&TicketField::Quantity));
     let confirm = build_confirm(&state, None, 0).unwrap();
-    let PendingAction::Modify { variety, form, .. } = confirm.action else {
-        panic!("expected modify action");
-    };
-    assert_eq!(variety, "iceberg");
+    let form = wire_form(&confirm.action);
     assert!(!form.iter().any(|(key, _)| key == "quantity"));
 }
 
@@ -260,6 +370,7 @@ fn modify_form_omits_validity_and_field_is_locked() {
         variety: "regular".to_string(),
         quantity_editable: true,
         order_type: OrderType::Limit,
+        product: "CNC".to_string(),
         validity: "DAY".to_string(),
     });
     state.validity = 1; // IOC
@@ -272,9 +383,7 @@ fn modify_form_omits_validity_and_field_is_locked() {
         ]
     );
     let confirm = build_confirm(&state, None, 0).unwrap();
-    let PendingAction::Modify { form, .. } = confirm.action else {
-        panic!("expected modify action")
-    };
+    let form = wire_form(&confirm.action);
     assert!(
         !form.iter().any(|(k, _)| k == "validity"),
         "modify form must not send validity"
@@ -289,13 +398,13 @@ fn modify_form_omits_validity_and_field_is_locked() {
 fn modify_locks_product_and_keeps_original() {
     let mut state = ticket();
     state.exchange = "NFO".to_string();
-    state.product = 2; // NRML (the original order's product)
     state.modify = Some(ModifyTarget {
         parent_order_id: None,
         order_id: "241010000123456".to_string(),
         variety: "regular".to_string(),
         quantity_editable: true,
         order_type: OrderType::Limit,
+        product: "NRML".to_string(),
         validity: "DAY".to_string(),
     });
     let confirm = build_confirm(&state, None, 0).unwrap();
@@ -303,13 +412,10 @@ fn modify_locks_product_and_keeps_original() {
         confirm
             .lines
             .iter()
-            .any(|(k, v)| k == "Product" && v == "NRML"),
+            .any(|(k, v)| k == "Product" && v == "NRML (unchanged)"),
         "modify review must show the original product"
     );
-    let form = match confirm.action {
-        PendingAction::Modify { form, .. } => form,
-        other => panic!("expected modify action, got {other:?}"),
-    };
+    let form = wire_form(&confirm.action);
     assert!(!form.iter().any(|(k, _)| k == "product"));
 }
 
@@ -326,9 +432,7 @@ fn market_order_omits_price() {
     state.order_type = OrderType::Market;
     state.price = "999".to_string();
     let confirm = build_confirm(&state, None, 0).unwrap();
-    let super::PendingAction::Place { form, .. } = confirm.action else {
-        panic!("expected place action")
-    };
+    let form = wire_form(&confirm.action);
     assert!(!form.iter().any(|(k, _)| k == "price"));
 }
 
@@ -556,6 +660,7 @@ fn build_confirm_stamps_preview_seq_only_for_place() {
         variety: "regular".to_string(),
         quantity_editable: true,
         order_type: OrderType::Limit,
+        product: "CNC".to_string(),
         validity: "DAY".to_string(),
     });
     let confirm = build_confirm(&modify, None, 42).unwrap();
@@ -607,6 +712,7 @@ fn a_modify_to_market_or_sl_m_sends_market_protection() {
             variety: "regular".to_string(),
             quantity_editable: true,
             order_type: from,
+            product: "CNC".to_string(),
             validity: "DAY".to_string(),
         });
         let option = crate::tui::app::ORDER_TYPES
@@ -619,14 +725,12 @@ fn a_modify_to_market_or_sl_m_sends_market_protection() {
             NO_SEED,
         );
         let confirm = build_confirm(&state, None, 0).unwrap();
-        let PendingAction::Modify { form, .. } = &confirm.action else {
-            panic!("expected modify action")
-        };
+        let form = wire_form(&confirm.action);
         let get = |rows: &[(String, String)], key: &str| {
             rows.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
         };
         assert_eq!(
-            get(form, "market_protection").as_deref(),
+            get(&form, "market_protection").as_deref(),
             sent,
             "{from} to {to}"
         );
@@ -657,6 +761,7 @@ fn only_a_cash_modify_to_market_offers_the_closing_auction() {
             variety: "regular".to_string(),
             quantity_editable: true,
             order_type: OrderType::Limit,
+            product: "CNC".to_string(),
             validity: "DAY".to_string(),
         });
         assert_eq!(
@@ -664,10 +769,7 @@ fn only_a_cash_modify_to_market_offers_the_closing_auction() {
             offered,
             "{exchange} {to}"
         );
-        let PendingAction::Modify { form, .. } = build_confirm(&state, None, 0).unwrap().action
-        else {
-            panic!("expected modify action")
-        };
+        let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
         assert_eq!(
             form.iter().any(|(key, _)| key == "market_protection"),
             !offered,
@@ -805,10 +907,10 @@ fn gtt_fields_track_oco_and_trailing() {
 #[test]
 fn autoslice_param_only_when_enabled() {
     let mut state = ticket();
-    let form = place_form(build_confirm(&state, None, 0).unwrap().action);
+    let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     assert!(!form.iter().any(|(k, _)| k == "autoslice"));
     state.autoslice = true;
-    let form = place_form(build_confirm(&state, None, 0).unwrap().action);
+    let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     assert_eq!(
         form.iter()
             .find(|(k, _)| k == "autoslice")
@@ -851,7 +953,7 @@ fn ttl_validities_emit_supported_minutes() {
         let mut state = ticket();
         state.validity = 2;
         state.validity_ttl = ttl_index;
-        let form = place_form(build_confirm(&state, None, 0).unwrap().action);
+        let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
         let get = |key: &str| {
             form.iter()
                 .find(|(name, _)| name == key)
@@ -861,7 +963,7 @@ fn ttl_validities_emit_supported_minutes() {
         assert_eq!(get("validity_ttl"), Some(minutes.to_string().as_str()));
     }
 
-    let form = place_form(build_confirm(&ticket(), None, 0).unwrap().action);
+    let form = wire_form(&build_confirm(&ticket(), None, 0).unwrap().action);
     assert_eq!(
         form.iter()
             .find(|(name, _)| name == "validity")
@@ -922,18 +1024,20 @@ fn iceberg_variety_derives_leg_quantity() {
     state.iceberg_legs = "3".to_string();
     state.qty = "9".to_string();
     let confirm = build_confirm(&state, None, 0).unwrap();
-    let variety = match &confirm.action {
-        PendingAction::Place { variety, .. } => variety.clone(),
-        other => panic!("expected place action, got {other:?}"),
-    };
-    assert_eq!(variety, "iceberg");
-    let form = place_form(confirm.action);
+    assert!(matches!(
+        confirm.action,
+        PendingAction::Place {
+            variety: Variety::Iceberg,
+            ..
+        }
+    ));
+    let form = wire_form(&confirm.action);
     let get = |key: &str| form.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
     assert_eq!(get("iceberg_legs"), Some("3"));
     assert_eq!(get("iceberg_quantity"), Some("3"));
     assert_eq!(3 * 3, 9);
     state.variety = 0;
-    let form = place_form(build_confirm(&state, None, 0).unwrap().action);
+    let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     assert!(!form.iter().any(|(k, _)| k == "iceberg_legs"));
     assert!(!form.iter().any(|(k, _)| k == "iceberg_quantity"));
 }
@@ -944,7 +1048,7 @@ fn iceberg_rounds_uneven_split_up_like_kite_web() {
     state.variety = 1;
     state.iceberg_legs = "3".to_string();
     state.qty = "10".to_string();
-    let form = place_form(build_confirm(&state, None, 0).unwrap().action);
+    let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     let per_leg = form
         .iter()
         .find(|(key, _)| key == "iceberg_quantity")
@@ -959,12 +1063,12 @@ fn iceberg_splits_are_lot_aligned() {
     state.lot_size = 75;
     state.iceberg_legs = "2".to_string();
     state.qty = "150".to_string();
-    let form = place_form(build_confirm(&state, None, 0).unwrap().action);
+    let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     let get = |key: &str| form.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
     assert_eq!(get("iceberg_quantity"), Some("75"));
     assert_eq!(2 * 75, 150);
     state.qty = "225".to_string();
-    let form = place_form(build_confirm(&state, None, 0).unwrap().action);
+    let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     let per_leg = form
         .iter()
         .find(|(key, _)| key == "iceberg_quantity")
@@ -1163,6 +1267,7 @@ fn visible_fields_track_mode_and_variety() {
         variety: "regular".to_string(),
         quantity_editable: true,
         order_type: OrderType::Limit,
+        product: "CNC".to_string(),
         validity: "DAY".to_string(),
     });
     assert_eq!(
@@ -1208,6 +1313,7 @@ fn autoslice_param_forced_above_freeze_and_iceberg_skips() {
         variety: "regular".to_string(),
         quantity_editable: true,
         order_type: OrderType::Limit,
+        product: "CNC".to_string(),
         validity: "DAY".to_string(),
     });
     assert!(!modify.effective_autoslice());
@@ -1219,7 +1325,7 @@ fn sliced_orders_allow_total_quantity_above_exchange_limit() {
     regular.freeze_quantity = Some(100);
     regular.max_order_quantity = Some(100);
     regular.qty = "200".to_string();
-    let form = place_form(build_confirm(&regular, None, 0).unwrap().action);
+    let form = wire_form(&build_confirm(&regular, None, 0).unwrap().action);
     assert_eq!(
         form.iter()
             .find(|(name, _)| name == "autoslice")
@@ -1233,7 +1339,7 @@ fn sliced_orders_allow_total_quantity_above_exchange_limit() {
     iceberg.max_order_quantity = Some(100);
     iceberg.qty = "200".to_string();
     iceberg.iceberg_legs = "2".to_string();
-    let form = place_form(build_confirm(&iceberg, None, 0).unwrap().action);
+    let form = wire_form(&build_confirm(&iceberg, None, 0).unwrap().action);
     assert_eq!(
         form.iter()
             .find(|(name, _)| name == "iceberg_quantity")
@@ -1424,7 +1530,7 @@ fn an_exact_mouse_choice_and_a_keyboard_walk_agree() {
 #[test]
 fn switching_to_market_or_sl_m_turns_market_protection_on() {
     let sends_protection = |state: &TicketState| {
-        place_form(build_confirm(state, None, 0).unwrap().action)
+        wire_form(&build_confirm(state, None, 0).unwrap().action)
             .contains(&("market_protection".to_string(), "-1".to_string()))
     };
     let mut state = ticket();
@@ -1476,7 +1582,7 @@ fn closing_auction_is_the_only_market_ticket_without_protection() {
         state.trigger = "1500.00".into();
         state.select(TicketField::Protection, ControlIntent::Option(0), NO_SEED);
         let review = build_confirm(&state, None, 0).unwrap();
-        let form = place_form(review.action);
+        let form = wire_form(&review.action);
         let value = form.iter().find(|(key, _)| key == "market_protection");
         assert_eq!(
             value.map(|(_, value)| value.as_str()),

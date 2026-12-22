@@ -270,6 +270,7 @@ impl App {
                 variety,
                 quantity_editable,
                 order_type,
+                product: order.product.clone(),
                 validity: validity_label(&order.validity, order.validity_ttl),
             }),
             kind: TicketKind::Regular,
@@ -291,10 +292,7 @@ impl App {
             price2: String::new(),
             qty2: String::new(),
             order_type,
-            product: PRODUCTS
-                .iter()
-                .position(|p| *p == order.product)
-                .unwrap_or(0),
+            product: 0,
             validity: 0,
             validity_ttl: 0,
             focus: TicketField::Quantity,
@@ -417,7 +415,7 @@ mod tests {
     use crate::tui::app::segment_class;
     use crate::tui::data::{DataEvent, Order};
     use crate::tui::instruments::InstrumentStore;
-    use crate::tui::ticket::{PendingAction, build_confirm};
+    use crate::tui::ticket::{build_confirm, wire_form};
     use kiteconnect::OrderType;
     use std::sync::Arc;
 
@@ -461,7 +459,7 @@ mod tests {
             assert!(
                 confirm
                     .lines
-                    .contains(&("Validity".to_string(), shown.to_string())),
+                    .contains(&("Validity".to_string(), format!("{shown} (unchanged)"))),
                 "{:?}",
                 confirm.lines
             );
@@ -518,10 +516,7 @@ mod tests {
             panic!("the ticket opens");
         };
         assert_eq!(state.order_type, OrderType::Market);
-        let PendingAction::Place { form, .. } = build_confirm(state, None, 0).unwrap().action
-        else {
-            panic!("expected a place");
-        };
+        let form = wire_form(&build_confirm(state, None, 0).unwrap().action);
         assert!(form.contains(&("market_protection".to_string(), "-1".to_string())));
     }
 
@@ -539,9 +534,7 @@ mod tests {
         };
         assert_eq!(state.price, "83.1475");
         let confirm = build_confirm(state, None, 0).expect("the untouched modify is valid");
-        let PendingAction::Modify { form, .. } = confirm.action else {
-            panic!("expected a modify");
-        };
+        let form = wire_form(&confirm.action);
         assert!(form.contains(&("price".to_string(), "83.1475".to_string())));
     }
 

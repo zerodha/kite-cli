@@ -5,6 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The TUI reviews of new and modified orders read their values from the request they send. A modify marks what it leaves alone, such as `Product  CNC (unchanged)`.
+- `kite orders place` refuses cover orders that Kite would reject: an entry other than MARKET or LIMIT, a missing trigger price, or a trigger on the wrong side of the limit price. The TUI already did.
+
+### Fixed
+
+- `kite orders place --variety iceberg` refuses an order with fewer lots than legs. It used to send each leg at one lot, more than the order's quantity in total.
+- The TUI no longer refuses to modify an order because its own ticket does not offer that order's product.
+
 ## [0.2.8] - 2026-12-22
 
 ### Fixed

@@ -3,8 +3,9 @@ use crate::app::output::Output;
 use crate::app::render;
 use crate::app::runtime::Runtime;
 use crate::cli::OrdersCommands;
+use crate::orders::iceberg_leg_quantity;
 use crate::util::{
-    iceberg_leg_quantity, order_modify_params, order_place_params, validate_order_modify,
+    order_error, order_modify_params, order_place_params, validate_order_modify,
     validate_order_place, wire_value,
 };
 use anyhow::{Context, Result, bail};
@@ -59,7 +60,10 @@ pub async fn handle(rt: &Runtime, command: OrdersCommands) -> Result<Output> {
                 && args.iceberg_quantity.is_none()
             {
                 let lot = lot_size(rt, &args.exchange, &args.tradingsymbol).await?;
-                args.iceberg_quantity = Some(iceberg_leg_quantity(args.quantity, legs, lot));
+                args.iceberg_quantity = Some(
+                    iceberg_leg_quantity(&args.exchange, args.quantity, legs, lot)
+                        .map_err(|issue| order_error(&issue))?,
+                );
             }
             let variety = wire_value(&args.variety)?;
             let params = order_place_params(&args)?;

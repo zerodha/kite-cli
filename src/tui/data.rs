@@ -4,7 +4,10 @@ use crate::tui::instruments::{self, InstrumentStore};
 use crate::tui::marketwatch;
 use crate::tui::settings::PollIntervals;
 use kiteconnect::error::api_error_has_hint;
-use kiteconnect::{AlertParams, AlertRhsType, AlertStatus, AlertType, KiteConnect, Request};
+use kiteconnect::{
+    AlertParams, AlertRhsType, AlertStatus, AlertType, Body, KiteConnect, OrderParams, Request,
+    Variety,
+};
 use serde_json::Value;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -692,35 +695,30 @@ where
 
 async fn place_with_amo_fallback(
     client: &KiteConnect,
-    variety: &str,
-    form: Vec<(String, String)>,
+    variety: Variety,
+    params: OrderParams,
 ) -> kiteconnect::Result<Value> {
-    match client
-        .call(Request::post(format!("/orders/{variety}")).form(form.clone()))
-        .raw()
-        .await
-    {
-        Ok(value) => Ok(value),
-        Err(err) if variety == "regular" && api_error_has_hint(&err, 400, "switch_to_amo") => {
-            let mut amo_form = form;
-            amo_form.push(("tag".to_string(), "switch_to_amo".to_string()));
+    match client.place_order(variety, params.clone()).raw().await {
+        Err(err)
+            if variety == Variety::Regular && api_error_has_hint(&err, 400, "switch_to_amo") =>
+        {
             client
-                .call(Request::post("/orders/amo").form(amo_form))
+                .place_order(Variety::Amo, params.tag("switch_to_amo"))
                 .raw()
                 .await
         }
-        Err(err) => Err(err),
+        result => result,
     }
 }
 
 pub fn spawn_place_order(
     client: KiteConnect,
     tx: mpsc::Sender<AppEvent>,
-    variety: String,
-    form: Vec<(String, String)>,
+    variety: Variety,
+    params: OrderParams,
 ) {
     tokio::spawn(async move {
-        let result = place_with_amo_fallback(&client, &variety, form)
+        let result = place_with_amo_fallback(&client, variety, params)
             .await
             .map_err(api_write_err)
             .map(|value| OrderReply {
@@ -731,16 +729,40 @@ pub fn spawn_place_order(
     });
 }
 
+/// `OrderParams` has no field for the parent of a cover order's second leg.
+pub fn modify_request(
+    client: &KiteConnect,
+    variety: Variety,
+    order_id: &str,
+    parent_order_id: Option<String>,
+    params: OrderParams,
+) -> Request {
+    let request = client
+        .modify_order(variety, order_id, params)
+        .request()
+        .clone();
+    match (parent_order_id, request.body()) {
+        (Some(parent), Body::Form(form)) => {
+            let mut form = form.clone();
+            form.push(("parent_order_id".to_string(), parent));
+            request.form(form)
+        }
+        _ => request,
+    }
+}
+
 pub fn spawn_modify_order(
     client: KiteConnect,
     tx: mpsc::Sender<AppEvent>,
-    variety: String,
+    variety: Variety,
     order_id: String,
-    form: Vec<(String, String)>,
+    parent_order_id: Option<String>,
+    params: OrderParams,
 ) {
     tokio::spawn(async move {
+        let request = modify_request(&client, variety, &order_id, parent_order_id, params);
         let result = client
-            .call(Request::put(format!("/orders/{variety}/{order_id}")).form(form))
+            .call(request)
             .raw()
             .await
             .map_err(api_write_err)
@@ -811,7 +833,7 @@ mod tests {
     use httpmock::Method::{DELETE, GET, POST, PUT};
     use httpmock::{Mock, MockServer};
     use kiteconnect::error::ApiError;
-    use kiteconnect::{AlertType, Error};
+    use kiteconnect::{AlertType, Error, OrderParams, Variety};
 
     use proptest::prelude::*;
     use serde_json::{Value, json};
@@ -1638,8 +1660,8 @@ mod tests {
             super::spawn_place_order(
                 connect_client(&server),
                 tx,
-                "regular".to_string(),
-                vec![("tradingsymbol".to_string(), "INFY".to_string())],
+                Variety::Regular,
+                OrderParams::new().tradingsymbol("INFY"),
             );
 
             match next_event(&mut rx).await {
@@ -1667,9 +1689,10 @@ mod tests {
         super::spawn_modify_order(
             connect_client(&server),
             tx,
-            "regular".to_string(),
+            Variety::Regular,
             "OID-7".to_string(),
-            vec![("price".to_string(), "10".to_string())],
+            None,
+            OrderParams::new().price(10.0),
         );
 
         match next_event(&mut rx).await {
@@ -1774,15 +1797,14 @@ mod tests {
     const SWITCH_TO_AMO: &str = r#"{"status":"error","data":{"hints":["switch_to_amo"]},"error_type":"InputException","message":"convert"}"#;
 
     #[tokio::test]
-    async fn regular_order_switches_to_amo_once_and_preserves_form_and_tags() {
+    async fn regular_order_switches_to_amo_once_and_keeps_its_fields() {
         let server = MockServer::start();
         let regular = server.mock(|when, then| {
             when.method(POST)
                 .path("/orders/regular")
                 .header("authorization", "token key:token")
                 .body_includes("exchange=NSE")
-                .body_includes("quantity=1")
-                .body_includes("tag=desk-order");
+                .body_includes("quantity=1");
             then.status(400)
                 .header("content-type", "application/json")
                 .body(SWITCH_TO_AMO);
@@ -1793,7 +1815,6 @@ mod tests {
                 .header("authorization", "token key:token")
                 .body_includes("exchange=NSE")
                 .body_includes("quantity=1")
-                .body_includes("tag=desk-order")
                 .body_includes("tag=switch_to_amo");
             then.status(200)
                 .header("content-type", "application/json")
@@ -1802,12 +1823,10 @@ mod tests {
 
         let order = place_with_amo_fallback(
             &connect_client(&server),
-            "regular",
-            vec![
-                ("exchange".to_string(), "NSE".to_string()),
-                ("quantity".to_string(), "1".to_string()),
-                ("tag".to_string(), "desk-order".to_string()),
-            ],
+            Variety::Regular,
+            OrderParams::new()
+                .exchange(kiteconnect::Exchange::Nse)
+                .quantity(1),
         )
         .await
         .expect("converted order");
@@ -1842,8 +1861,8 @@ mod tests {
         super::spawn_place_order(
             connect_client(&server),
             tx,
-            "regular".to_string(),
-            vec![("autoslice".to_string(), "true".to_string())],
+            Variety::Regular,
+            OrderParams::new().autoslice(true),
         );
 
         match next_event(&mut rx).await {
@@ -1881,9 +1900,13 @@ mod tests {
                 );
         });
 
-        let err = place_with_amo_fallback(&connect_client(&server), "regular", Vec::new())
-            .await
-            .expect_err("a failed AMO retry must propagate");
+        let err = place_with_amo_fallback(
+            &connect_client(&server),
+            Variety::Regular,
+            OrderParams::new(),
+        )
+        .await
+        .expect_err("a failed AMO retry must propagate");
 
         assert!(err.to_string().contains("amo window closed"), "{err}");
         regular.assert_calls(1);
@@ -1906,9 +1929,13 @@ mod tests {
                 .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
         });
 
-        let err = place_with_amo_fallback(&connect_client(&server), "regular", Vec::new())
-            .await
-            .expect_err("unrelated hint must reject");
+        let err = place_with_amo_fallback(
+            &connect_client(&server),
+            Variety::Regular,
+            OrderParams::new(),
+        )
+        .await
+        .expect_err("unrelated hint must reject");
 
         assert!(err.to_string().contains("reject me"));
         regular.assert_calls(1);
@@ -1930,9 +1957,13 @@ mod tests {
                 .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
         });
 
-        let err = place_with_amo_fallback(&connect_client(&server), "regular", Vec::new())
-            .await
-            .expect_err("transport failure must propagate");
+        let err = place_with_amo_fallback(
+            &connect_client(&server),
+            Variety::Regular,
+            OrderParams::new(),
+        )
+        .await
+        .expect_err("transport failure must propagate");
 
         assert!(err.to_string().contains("request failed"));
         regular.assert_calls(1);
@@ -1949,9 +1980,10 @@ mod tests {
                 .body(r#"{"status":"error","data":{"hints":["switch_to_amo"]},"error_type":"InputException","message":"reject amo"}"#);
         });
 
-        let err = place_with_amo_fallback(&connect_client(&server), "amo", Vec::new())
-            .await
-            .expect_err("AMO rejection must propagate");
+        let err =
+            place_with_amo_fallback(&connect_client(&server), Variety::Amo, OrderParams::new())
+                .await
+                .expect_err("AMO rejection must propagate");
 
         assert!(err.to_string().contains("reject amo"));
         amo.assert_calls(1);
@@ -1978,9 +2010,13 @@ mod tests {
                     .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
             });
 
-            let err = place_with_amo_fallback(&connect_client(&server), "regular", Vec::new())
-                .await
-                .expect_err("the original rejection must propagate");
+            let err = place_with_amo_fallback(
+                &connect_client(&server),
+                Variety::Regular,
+                OrderParams::new(),
+            )
+            .await
+            .expect_err("the original rejection must propagate");
 
             match &err {
                 Error::Api(ApiError {

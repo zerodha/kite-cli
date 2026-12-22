@@ -749,8 +749,8 @@ mod tests {
         );
         assert!(
             hints_for_action(PendingAction::Place {
-                variety: "regular".to_string(),
-                form: Vec::new(),
+                variety: kiteconnect::Variety::Regular,
+                params: Box::default(),
             })
             .contains("place order")
         );

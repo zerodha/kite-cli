@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Overview shows `N/A` for the P&L of holdings Kite marks as discrepant, as Portfolio does.
+
 ## [0.2.7] - 2026-12-22
 
 ### Added

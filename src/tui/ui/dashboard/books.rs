@@ -234,8 +234,9 @@ fn holding_row(
     )]
     let value = ltp * qty as f64;
     let pnl = crate::tui::data::holding_live_pnl(h, Some(ltp));
-    let pnl_pct =
-        (h.average_price > 0.0).then(|| (ltp - h.average_price) / h.average_price * 100.0);
+    let has_pnl = crate::tui::data::holding_has_pnl(h, Some(ltp));
+    let pnl_pct = (has_pnl && h.average_price > 0.0)
+        .then(|| (ltp - h.average_price) / h.average_price * 100.0);
     fit_row(
         fit,
         &[
@@ -253,6 +254,9 @@ fn holding_row(
                 )
             },
             &|| {
+                if !has_pnl {
+                    return right_styled("N/A".to_string(), Style::default());
+                }
                 right_styled(
                     format::fit_money(pnl, &format::signed_price(pnl), PANEL_PNL_W as usize),
                     format::change_style(pnl),
@@ -390,6 +394,27 @@ mod tests {
     #[test]
     fn focus_toggle_does_not_shift_columns() {
         assert_eq!(symbol_start_x(true), symbol_start_x(false));
+    }
+
+    #[test]
+    fn a_discrepant_holding_shows_no_pnl() {
+        let mut app = test_app();
+        let mut holding = pledged_holding("TCS", 10, 0);
+        holding.average_price = 400.0;
+        holding.last_price = 500.0;
+        for (discrepancy, shown, hidden) in
+            [(true, "N/A", "+1,000.00"), (false, "+1,000.00", "N/A")]
+        {
+            holding.discrepancy = discrepancy;
+            app.holdings = Some(vec![holding.clone()]);
+            let mut terminal = Terminal::new(TestBackend::new(90, 8)).unwrap();
+            terminal
+                .draw(|frame| draw_holdings_panel(frame, frame.area(), &app, false))
+                .unwrap();
+            let text = buffer_rows(terminal.backend().buffer()).join("\n");
+            assert!(text.contains(shown), "{text}");
+            assert!(!text.contains(hidden), "{text}");
+        }
     }
 
     #[test]

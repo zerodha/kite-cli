@@ -24,9 +24,7 @@ mod subscriptions;
 
 use crate::cli::StreamMode;
 use crate::tui::bids;
-#[cfg(test)]
-use crate::tui::candles::SeriesKey;
-use crate::tui::candles::{CandleRequests, CandleStore};
+use crate::tui::candles::{CandleRequests, CandleStore, SeriesKey};
 #[cfg(test)]
 use crate::tui::data::DataEvent;
 use crate::tui::data::{
@@ -287,6 +285,11 @@ pub struct App {
     circuits_inflight: HashSet<u32>,
 
     candle_requests: CandleRequests,
+
+    /// Option legs with loaded candles, least recently charted first.
+    recent_legs: Vec<SeriesKey>,
+    /// Whether the last timer tick found the leg chart on screen.
+    leg_visible: bool,
 
     pub splits: SplitRatios,
 

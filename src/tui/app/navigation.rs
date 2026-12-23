@@ -139,6 +139,7 @@ impl App {
     pub(in crate::tui::app) fn pane_is_visible(&self, pane: PaneId) -> bool {
         let body = self.workspace_body.get();
         !body.is_empty()
+            && self.workspace.panes().contains(&pane)
             && workspace::resolve(
                 body,
                 &workspace::Request {
@@ -198,6 +199,17 @@ impl App {
         self.ensure_candles(false);
 
         self.hit.borrow_mut().invalidate();
+    }
+
+    /// Moves to another pane of this workspace, taking the zoom along.
+    pub(in crate::tui::app) fn swap_to(&mut self, pane: PaneId) {
+        self.focus_pane(pane);
+        if self.focused_pane() != pane {
+            self.workspaces.toggle_maximize(self.workspace, pane);
+            self.remember_workspace_focus();
+            self.ensure_candles(false);
+            self.hit.borrow_mut().invalidate();
+        }
     }
 
     pub(in crate::tui::app) fn enter_focused_pane(&mut self) {

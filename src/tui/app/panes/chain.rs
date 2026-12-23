@@ -7,20 +7,17 @@ use crate::tui::instruments::OptionChain;
 use crate::tui::instruments::{Instrument, InstrumentStore, OptionLeg};
 use crate::tui::pane_state;
 use crossterm::event::{KeyCode, KeyEvent};
-use std::collections::HashMap;
 use std::time::SystemTime;
 
 impl App {
-    /// Net quantity by instrument token over the open net positions. Products
-    /// on one contract are summed, so 0 means they offset, not that it is closed.
-    pub fn open_quantities(&self) -> HashMap<u32, i64> {
-        let mut quantities = HashMap::new();
-        for position in self.positions_net() {
-            if position.quantity != 0 {
-                *quantities.entry(position.instrument_token).or_default() += position.quantity;
-            }
-        }
-        quantities
+    /// Net quantity of the open positions in a contract. Products are summed,
+    /// so `Some(0)` means they offset, while a closed position is `None`.
+    pub fn open_quantity(&self, token: u32) -> Option<i64> {
+        self.positions_net()
+            .iter()
+            .filter(|position| position.instrument_token == token && position.quantity != 0)
+            .map(|position| position.quantity)
+            .reduce(|sum, quantity| sum + quantity)
     }
 
     pub fn chain_pane_of(&self, pane: PaneId) -> Option<&pane_state::ChainPane> {
@@ -61,7 +58,8 @@ impl App {
         };
         if instance.call_focus() != call {
             instance.set_call_focus(call);
-            self.sync_subscriptions();
+            // Both sides are subscribed already; only the leg chart changes.
+            self.ensure_candles(false);
         }
     }
 
@@ -298,6 +296,7 @@ mod tests {
     };
     use super::super::super::{App, Modal, ui};
     use super::underlying_name_of;
+    use crate::tui::app::charts::RECENT_LEGS;
     use crate::tui::candles::SeriesKey;
     use crate::tui::data::ChartInterval;
     use crate::tui::event::AppEvent;
@@ -377,18 +376,18 @@ mod tests {
         let mut app = priced_workspace();
         let text = screen(&app, 160, 45);
         assert!(text.contains("Chart | NSE:NIFTY | 5m"), "{text}");
-        assert!(text.contains("Chart | NFO:NIFTY24000CE | 5m"), "{text}");
+        assert!(text.contains("Leg chart | NFO:NIFTY24000CE | 5m"), "{text}");
         assert!(!text.contains("no candle data"), "{text}");
 
         app.on_key(char_key('l'));
         let text = screen(&app, 160, 45);
-        assert!(text.contains("Chart | NFO:NIFTY24000PE | 5m"), "{text}");
+        assert!(text.contains("Leg chart | NFO:NIFTY24000PE | 5m"), "{text}");
         assert!(!text.contains("NIFTY24000CE"), "{text}");
 
         app.on_key(char_key('j'));
         let text = screen(&app, 160, 45);
         assert!(text.contains("Chart | NSE:NIFTY | 5m"), "{text}");
-        assert!(text.contains("Chart | NFO:NIFTY24100PE | 5m"), "{text}");
+        assert!(text.contains("Leg chart | NFO:NIFTY24100PE | 5m"), "{text}");
         assert_eq!(
             text.matches("loading candles…").count(),
             1,
@@ -411,7 +410,114 @@ mod tests {
         app.on_key(char_key('l'));
         assert!(app.derivatives_leg.target().is_none());
         let text = screen(&app, 160, 45);
+        assert!(text.contains("  Leg chart ─"), "{text}");
         assert!(text.contains("Follows the chain's strike"), "{text}");
+    }
+
+    #[test]
+    fn c_keeps_the_zoom_on_whichever_of_the_two_it_shows() {
+        let mut app = priced_workspace();
+        app.on_key(char_key('z'));
+        let zoomed = screen(&app, 160, 45);
+
+        app.on_key(char_key('c'));
+        let leg = screen(&app, 160, 45);
+        assert!(leg.contains("Leg chart | NFO:NIFTY24000CE"), "{leg}");
+        assert!(!leg.contains("STRIKE"), "{leg}");
+
+        app.on_key(char_key('c'));
+        assert_eq!(
+            app.workspaces.maximized(Preset::Derivatives),
+            Some(PaneId::DerivativesChain)
+        );
+        // The header clock can move between the two frames.
+        let body = |text: &str| text.lines().skip(1).map(String::from).collect::<Vec<_>>();
+        assert_eq!(body(&screen(&app, 160, 45)), body(&zoomed));
+    }
+
+    #[test]
+    fn the_leg_waits_for_the_first_spot_before_asking_for_candles() {
+        let mut app = test_app();
+        app.set_workspace(Preset::Derivatives);
+        app.derivatives_chain
+            .install(test_chain(), Some(256_265), None);
+        app.candles
+            .insert(SeriesKey::new(256_265, ChartInterval::M5), Vec::new());
+        render(&app, 160, 45);
+        app.sync_subscriptions();
+        assert_eq!(app.derivatives_chain.display_row(), 3, "a stand-in");
+        assert_eq!(app.candle_requests.queued(), []);
+
+        // The spot lands on the stand-in itself, so the row does not move.
+        app.on_ws(TickerEvent::Ticks(vec![ltp_tick(256_265, 24_300.0)]));
+        app.on_event(AppEvent::Timer);
+        assert_eq!(
+            app.candle_requests.queued(),
+            [SeriesKey::new(1003, ChartInterval::M5)]
+        );
+    }
+
+    fn legs_app(app: &mut App) {
+        app.set_workspace(Preset::Derivatives);
+        app.set_chain_for_test(test_chain());
+        app.set_selection(0);
+        render(app, 160, 45);
+        app.on_event(AppEvent::Timer);
+    }
+
+    #[tokio::test]
+    async fn a_reconnect_refetches_the_shown_leg_and_each_revisited_one() {
+        let server = httpmock::MockServer::start_async().await;
+        let any = mock_history(&server).await;
+        let (mut app, mut events) = mock_app(&server);
+        legs_app(&mut app);
+        let [first, second] = [1000, 1001].map(|token| SeriesKey::new(token, ChartInterval::M5));
+        app.on_ws(TickerEvent::Connected);
+        settle(&mut app, &mut events).await;
+        app.on_key(char_key('j'));
+        settle(&mut app, &mut events).await;
+        assert!(app.candles.contains(first) && app.candles.contains(second));
+        any.assert_calls_async(2).await;
+
+        app.on_ws(TickerEvent::Reconnecting {
+            attempt: 1,
+            delay: Duration::from_secs(1),
+            reason: "connection lost".into(),
+        });
+        assert!(app.candles.contains(first), "kept while the gap lasts");
+        app.on_ws(TickerEvent::Connected);
+        assert!(!app.candles.contains(first) && !app.candles.contains(second));
+        assert_eq!(app.candle_requests.queued(), [second], "only the shown leg");
+
+        settle(&mut app, &mut events).await;
+        any.assert_calls_async(3).await;
+        app.on_key(char_key('k'));
+        settle(&mut app, &mut events).await;
+        assert!(app.candles.contains(first));
+        any.assert_calls_async(4).await;
+    }
+
+    #[tokio::test]
+    async fn only_the_recently_charted_legs_keep_their_candles() {
+        let server = httpmock::MockServer::start_async().await;
+        let _any = mock_history(&server).await;
+        let (mut app, mut events) = mock_app(&server);
+        legs_app(&mut app);
+        settle(&mut app, &mut events).await;
+        for key in ['l', 'j', 'h', 'j', 'l', 'j', 'h', 'j', 'l'] {
+            app.on_key(char_key(key));
+            settle(&mut app, &mut events).await;
+        }
+
+        let kept: Vec<u32> = (1000..1006)
+            .chain(2000..2006)
+            .filter(|token| {
+                app.candles
+                    .contains(SeriesKey::new(*token, ChartInterval::M5))
+            })
+            .collect();
+        assert_eq!(kept.len(), RECENT_LEGS);
+        assert_eq!(kept, [1001, 1002, 1003, 1004, 2001, 2002, 2003, 2004]);
     }
 
     #[test]
@@ -424,7 +530,7 @@ mod tests {
 
         app.on_key(char_key('c'));
         let leg = screen(&app, 80, 24);
-        assert!(leg.contains("Chart | NFO:NIFTY24000CE | 5m"), "{leg}");
+        assert!(leg.contains("Leg chart | NFO:NIFTY24000CE | 5m"), "{leg}");
         assert!(!leg.contains("STRIKE"), "{leg}");
 
         app.on_key(char_key('c'));
@@ -516,9 +622,11 @@ mod tests {
 
         for _ in 0..5 {
             app.on_key(char_key('j'));
+            app.candle_requests.hold_for_test();
             app.on_event(AppEvent::Timer);
         }
         app.on_key(char_key('l'));
+        app.candle_requests.hold_for_test();
         app.on_event(AppEvent::Timer);
         let last = SeriesKey::new(2005, ChartInterval::M5);
         assert_eq!(app.candle_requests.inflight(), None, "nothing has settled");

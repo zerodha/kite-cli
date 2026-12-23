@@ -11,7 +11,6 @@ use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table, TableState};
-use std::collections::HashMap;
 
 fn fmt_expiry(iso: &str) -> String {
     const MONTHS: [&str; 12] = [
@@ -340,9 +339,7 @@ fn chain_rows(
             .map_or_else(dash, format::compact_qty)
     };
     let fmt_pct = |value: Option<f64>| value.map_or_else(dash, cap_chg_pct);
-    let open: HashMap<u32, i64> = app.open_quantities();
-    let held =
-        |leg: Option<&OptionLeg>| leg.and_then(|leg| open.get(&leg.instrument_token)).copied();
+    let held = |leg: Option<&OptionLeg>| app.open_quantity(leg?.instrument_token);
 
     chain
         .rows

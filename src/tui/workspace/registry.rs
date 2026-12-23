@@ -74,12 +74,15 @@ impl PaneId {
         }
     }
 
-    /// Whether the pane is a chart that follows another pane.
+    /// The panes that are a chart following another pane.
+    pub const CHARTS: [PaneId; 3] = [
+        PaneId::TradingChart,
+        PaneId::DerivativesChart,
+        PaneId::DerivativesLeg,
+    ];
+
     pub fn is_chart(self) -> bool {
-        matches!(
-            self,
-            PaneId::TradingChart | PaneId::DerivativesChart | PaneId::DerivativesLeg
-        )
+        Self::CHARTS.contains(&self)
     }
 
     pub fn preset(self) -> Preset {

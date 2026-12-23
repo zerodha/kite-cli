@@ -3,10 +3,14 @@ use super::panes::orders::order_identity;
 use super::panes::positions::position_identity;
 use super::{App, ChartTarget, PaneId};
 use crate::tui::candles::{CandleStore, Roll, SeriesKey};
-use crate::tui::data::{self, ChartInterval};
+use crate::tui::data::{self, Candle, ChartInterval};
 use crate::tui::pane_state::{ChartBinding, ChartPane};
 use kiteconnect::ticker::Tick;
 use std::time::SystemTime;
+
+/// How many option legs keep their candles, so stepping back and forth between
+/// a few strikes does not fetch them again.
+pub(in crate::tui::app) const RECENT_LEGS: usize = 8;
 
 impl App {
     pub(in crate::tui::app) fn resolve_chart_binding(
@@ -70,7 +74,12 @@ impl App {
                     })
                 }
                 PaneId::DerivativesChain => {
-                    let leg = self.chain_pane_of(pane)?.focused_leg()?.ok()?;
+                    let chain = self.chain_pane_of(pane)?;
+                    // The first spot price moves this selection to the ATM strike.
+                    if chain.awaits_spot() {
+                        return None;
+                    }
+                    let leg = chain.focused_leg()?.ok()?;
                     Some(ChartTarget {
                         row_identity: format!("leg:{}", leg.instrument_token),
                         exchange: leg.exchange,
@@ -90,11 +99,7 @@ impl App {
     }
 
     pub(in crate::tui::app) fn refresh_linked_charts(&mut self) {
-        for pane in [
-            PaneId::TradingChart,
-            PaneId::DerivativesChart,
-            PaneId::DerivativesLeg,
-        ] {
+        for pane in PaneId::CHARTS {
             let Some(binding) = self.chart_of(pane).map(ChartPane::binding) else {
                 continue;
             };
@@ -119,7 +124,50 @@ impl App {
                 self.candle_requests.want(key, immediate);
             }
         }
+        if let Some(key) = self.derivatives_leg.key()
+            && self.candles.contains(key)
+        {
+            self.remember_leg(key);
+        }
         self.pump_candles();
+    }
+
+    pub(in crate::tui::app) fn store_candles(&mut self, key: SeriesKey, candles: Vec<Candle>) {
+        self.candles.insert(key, candles);
+        if self.derivatives_chain.has_leg(key.token) {
+            self.remember_leg(key);
+        }
+    }
+
+    /// Marks a loaded leg as the most recent and drops the one that falls off
+    /// the end. Every leg of the chain is subscribed, so the subscription
+    /// pruning alone would keep each one that was ever charted.
+    fn remember_leg(&mut self, key: SeriesKey) {
+        if self.recent_legs.last() == Some(&key) {
+            return;
+        }
+        self.recent_legs
+            .retain(|recent| *recent != key && self.candles.contains(*recent));
+        self.recent_legs.push(key);
+        if self.recent_legs.len() > RECENT_LEGS {
+            let oldest = self.recent_legs.remove(0);
+            if !self.demanded_series().contains(&oldest) {
+                self.candles.retain(|kept| kept != oldest);
+            }
+        }
+    }
+
+    /// Drops every leg's candles, which miss the ticks of a connection gap, and
+    /// asks again for the one on screen.
+    pub(in crate::tui::app) fn refetch_legs(&mut self) {
+        let legs = std::mem::take(&mut self.recent_legs);
+        self.candles.retain(|key| !legs.contains(&key));
+        self.ensure_candles(false);
+    }
+
+    fn prune_candle_requests(&mut self) {
+        let wanted = self.demanded_series();
+        self.candle_requests.retain(|key| wanted.contains(&key));
     }
 
     fn demanded_series(&self) -> Vec<SeriesKey> {
@@ -161,8 +209,15 @@ impl App {
     }
 
     pub(in crate::tui::app) fn tick_candles(&mut self) {
-        // Also picks up a leg chart that a resize revealed.
-        self.ensure_candles(false);
+        // A resize can reveal or hide the leg chart without any key press.
+        let visible = self.pane_is_visible(PaneId::DerivativesLeg);
+        if visible == self.leg_visible {
+            self.prune_candle_requests();
+            self.pump_candles();
+        } else {
+            self.leg_visible = visible;
+            self.ensure_candles(false);
+        }
     }
 
     pub fn candle_store(&self) -> &CandleStore {

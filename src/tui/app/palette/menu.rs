@@ -262,6 +262,7 @@ mod tests {
         for pane in [
             PaneId::TradingChart,
             PaneId::DerivativesChart,
+            PaneId::DerivativesLeg,
             PaneId::PortfolioPositions,
             PaneId::OrdersBook,
         ] {
@@ -323,6 +324,7 @@ mod tests {
         for pane in [
             PaneId::TradingChart,
             PaneId::DerivativesChart,
+            PaneId::DerivativesLeg,
             PaneId::TradingOrders,
             PaneId::OrdersBook,
             PaneId::PortfolioPositions,

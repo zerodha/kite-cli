@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Inspect NFO and BFO option chains with `kite options chain`, including JSON snapshots and watch mode.
+- See equity totals, daily movers, available margin and open counts with `kite portfolio summary`.
+- Add group membership and P&L to positions JSON with `--group-by` and `--include-groups`.
+- Generate shell scripts with `kite completions`.
+
 ## [0.2.9] - 2026-12-23
 
 ### Added

@@ -10,6 +10,19 @@ kite stream ticks NSE:INFY --limit 5
 
 Specify instruments in `EXCHANGE:TRADINGSYMBOL` format (for example, `NSE:INFY` or `NFO:NIFTY24JANFUT`). All live market data commands require an active session, except local instrument search and cache commands.
 
+## Option chains
+
+```bash
+kite options chain NIFTY --strikes 10
+kite options chain BANKNIFTY --expiry nearest --watch --json
+```
+
+Use an NFO or BFO contract name. The default expiry is the nearest listed date on or after today in IST. An explicit `YYYY-MM-DD` must be available. Kite CLI reads spot first, then waits at least one second before requesting option quotes to respect the quote rate limit. The closest strike is marked with a star, with up to `--strikes` rows on each side (0–25).
+
+Window PCR divides total put open interest by total call open interest across the displayed strikes. Missing OI or a zero denominator gives null. JSON includes both best prices and their spread. Narrow terminals hide some columns.
+
+Watch mode waits five seconds between snapshots and emits one JSON object per line with `--json`. OI change compares each contract to its previous observed OI in this run. The first observation is null. Press Ctrl+C to stop. Restart after the IST date changes.
+
 ## Last price, OHLC, and quote
 
 Pass one or more instruments as positional arguments or via repeated `-i` / `--instrument` flags. At least one instrument is required.

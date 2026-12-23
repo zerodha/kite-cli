@@ -6,6 +6,7 @@ mod historical;
 mod margins;
 mod market;
 mod mf;
+mod options;
 mod orders;
 mod portfolio;
 mod request;
@@ -43,6 +44,20 @@ pub async fn run(cli: Cli) -> Result<Output> {
     };
 
     match command {
+        Commands::Options { command } => options::handle(&rt, command).await,
+        Commands::Completions { shell } => {
+            use clap::CommandFactory;
+            use std::io::Write;
+            let mut script = Vec::new();
+            clap_complete::generate(shell, &mut Cli::command(), "kite", &mut script);
+            if rt.json {
+                return Ok(Output::Json(
+                    serde_json::json!({"script": String::from_utf8(script)?}),
+                ));
+            }
+            io::stdout().lock().write_all(&script)?;
+            Ok(Output::None)
+        }
         Commands::Doctor { no_live } => config_cmd::doctor(&rt, no_live).await,
         Commands::Upgrade(args) => upgrade::upgrade(&rt, &args).await,
         Commands::Config { command } => config_cmd::handle(&rt, &command),

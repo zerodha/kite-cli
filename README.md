@@ -60,6 +60,8 @@ If you are running CLI commands directly without opening the TUI, sign in from t
 
 ```sh
 kite auth login                # Sign in from the shell (use `kite doctor` to verify)
+kite portfolio summary         # Equity totals, daily movers, margin and open counts
+kite options chain NIFTY       # Nearest expiry around spot
 kite portfolio holdings        # Holdings and overall P&L
 kite portfolio positions       # Net and day positions
 kite orders list               # Today's order book
@@ -79,6 +81,10 @@ Fetch and follow the instructions at https://raw.githubusercontent.com/zerodha/k
 ```
 
 Then sign in from your own terminal with `kite auth login`. See [Using with AI agents](docs/guide/agents.md) for portfolio analysis, market research workflows, and safety details.
+
+### Shell completions
+
+Generate completions locally without signing in. For Zsh, after `compinit`, run `source <(kite completions zsh)`. For Bash, run `source <(kite completions bash)`. Fish, Elvish and PowerShell scripts are also available via `kite completions --help`.
 
 ## Documentation
 

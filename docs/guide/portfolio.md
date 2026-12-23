@@ -10,6 +10,12 @@ kite user margins
 
 All portfolio and margin inspection commands are read-only and require an active session (see [Getting started](getting-started.md)). For position product conversion (`kite portfolio convert`), a dry-run preview is shown unless `--confirm` is passed.
 
+## Portfolio summary
+
+`kite portfolio summary` reads holdings, positions, orders and margins in sequence. The figures can change between requests. A failed request stops the summary.
+
+Invested value, current value, unrealised P&L and daily P&L cover equity holdings only. The summary reports excluded rows and ranks up to three gainers and three losers by rupee contribution to daily P&L. Open positions count nonzero net rows. Pending orders use the same filter as `kite orders list --status OPEN`. Available equity margin uses the live balance, falling back to net margin.
+
 ## Holdings
 
 ```text
@@ -134,6 +140,7 @@ Total                                                        -2,295.00
 - Group names are modelled on Kite Web's. Shares are in `Equity`, and index contracts are under the index, such as `NIFTY 50`. `NIFTY 50 - 17 Jul` is a weekly expiry and `NIFTY 50 - Jul` a monthly one. A monthly expiry in another year adds the year, as in `Jul 25`.
 - `Others` holds contracts that are not in the current instrument list.
 - Grouping uses the [instrument cache](market-data.md) and downloads it when it is out of date. If that fails, the positions print ungrouped with a warning.
+- Run `kite portfolio positions --json --group-by underlying-expiry --include-groups` for totals alongside the original arrays. Each entry in `groups.net` or `groups.day` contains a label, zero-based indices into the matching array, `pnl` and `day_pnl` (M2M). Totals are null if no row qualifies. An unavailable instrument list fails this request.
 - `--json` output is the same with or without `--group-by`.
 
 ## Convert a position

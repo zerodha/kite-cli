@@ -142,7 +142,7 @@ where
     }
 }
 
-fn matches_string_field(item: &Value, field: &str, expected: Option<&str>) -> bool {
+pub(super) fn matches_string_field(item: &Value, field: &str, expected: Option<&str>) -> bool {
     let Some(expected) = expected else {
         return true;
     };

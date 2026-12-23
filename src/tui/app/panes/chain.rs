@@ -7,7 +7,6 @@ use crate::tui::instruments::OptionChain;
 use crate::tui::instruments::{Instrument, InstrumentStore, OptionLeg};
 use crate::tui::pane_state;
 use crossterm::event::{KeyCode, KeyEvent};
-use std::time::SystemTime;
 
 impl App {
     /// Net quantity of the open positions in a contract. Products are summed,
@@ -240,13 +239,7 @@ impl App {
     }
 }
 
-pub(in crate::tui::app) fn today_ist() -> String {
-    let now = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    let (y, m, d) = format::date_ist(now);
-    format!("{y:04}-{m:02}-{d:02}")
-}
+pub(in crate::tui::app) use crate::tui::format::today_ist;
 
 pub(in crate::tui::app) fn underlying_name_of(inst: &Instrument) -> String {
     if (inst.segment.ends_with("-OPT") || inst.segment.ends_with("-FUT")) && !inst.name.is_empty() {

@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Tickets opened from the TUI Option Chain start with the product you last sent for futures and options, or your `default_product`, as Watch tickets do. They always started with NRML. With `remember_fno_quantity` on, a quantity typed in the command palette, such as `buy SYMBOL 130`, is now remembered once sent.
 - The TUI now uses the latest price when you confirm a GTT. If the price at confirmation is at a trigger or on the opposite side from the reviewed price, the ticket reopens without sending the request. After a reconnect, the TUI waits for a new price for that instrument.
 - The TUI review of a GTT shows the last price and, for a single trigger, whether it fires on a rise or a fall. A trailing stop loss also shows how far the trigger trails. A trigger equal to the last price is refused before review.
 - Switching the side of an OCO GTT in the TUI swaps each leg's quantity along with its trigger and price. Previously only the triggers and prices swapped, so uneven leg quantities moved to the opposite leg.

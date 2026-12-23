@@ -226,7 +226,7 @@ fn holdings_rows(
                     right_styled(
                         pnl_pct
                             .filter(|_| has_pnl)
-                            .map_or_else(|| ".".into(), format::percent),
+                            .map_or_else(|| ".".into(), format::fit_percent),
                         pnl_pct
                             .filter(|_| has_pnl)
                             .map(format::change_style)
@@ -235,7 +235,7 @@ fn holdings_rows(
                 },
                 &|| {
                     right_styled(
-                        day_pct.map_or_else(|| ".".into(), format::percent),
+                        day_pct.map_or_else(|| ".".into(), format::fit_percent),
                         day_pct.map(format::change_style).unwrap_or_default(),
                     )
                 },

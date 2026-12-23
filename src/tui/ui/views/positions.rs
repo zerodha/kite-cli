@@ -192,7 +192,7 @@ fn position_row(
             &|| money(day_pnl),
             &|| {
                 right_styled(
-                    chg_pct.map_or_else(|| ".".into(), format::percent),
+                    chg_pct.map_or_else(|| ".".into(), format::fit_percent),
                     chg_pct.map(format::change_style).unwrap_or_default(),
                 )
             },

@@ -295,6 +295,8 @@ pub struct App {
     #[cfg(test)]
     pub settings_path: Option<std::path::PathBuf>,
 
+    /// The area the last frame gave the workspace; empty before the first one.
+    pub workspace_body: Cell<ratatui::layout::Rect>,
     pub help_max_scroll: Cell<u16>,
     pub modals: Vec<Modal>,
     pub pending_action: bool,
@@ -320,6 +322,8 @@ pub struct App {
     pub derivatives_chain: pane_state::ChainPane,
 
     pub derivatives_chart: ChartPane,
+
+    pub derivatives_leg: ChartPane,
 
     pub funds_scroll: Cell<usize>,
 

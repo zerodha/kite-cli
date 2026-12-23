@@ -111,6 +111,7 @@ impl App {
             drag_split: None,
             #[cfg(test)]
             settings_path: None,
+            workspace_body: Cell::default(),
             help_max_scroll: Cell::new(0),
             modals: Vec::new(),
             pending_action: false,
@@ -125,6 +126,7 @@ impl App {
             trading_chart: chart(1, ChartBinding::SelectionOf(PaneId::TradingWatch)),
             derivatives_chain: pane_state::ChainPane::default(),
             derivatives_chart: chart(2, ChartBinding::UnderlyingOf(PaneId::DerivativesChain)),
+            derivatives_leg: chart(3, ChartBinding::SelectionOf(PaneId::DerivativesChain)),
             funds_scroll: Cell::new(0),
             positions_gen: 0,
             orders_gen: 0,

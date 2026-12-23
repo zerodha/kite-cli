@@ -7,9 +7,22 @@ use crate::tui::instruments::OptionChain;
 use crate::tui::instruments::{Instrument, InstrumentStore, OptionLeg};
 use crate::tui::pane_state;
 use crossterm::event::{KeyCode, KeyEvent};
+use std::collections::HashMap;
 use std::time::SystemTime;
 
 impl App {
+    /// Net quantity by instrument token over the open net positions. Products
+    /// on one contract are summed, so 0 means they offset, not that it is closed.
+    pub fn open_quantities(&self) -> HashMap<u32, i64> {
+        let mut quantities = HashMap::new();
+        for position in self.positions_net() {
+            if position.quantity != 0 {
+                *quantities.entry(position.instrument_token).or_default() += position.quantity;
+            }
+        }
+        quantities
+    }
+
     pub fn chain_pane_of(&self, pane: PaneId) -> Option<&pane_state::ChainPane> {
         (pane == PaneId::DerivativesChain).then_some(&self.derivatives_chain)
     }
@@ -43,8 +56,12 @@ impl App {
     }
 
     pub(in crate::tui::app) fn set_chain_call_focus(&mut self, pane: PaneId, call: bool) {
-        if let Some(instance) = self.chain_instance_mut(pane) {
+        let Some(instance) = self.chain_instance_mut(pane) else {
+            return;
+        };
+        if instance.call_focus() != call {
             instance.set_call_focus(call);
+            self.sync_subscriptions();
         }
     }
 
@@ -276,14 +293,19 @@ pub(in crate::tui::app) fn resolve_chain_spot_token(
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        H, W, chain_inst, char_key, click, region_of, render, test_app, text_at,
+        H, W, chain_inst, char_key, click, ltp_tick, mock_app, position, region_of, render, screen,
+        test_app, text_at,
     };
-    use super::super::super::{Modal, ui};
+    use super::super::super::{App, Modal, ui};
     use super::underlying_name_of;
+    use crate::tui::candles::SeriesKey;
+    use crate::tui::data::ChartInterval;
     use crate::tui::event::AppEvent;
     use crate::tui::workspace::PaneId;
     use crate::tui::workspace::Preset;
     use kiteconnect::ticker::{Tick, TickerEvent};
+    use std::time::Duration;
+    use tokio::sync::mpsc;
 
     fn test_chain() -> crate::tui::instruments::OptionChain {
         use crate::instruments::{OptionLeg, OptionRow};
@@ -309,6 +331,232 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    /// The Option Chain workspace with a spot, prices on every leg and candles
+    /// for the spot, the 24,000 call and the 24,000 put.
+    fn priced_workspace() -> App {
+        let mut app = test_app();
+        app.set_workspace(Preset::Derivatives);
+        app.derivatives_chain
+            .install(test_chain(), Some(256_265), None);
+        app.derivatives_chain.select(0);
+        app.sync_subscriptions();
+        let mut ticks = vec![ltp_tick(256_265, 24_212.35)];
+        for i in 0..6u32 {
+            for (token, price) in [(1000 + i, 312.4), (2000 + i, 98.75)] {
+                let mut tick = ltp_tick(token, price + f64::from(i));
+                tick.close = Some(100.0);
+                tick.oi = Some(9_999_000);
+                ticks.push(tick);
+            }
+        }
+        app.on_ws(TickerEvent::Ticks(ticks));
+        for (token, base) in [(256_265, 24_000.0), (1000, 300.0), (2000, 90.0)] {
+            let bars = (0..40u32)
+                .map(|i| {
+                    let open = base + f64::from(i % 7);
+                    crate::tui::data::test_models::candle_at(
+                        &format!("2026-09-22 10:{i:02}:00"),
+                        open,
+                        open + 3.0,
+                        open - 2.0,
+                        open + 1.0,
+                        100,
+                    )
+                })
+                .collect();
+            app.candles
+                .insert(SeriesKey::new(token, ChartInterval::M5), bars);
+        }
+        app
+    }
+
+    #[test]
+    fn the_leg_chart_follows_the_strike_and_side_without_stale_candles() {
+        let mut app = priced_workspace();
+        let text = screen(&app, 160, 45);
+        assert!(text.contains("Chart | NSE:NIFTY | 5m"), "{text}");
+        assert!(text.contains("Chart | NFO:NIFTY24000CE | 5m"), "{text}");
+        assert!(!text.contains("no candle data"), "{text}");
+
+        app.on_key(char_key('l'));
+        let text = screen(&app, 160, 45);
+        assert!(text.contains("Chart | NFO:NIFTY24000PE | 5m"), "{text}");
+        assert!(!text.contains("NIFTY24000CE"), "{text}");
+
+        app.on_key(char_key('j'));
+        let text = screen(&app, 160, 45);
+        assert!(text.contains("Chart | NSE:NIFTY | 5m"), "{text}");
+        assert!(text.contains("Chart | NFO:NIFTY24100PE | 5m"), "{text}");
+        assert_eq!(
+            text.matches("loading candles…").count(),
+            1,
+            "the new leg waits for its own candles: {text}"
+        );
+        assert_eq!(app.hit.borrow().charts.len(), 1, "only the spot has bars");
+    }
+
+    #[test]
+    fn a_strike_without_the_focused_leg_charts_nothing() {
+        let mut app = test_app();
+        app.set_workspace(Preset::Derivatives);
+        let mut chain = test_chain();
+        chain.rows[0].put = None;
+        app.set_chain_for_test(chain);
+        app.derivatives_chain.select(0);
+        app.sync_subscriptions();
+        assert!(app.derivatives_leg.target().is_some());
+
+        app.on_key(char_key('l'));
+        assert!(app.derivatives_leg.target().is_none());
+        let text = screen(&app, 160, 45);
+        assert!(text.contains("Follows the chain's strike"), "{text}");
+    }
+
+    #[test]
+    fn c_swaps_the_ladder_and_the_leg_chart_on_a_small_terminal() {
+        let mut app = priced_workspace();
+        let chain = screen(&app, 80, 24);
+        assert!(chain.contains("24,000"), "{chain}");
+        assert!(chain.contains("c:leg chart"), "{chain}");
+        assert!(!chain.contains("Chart |"), "{chain}");
+
+        app.on_key(char_key('c'));
+        let leg = screen(&app, 80, 24);
+        assert!(leg.contains("Chart | NFO:NIFTY24000CE | 5m"), "{leg}");
+        assert!(!leg.contains("STRIKE"), "{leg}");
+
+        app.on_key(char_key('c'));
+        assert_eq!(screen(&app, 80, 24), chain);
+    }
+
+    async fn mock_history(server: &httpmock::MockServer) -> httpmock::Mock<'_> {
+        server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET)
+                    .path_includes("/instruments/historical/");
+                then.status(200)
+                    .header("content-type", "application/json")
+                    .body(r#"{"status":"success","data":{"candles":[["2026-09-22T09:15:00+0530",10,11,9,10,5]]}}"#);
+            })
+            .await
+    }
+
+    /// Lets the debounce lapse and applies every candle reply it releases.
+    async fn settle(app: &mut App, events: &mut mpsc::Receiver<AppEvent>) {
+        app.candle_requests.settle_for_test();
+        app.on_event(AppEvent::Timer);
+        while app.candle_requests.inflight().is_some() {
+            let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+                .await
+                .expect("the candles arrive")
+                .expect("the channel stays open");
+            app.on_event(event);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_hidden_leg_chart_fetches_only_once_it_is_shown() {
+        let server = httpmock::MockServer::start_async().await;
+        let any = mock_history(&server).await;
+        let (mut app, mut events) = mock_app(&server);
+        app.set_workspace(Preset::Derivatives);
+        app.set_chain_for_test(test_chain());
+        app.set_selection(0);
+        render(&app, 80, 24);
+
+        for _ in 0..3 {
+            app.on_key(char_key('j'));
+            settle(&mut app, &mut events).await;
+        }
+        assert_eq!(app.candle_requests.queued(), []);
+        any.assert_calls_async(0).await;
+
+        app.on_key(char_key('c'));
+        let key = SeriesKey::new(1003, ChartInterval::M5);
+        assert_eq!(app.candle_requests.queued(), [key]);
+        assert_eq!(app.candle_requests.inflight(), None, "still debounced");
+        assert!(screen(&app, 80, 24).contains("loading candles…"));
+        settle(&mut app, &mut events).await;
+        assert!(app.candles.contains(key));
+        any.assert_calls_async(1).await;
+
+        app.on_key(char_key('c'));
+        app.on_key(char_key('j'));
+        settle(&mut app, &mut events).await;
+        any.assert_calls_async(1).await;
+
+        render(&app, 160, 45);
+        app.on_event(AppEvent::Timer);
+        assert_eq!(
+            app.candle_requests.queued(),
+            [SeriesKey::new(1004, ChartInterval::M5)],
+            "a resize that reveals the pane asks for it"
+        );
+        app.on_key(char_key('z'));
+        assert_eq!(
+            app.candle_requests.queued(),
+            [],
+            "zooming the chain hides it"
+        );
+        settle(&mut app, &mut events).await;
+        any.assert_calls_async(1).await;
+    }
+
+    #[tokio::test]
+    async fn walking_the_strikes_fetches_only_the_leg_it_stops_on() {
+        let server = httpmock::MockServer::start_async().await;
+        let any = mock_history(&server).await;
+        let (mut app, mut events) = mock_app(&server);
+        app.set_workspace(Preset::Derivatives);
+        app.set_chain_for_test(test_chain());
+        app.set_selection(0);
+        render(&app, 160, 45);
+
+        for _ in 0..5 {
+            app.on_key(char_key('j'));
+            app.on_event(AppEvent::Timer);
+        }
+        app.on_key(char_key('l'));
+        app.on_event(AppEvent::Timer);
+        let last = SeriesKey::new(2005, ChartInterval::M5);
+        assert_eq!(app.candle_requests.inflight(), None, "nothing has settled");
+        assert_eq!(app.candle_requests.queued(), [last]);
+
+        settle(&mut app, &mut events).await;
+        assert!(app.candles.contains(last));
+        any.assert_calls_async(1).await;
+
+        app.on_key(char_key('k'));
+        settle(&mut app, &mut events).await;
+        any.assert_calls_async(2).await;
+
+        app.on_key(char_key('j'));
+        settle(&mut app, &mut events).await;
+        any.assert_calls_async(2).await;
+    }
+
+    #[test]
+    fn position_marks_follow_each_positions_refresh() {
+        let mut app = priced_workspace();
+        let refresh = |app: &mut App, rows: Vec<crate::tui::data::Position>| {
+            let mut positions = crate::tui::data::test_models::positions();
+            positions.net = rows;
+            app.on_data(crate::tui::data::DataEvent::Positions(Ok(positions)));
+            screen(app, 80, 24)
+        };
+        let held = |token, quantity| position("ANY", token, quantity, 0.0, 100.0, 100.0);
+
+        let text = refresh(&mut app, vec![held(1001, 75), held(2001, -150)]);
+        assert!(text.contains("+P 24,100  -P"), "{text}");
+
+        let text = refresh(&mut app, vec![held(1001, 0), held(2001, -150)]);
+        assert!(!text.contains("+P"), "{text}");
+        assert!(text.contains("24,100  -P"), "{text}");
+
+        let text = refresh(&mut app, Vec::new());
+        assert!(!text.contains("-P"), "{text}");
     }
 
     #[tokio::test]

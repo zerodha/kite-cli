@@ -337,6 +337,22 @@ pub(super) fn hints_for(
                     ]
                 }
             }
+            PaneId::DerivativesLeg => {
+                const {
+                    &[
+                        always(&["Ctrl-K:commands", "Tab:pane", "?:help"]),
+                        nav(&["h/l:scan", "c:chain"]),
+                        show(&[
+                            "i:interval",
+                            "v:volume",
+                            "I:indicator",
+                            "z:zoom",
+                            "=:dividers",
+                        ]),
+                        app(&["n:notes", "T:theme", "q:quit"]),
+                    ]
+                }
+            }
             PaneId::TradingDepth => {
                 const {
                     &[
@@ -403,6 +419,7 @@ pub(super) fn hints_for(
                     &[
                         always(&["Ctrl-K:commands", "Tab:pane", "?:help"]),
                         trade(&["b:buy", "s:sell", "a:alert"]),
+                        act(&["c:leg chart"]),
                         nav(&["j/k:strike", "[ ]:expiry", "h/l:side", "u:underlying"]),
                         show(&["r:refresh", "z:zoom", "=:dividers"]),
                         app(&["n:notes", "T:theme", "q:quit"]),

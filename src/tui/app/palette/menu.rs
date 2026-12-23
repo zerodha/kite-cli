@@ -106,7 +106,7 @@ impl App {
             ExecItem::Action(MenuAction::ChartInstrument),
             (pane == PaneId::TradingChart).then_some("/"),
         ));
-        let charted = chartable || matches!(pane, PaneId::TradingChart | PaneId::DerivativesChart);
+        let charted = chartable || pane.is_chart();
         rows.push(item(
             ExecItem::Action(MenuAction::CycleInterval),
             charted.then_some("i"),

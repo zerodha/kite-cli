@@ -13,16 +13,20 @@ impl App {
         match pane {
             PaneId::TradingChart => Some(&self.trading_chart),
             PaneId::DerivativesChart => Some(&self.derivatives_chart),
-
+            PaneId::DerivativesLeg => Some(&self.derivatives_leg),
             _ if self.chart_panel_pane() == Some(pane) => Some(&self.chart_pane),
             _ => None,
         }
     }
 
-    fn chart_instance_mut(&mut self, pane: PaneId) -> Option<&mut ChartPane> {
+    pub(in crate::tui::app) fn chart_instance_mut(
+        &mut self,
+        pane: PaneId,
+    ) -> Option<&mut ChartPane> {
         match pane {
             PaneId::TradingChart => Some(&mut self.trading_chart),
             PaneId::DerivativesChart => Some(&mut self.derivatives_chart),
+            PaneId::DerivativesLeg => Some(&mut self.derivatives_leg),
             _ if self.chart_panel_pane() == Some(pane) => Some(&mut self.chart_pane),
             _ => None,
         }
@@ -30,7 +34,7 @@ impl App {
 
     pub(in crate::tui::app) fn acting_chart(&self, pane: PaneId) -> Option<PaneId> {
         match pane {
-            PaneId::TradingChart | PaneId::DerivativesChart => Some(pane),
+            _ if pane.is_chart() => Some(pane),
             _ if self.chart_panel_pane() == Some(pane) => Some(pane),
             _ => None,
         }
@@ -49,6 +53,7 @@ impl App {
             &self.chart_pane,
             &self.trading_chart,
             &self.derivatives_chart,
+            &self.derivatives_leg,
         ]
         .into_iter()
         .find(|chart| chart.id() == id)
@@ -98,6 +103,7 @@ impl App {
         let chart = match self.acting_chart(pane) {
             Some(PaneId::TradingChart) => &mut self.trading_chart,
             Some(PaneId::DerivativesChart) => &mut self.derivatives_chart,
+            Some(PaneId::DerivativesLeg) => &mut self.derivatives_leg,
             Some(_) => &mut self.chart_pane,
             None => return,
         };
@@ -112,11 +118,12 @@ impl App {
         }
     }
 
-    fn charts_mut(&mut self) -> [&mut ChartPane; 3] {
+    fn charts_mut(&mut self) -> [&mut ChartPane; 4] {
         [
             &mut self.chart_pane,
             &mut self.trading_chart,
             &mut self.derivatives_chart,
+            &mut self.derivatives_leg,
         ]
     }
 
@@ -222,12 +229,7 @@ impl App {
     }
 
     pub(in crate::tui::app) fn draws_a_chart(&self) -> bool {
-        self.open_chart().is_some()
-            || self
-                .workspace
-                .panes()
-                .iter()
-                .any(|pane| matches!(pane, PaneId::TradingChart | PaneId::DerivativesChart))
+        self.open_chart().is_some() || self.workspace.panes().iter().any(|pane| pane.is_chart())
     }
 
     pub(in crate::tui::app) fn clear_chart_cursors(&mut self) {

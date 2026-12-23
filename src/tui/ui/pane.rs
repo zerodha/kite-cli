@@ -100,6 +100,7 @@ pub struct ChainInput<'a> {
     pub spot_token: Option<u32>,
     pub atm_strike: Option<f64>,
     pub underlying: &'a str,
+    pub focused: bool,
 }
 
 pub struct BidsInput<'a> {

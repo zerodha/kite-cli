@@ -14,6 +14,7 @@ pub enum PaneId {
     PortfolioMf,
     DerivativesChain,
     DerivativesChart,
+    DerivativesLeg,
     OrdersBook,
     OrdersGtt,
     OrdersAlerts,
@@ -37,6 +38,7 @@ impl PaneId {
             PaneId::PortfolioMf => "portfolio.mf",
             PaneId::DerivativesChain => "derivatives.chain",
             PaneId::DerivativesChart => "derivatives.chart",
+            PaneId::DerivativesLeg => "derivatives.leg",
             PaneId::OrdersBook => "orders.orders",
             PaneId::OrdersGtt => "orders.gtt",
             PaneId::OrdersAlerts => "orders.alerts",
@@ -60,6 +62,7 @@ impl PaneId {
             PaneId::OverviewMovers => "Movers",
             PaneId::TradingWatch => "Watch",
             PaneId::TradingChart | PaneId::DerivativesChart => "Chart",
+            PaneId::DerivativesLeg => "Leg chart",
             PaneId::TradingDepth => "Depth",
             PaneId::TradingOrders | PaneId::OrdersBook => "Orders",
             PaneId::PortfolioFunds => "Funds",
@@ -69,6 +72,14 @@ impl PaneId {
             PaneId::PortfolioMf => "MF",
             PaneId::InvestBids => "Bids",
         }
+    }
+
+    /// Whether the pane is a chart that follows another pane.
+    pub fn is_chart(self) -> bool {
+        matches!(
+            self,
+            PaneId::TradingChart | PaneId::DerivativesChart | PaneId::DerivativesLeg
+        )
     }
 
     pub fn preset(self) -> Preset {
@@ -85,7 +96,9 @@ impl PaneId {
             | PaneId::PortfolioMf
             | PaneId::PortfolioHoldings
             | PaneId::PortfolioFunds => Preset::Portfolio,
-            PaneId::DerivativesChain | PaneId::DerivativesChart => Preset::Derivatives,
+            PaneId::DerivativesChain | PaneId::DerivativesChart | PaneId::DerivativesLeg => {
+                Preset::Derivatives
+            }
             PaneId::OrdersBook | PaneId::OrdersGtt | PaneId::OrdersAlerts => Preset::Orders,
             PaneId::InvestBids => Preset::Invest,
         }
@@ -195,7 +208,11 @@ impl Preset {
                 PaneId::PortfolioHoldings,
                 PaneId::PortfolioFunds,
             ],
-            Preset::Derivatives => &[PaneId::DerivativesChain, PaneId::DerivativesChart],
+            Preset::Derivatives => &[
+                PaneId::DerivativesChain,
+                PaneId::DerivativesChart,
+                PaneId::DerivativesLeg,
+            ],
             Preset::Orders => &[PaneId::OrdersBook, PaneId::OrdersGtt, PaneId::OrdersAlerts],
             Preset::Invest => &[PaneId::InvestBids],
         }

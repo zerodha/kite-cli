@@ -171,6 +171,12 @@ impl App {
             {
                 self.toggle_chart_panel(pane);
             }
+            KeyCode::Char('c') if pane == PaneId::DerivativesChain => {
+                self.show_pane(PaneId::DerivativesLeg);
+            }
+            KeyCode::Char('c') if pane == PaneId::DerivativesLeg => {
+                self.show_pane(PaneId::DerivativesChain);
+            }
             KeyCode::Enter if pane == PaneId::PortfolioPositions => self.toggle_chart_panel(pane),
             KeyCode::Char('/') if pane == PaneId::TradingChart => self.open_chart_search(),
 

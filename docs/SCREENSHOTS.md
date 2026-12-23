@@ -28,7 +28,7 @@ Open positions, mutual fund holdings, demat and MTF holdings with sortable colum
 
 ## 4. Option Chain
 
-Live option chain with call/put open interest and expiry selection alongside a chart of the underlying spot instrument.
+Live option chain with call/put open interest and expiry selection alongside charts of the underlying spot instrument and the selected contract.
 
 ![Option Chain workspace](assets/screenshots/option-chain.png)
 

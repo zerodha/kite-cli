@@ -69,6 +69,15 @@ impl App {
                         row_identity: holding_identity(holding),
                     })
                 }
+                PaneId::DerivativesChain => {
+                    let leg = self.chain_pane_of(pane)?.focused_leg()?.ok()?;
+                    Some(ChartTarget {
+                        row_identity: format!("leg:{}", leg.instrument_token),
+                        exchange: leg.exchange,
+                        tradingsymbol: leg.tradingsymbol,
+                        instrument_token: leg.instrument_token,
+                    })
+                }
 
                 _ => None,
             },
@@ -81,16 +90,18 @@ impl App {
     }
 
     pub(in crate::tui::app) fn refresh_linked_charts(&mut self) {
-        for pane in [PaneId::TradingChart, PaneId::DerivativesChart] {
+        for pane in [
+            PaneId::TradingChart,
+            PaneId::DerivativesChart,
+            PaneId::DerivativesLeg,
+        ] {
             let Some(binding) = self.chart_of(pane).map(ChartPane::binding) else {
                 continue;
             };
             let resolved = self.resolve_chart_binding(binding);
-            let chart = match pane {
-                PaneId::TradingChart => &mut self.trading_chart,
-                _ => &mut self.derivatives_chart,
-            };
-            chart.resolve(resolved);
+            if let Some(chart) = self.chart_instance_mut(pane) {
+                chart.resolve(resolved);
+            }
         }
     }
 
@@ -111,11 +122,6 @@ impl App {
         self.pump_candles();
     }
 
-    fn prune_candle_requests(&mut self) {
-        let wanted = self.demanded_series();
-        self.candle_requests.retain(|key| wanted.contains(&key));
-    }
-
     fn demanded_series(&self) -> Vec<SeriesKey> {
         let mut keys: Vec<SeriesKey> = Vec::new();
         let mut want = |key: Option<SeriesKey>| {
@@ -127,7 +133,12 @@ impl App {
         };
         want(self.open_chart().and_then(ChartPane::key));
         for pane in self.workspace.panes().iter().copied() {
-            if matches!(pane, PaneId::TradingChart | PaneId::DerivativesChart) {
+            // The leg changes with every strike, so a hidden one must not
+            // spend historical requests.
+            if pane == PaneId::DerivativesLeg && !self.pane_is_visible(pane) {
+                continue;
+            }
+            if pane.is_chart() {
                 want(self.chart_of(pane).and_then(ChartPane::key));
             }
         }
@@ -150,8 +161,8 @@ impl App {
     }
 
     pub(in crate::tui::app) fn tick_candles(&mut self) {
-        self.prune_candle_requests();
-        self.pump_candles();
+        // Also picks up a leg chart that a resize revealed.
+        self.ensure_candles(false);
     }
 
     pub fn candle_store(&self) -> &CandleStore {

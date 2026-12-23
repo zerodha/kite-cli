@@ -1,0 +1,27 @@
+[
+  {
+    "items": [
+      {
+        "id": "W1",
+        "is_static": false,
+        "name": "Tech Stocks"
+      },
+      {
+        "id": "W2",
+        "is_static": false,
+        "name": "Long Term"
+      }
+    ],
+    "name": "Favorites"
+  },
+  {
+    "items": [
+      {
+        "id": "W3",
+        "is_static": true,
+        "name": "Default"
+      }
+    ],
+    "name": "Others"
+  }
+]

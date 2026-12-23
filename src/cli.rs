@@ -150,6 +150,12 @@ pub enum Commands {
         #[command(subcommand)]
         command: StreamCommands,
     },
+    /// Trading watchlists: list, inspect, create, rename, delete, and manage instruments.
+    #[command(alias = "watch")]
+    Watchlist {
+        #[command(subcommand)]
+        command: WatchlistCommands,
+    },
     /// Interactive terminal trading UI: watchlist, positions, orders, holdings.
     Tui(TuiArgs),
     /// Authenticated raw Kite API escape hatch.
@@ -529,6 +535,51 @@ pub enum StreamCommands {
     Ticks(StreamTicksArgs),
     /// Terminal UI for live ticks.
     Tui(TuiArgs),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum WatchlistCommands {
+    /// List every watchlist on the account.
+    #[command(alias = "ls")]
+    List,
+    /// Show the instruments in one watchlist, by name or id.
+    Show {
+        /// Watchlist name or id, for example `Core` or `W1`.
+        name: String,
+    },
+    /// Create a new watchlist.
+    Create {
+        /// Name for the new watchlist.
+        name: String,
+    },
+    /// Rename a watchlist.
+    Rename {
+        /// Current watchlist name or id.
+        old: String,
+        /// New name for the watchlist.
+        new: String,
+    },
+    /// Delete a watchlist and its instruments.
+    Delete {
+        /// Watchlist name or id.
+        name: String,
+    },
+    /// Add one instrument to a watchlist. Instruments are matched case-insensitively.
+    #[command(alias = "insert")]
+    Add {
+        /// Watchlist name or id.
+        watchlist: String,
+        /// Instrument in EXCHANGE:SYMBOL form, for example NSE:INFY.
+        instrument: String,
+    },
+    /// Remove one instrument from a watchlist. Instruments are matched case-insensitively.
+    #[command(alias = "rm")]
+    Remove {
+        /// Watchlist name or id.
+        watchlist: String,
+        /// Instrument in EXCHANGE:SYMBOL form, for example NSE:INFY.
+        instrument: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]

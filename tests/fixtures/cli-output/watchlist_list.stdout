@@ -1,0 +1,9 @@
+Favorites
+NAME         ID  EDITABLE
+Tech Stocks  W1  yes
+Long Term    W2  yes
+
+Others
+NAME     ID  EDITABLE
+Default  W3  curated
+

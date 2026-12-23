@@ -13,6 +13,7 @@ mod request;
 mod stream;
 pub(crate) mod upgrade;
 mod user;
+mod watchlist;
 
 use crate::app::output::Output;
 use crate::app::runtime::Runtime;
@@ -83,6 +84,7 @@ pub async fn run(cli: Cli) -> Result<Output> {
         Commands::Alerts { command } => alerts::handle(&rt, command).await,
         Commands::Mf { command } => mf::handle(&rt, command).await,
         Commands::Stream { command } => stream::handle(&rt, command).await,
+        Commands::Watchlist { command } => watchlist::handle(&rt, command).await,
         Commands::Tui(args) => stream::tui(&rt, args).await,
         Commands::Request { command } => request::handle(&rt, command).await,
     }

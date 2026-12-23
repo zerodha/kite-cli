@@ -13,8 +13,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - The TUI now uses the latest price when you confirm a GTT. If the price at confirmation is at a trigger or on the opposite side from the reviewed price, the ticket reopens without sending the request. After a reconnect, the TUI waits for a new price for that instrument.
+- Switching the side of an OCO GTT in the TUI swaps each leg's quantity along with its trigger and price. Previously only the triggers and prices swapped, so uneven leg quantities moved to the opposite leg.
+- `kite upgrade`, `scripts/install.sh`, and `scripts/install-rlsr.sh` enforce HTTPS-only downloads and redirects (TLS 1.2+ in `curl`), and `scripts/install.sh` stages the extracted binary with `mktemp` instead of a predictable PID-based filename with a symlink-following `cp` fallback.
 - `kite orders place --variety iceberg` refuses an order with fewer lots than legs. It used to send each leg at one lot, more than the order's quantity in total.
 - The TUI no longer refuses to modify an order because its own ticket does not offer that order's product.
+- The TUI keeps large moves whole in the Watch, Positions and Holdings percentage columns. Values such as +12,350% used to lose their sign and leading digits.
 
 ## [0.2.8] - 2026-12-22
 

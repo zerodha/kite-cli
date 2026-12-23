@@ -1631,14 +1631,50 @@ fn switching_an_oco_side_moves_the_legs_with_it() {
     state.select(TicketField::Side, ControlIntent::Option(1), NO_SEED);
     assert_eq!(state.side, Side::Sell);
     assert_eq!(
-        (state.trigger.as_str(), state.price.as_str()),
-        ("1500.00", "1499.00")
+        (
+            state.trigger.as_str(),
+            state.price.as_str(),
+            state.qty.as_str()
+        ),
+        ("1500.00", "1499.00", "5")
     );
     assert_eq!(
-        (state.trigger2.as_str(), state.price2.as_str()),
-        ("1550.00", "1551.00")
+        (
+            state.trigger2.as_str(),
+            state.price2.as_str(),
+            state.qty2.as_str()
+        ),
+        ("1550.00", "1551.00", "10")
     );
-    assert!(build_confirm(&state, Some(1523.40), 0).is_ok());
+    let confirm = build_confirm(&state, Some(1523.40), 0).unwrap();
+    assert!(matches!(confirm.action, PendingAction::PlaceGtt { .. }));
+    let (_, _, orders) = gtt_wire_form(&confirm.action);
+    assert_eq!(
+        (orders[0]["price"].as_f64(), orders[0]["quantity"].as_u64()),
+        (Some(1499.0), Some(5))
+    );
+    assert_eq!(
+        (orders[1]["price"].as_f64(), orders[1]["quantity"].as_u64()),
+        (Some(1551.0), Some(10))
+    );
+    state.select(TicketField::Side, ControlIntent::Option(0), NO_SEED);
+    assert_eq!(state.side, Side::Buy);
+    assert_eq!(
+        (
+            state.trigger.as_str(),
+            state.price.as_str(),
+            state.qty.as_str()
+        ),
+        ("1550.00", "1551.00", "10")
+    );
+    assert_eq!(
+        (
+            state.trigger2.as_str(),
+            state.price2.as_str(),
+            state.qty2.as_str()
+        ),
+        ("1500.00", "1499.00", "5")
+    );
 }
 
 #[test]

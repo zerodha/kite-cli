@@ -53,6 +53,18 @@ pub fn percent(value: f64) -> String {
     format!("{value:+.2}%")
 }
 
+pub fn fit_percent(value: f64) -> String {
+    let full = percent(value);
+    if display_width(&full) <= 8 {
+        return full;
+    }
+    let whole = format!("{value:+.0}%");
+    if display_width(&whole) <= 8 {
+        return whole;
+    }
+    format!("{:+.1}M%", value / 1_000_000.0)
+}
+
 pub fn whole_price(value: f64) -> String {
     if value >= 0.0 && value.fract() == 0.0 {
         #[expect(
@@ -509,8 +521,9 @@ mod tests {
     use super::{
         accent, border_style, compact_amount, compact_qty, contrast_ratio, date_ist,
         datetime_ist_string, display_width, exchange_session_open, filled_style, fit_cell,
-        fit_money, group_indian, header_style, inr, market_phase, pad_or_clip, pad_or_clip_right,
-        price, relative_luminance, signed_price, time_ist, title_style, uptime, weekday_ist,
+        fit_money, fit_percent, group_indian, header_style, inr, market_phase, pad_or_clip,
+        pad_or_clip_right, price, relative_luminance, signed_price, time_ist, title_style, uptime,
+        weekday_ist,
     };
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
@@ -694,6 +707,51 @@ mod tests {
         assert_eq!(signed_price(0.0), "+0.00");
         assert_eq!(signed_price(5.0), "+5.00");
         assert_eq!(signed_price(-5.0), "-5.00");
+    }
+
+    #[test]
+    fn fit_percent_preserves_fitting_values_and_rounds_at_width_boundaries() {
+        for (value, expected) in [
+            (0.0, "+0.00%"),
+            (-0.0, "-0.00%"),
+            (2.35, "+2.35%"),
+            (-99.95, "-99.95%"),
+            (-100.0, "-100.00%"),
+            (999.99, "+999.99%"),
+            (-999.99, "-999.99%"),
+            (999.994, "+999.99%"),
+            (999.995, "+1000%"),
+            (-999.995, "-1000%"),
+            (1_000.0, "+1000%"),
+            (-1_000.0, "-1000%"),
+            (12_350.0, "+12350%"),
+            (-12_350.0, "-12350%"),
+            (999_900.0, "+999900%"),
+            (-999_900.0, "-999900%"),
+            (999_999.4, "+999999%"),
+            (-999_999.4, "-999999%"),
+            (999_999.5, "+1.0M%"),
+            (-999_999.5, "-1.0M%"),
+            (1e6, "+1.0M%"),
+            (-1e6, "-1.0M%"),
+        ] {
+            assert_eq!(fit_percent(value), expected, "{value}");
+        }
+    }
+
+    #[test]
+    fn fit_percent_keeps_millions_within_eight_cells() {
+        for (value, expected) in [
+            (1.2e6, "+1.2M%"),
+            (34e6, "+34.0M%"),
+            (-34e6, "-34.0M%"),
+            (999.9e6, "+999.9M%"),
+            (-999.9e6, "-999.9M%"),
+        ] {
+            let text = fit_percent(value);
+            assert_eq!(text, expected, "{value}");
+            assert!(display_width(&text) <= 8, "{value}: {text}");
+        }
     }
 
     #[test]

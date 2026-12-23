@@ -617,6 +617,7 @@ impl TicketState {
         if self.gtt_oco && side != self.side {
             std::mem::swap(&mut self.trigger, &mut self.trigger2);
             std::mem::swap(&mut self.price, &mut self.price2);
+            std::mem::swap(&mut self.qty, &mut self.qty2);
         }
         self.side = side;
         if self.side == Side::Buy {

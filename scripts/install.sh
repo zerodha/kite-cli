@@ -34,7 +34,7 @@ fi
 if [ -n "${KITE_VERSION:-}" ]; then
     tag=v${KITE_VERSION#v}
 else
-    latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$RELEASES/latest") || fail "could not find the latest release."
+    latest=$(curl --proto '=https' --tlsv1.2 -fsSLI -o /dev/null -w '%{url_effective}' "$RELEASES/latest") || fail "could not find the latest release."
     tag=${latest##*/}
 fi
 case "$tag" in v[0-9]*) ;; *) fail "invalid release tag: $tag." ;; esac
@@ -44,8 +44,8 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/kite-install.XXXXXX") || fail "could not create
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
 archive="kite-${tag#v}-$target.tar.gz"
-curl -fsSL "$RELEASES/download/$tag/$archive" -o "$tmp/$archive" || fail "could not download $archive."
-curl -fsSL "$RELEASES/download/$tag/checksums.txt" -o "$tmp/checksums.txt" || fail "could not download checksums.txt."
+curl --proto '=https' --tlsv1.2 -fsSL "$RELEASES/download/$tag/$archive" -o "$tmp/$archive" || fail "could not download $archive."
+curl --proto '=https' --tlsv1.2 -fsSL "$RELEASES/download/$tag/checksums.txt" -o "$tmp/checksums.txt" || fail "could not download checksums.txt."
 expected=$(awk -v name="$archive" '$2 == name || $2 == "*" name {print $1; found=1} END {if (!found) exit 1}' "$tmp/checksums.txt") || fail "checksums.txt has no entry for $archive."
 [ "$expected" = "$(hash_file "$tmp/$archive")" ] || fail "SHA-256 check failed for $archive."
 
@@ -68,10 +68,11 @@ mkdir -p "$install_dir" || fail "cannot create install directory: $install_dir."
 tar -xzf "$tmp/$archive" -C "$tmp" kite || fail "could not extract kite from $archive."
 target_file=$install_dir/kite
 [ ! -L "$target_file" ] || fail "refusing to replace symlink: $target_file."
-staged=$install_dir/.kite-install.$$
-trap 'rm -rf "$tmp"; rm -f "$staged"' EXIT HUP INT TERM
-install -m 755 "$tmp/kite" "$staged" 2>/dev/null || cp "$tmp/kite" "$staged"
-chmod 755 "$staged"
+staged=
+trap 'rm -rf "$tmp"; [ -z "$staged" ] || rm -f "$staged"' EXIT HUP INT TERM
+staged=$(mktemp "$install_dir/.kite-install.XXXXXX") || fail "could not create a staging file in $install_dir."
+cp "$tmp/kite" "$staged" || fail "could not stage kite in $install_dir."
+chmod 755 "$staged" || fail "could not set permissions on $staged."
 mv -f "$staged" "$target_file" || fail "could not install kite to $target_file."
 printf 'Installed kite %s to %s/kite\n' "$tag" "$install_dir"
 case ":${PATH:-}:" in

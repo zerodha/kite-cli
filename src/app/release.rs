@@ -166,7 +166,13 @@ pub fn installer_url(version: Version, windows: bool) -> String {
 /// # Errors
 /// Returns an error when the download fails, is not HTTP 200, or is too large.
 pub async fn download_installer(url: &str, directory: &Path) -> Result<PathBuf> {
-    let client = super::http::client_builder(DOWNLOAD_TIMEOUT).build()?;
+    download_installer_with(url, directory, true).await
+}
+
+async fn download_installer_with(url: &str, directory: &Path, https_only: bool) -> Result<PathBuf> {
+    let client = super::http::client_builder(DOWNLOAD_TIMEOUT)
+        .https_only(https_only)
+        .build()?;
     let response = client
         .get(url)
         .send()
@@ -347,15 +353,16 @@ mod tests {
         let directory =
             std::env::temp_dir().join(format!("kite-release-download-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
-        let path = download_installer(&server.url("/v0.2.1/scripts/install.sh"), &directory)
-            .await
-            .unwrap();
+        let path =
+            download_installer_with(&server.url("/v0.2.1/scripts/install.sh"), &directory, false)
+                .await
+                .unwrap();
         assert_eq!(path, directory.join("install.sh"));
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "#!/bin/sh\nexit 0\n"
         );
-        let missing = download_installer(&server.url("/missing.sh"), &directory)
+        let missing = download_installer_with(&server.url("/missing.sh"), &directory, false)
             .await
             .unwrap_err();
         assert!(
@@ -368,7 +375,7 @@ mod tests {
                 then.status(200).body(vec![b'#'; (1 << 20) + 1]);
             })
             .await;
-        let huge = download_installer(&server.url("/huge.sh"), &directory)
+        let huge = download_installer_with(&server.url("/huge.sh"), &directory, false)
             .await
             .unwrap_err();
         assert!(
@@ -376,6 +383,32 @@ mod tests {
             "{huge}"
         );
         assert!(!directory.join("huge.sh").exists());
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn download_installer_refuses_plaintext_http() {
+        let server = MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.path("/v0.2.1/scripts/install.sh");
+                then.status(200).body("#!/bin/sh\nexit 0\n");
+            })
+            .await;
+        let directory = std::env::temp_dir().join(format!(
+            "kite-release-download-https-only-{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let error = download_installer(&server.url("/v0.2.1/scripts/install.sh"), &directory)
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().starts_with("could not download http://"),
+            "{error}"
+        );
+        assert!(!directory.join("install.sh").exists());
+        mock.assert_calls_async(0).await;
         std::fs::remove_dir_all(directory).unwrap();
     }
 }

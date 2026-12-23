@@ -29,7 +29,7 @@ fi
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-curl --fail --location --silent --show-error \
+curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
     "https://github.com/iamd3vil/rlsr/releases/download/$version/rlsr-$version-$platform.zip" \
     -o "$scratch/rlsr.zip"
 python_command=python3

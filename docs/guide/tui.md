@@ -164,6 +164,7 @@ The default workspace at session start. It is strictly read-only.
 - **Convert product:** Press `c` to open the position conversion modal (for example, `MIS` to `CNC` or `NRML`).
 - **Chart:** Press `Enter` to open an inline candlestick chart for the selected position; press `Enter` or `Esc` to close it. The instrument does not need to be in a watchlist.
 - **Alerts and sorting:** Press `a` to create a price alert for the selected position. Press `S` to cycle the sort column (`P&L`, `quantity`, `chg %`, `symbol`).
+- **Grouping:** Press `u` to group positions by underlying, press it again to split each underlying by expiry, and once more to turn grouping off. Each group has a header with its position count and its live P&L and day P&L totals. Open positions without an average price are counted but left out of the totals. The sort applies inside each group. Sorting by `P&L` also ranks the groups by their totals, `symbol` ranks them by name and expiry, and the other sorts rank a group by its first position. `Others`, for contracts missing from the instrument list, is always last. The cursor skips headers, so every key acts on the highlighted position. Rows stay ungrouped until the instrument list has loaded, and the pane title says so.
 - **Live streaming:** Positions and holdings subscribe to WebSocket LTP ticks automatically, so P&L updates in real time even for instruments not present in your watchlist.
 
 **Holdings** displays your demat equity holdings: symbol, quantity, average cost, live LTP, current value, P&L, change `%` from the average cost (Kite Web's `Net chg.`), and day `%`. The pane title displays total holdings value, total P&L, and day P&L (omitting summary figures if the pane is too narrow rather than truncating them). Discrepant or unpriced holdings display `N/A` and are excluded from portfolio totals, matching Kite Web. The pane refreshes every 30 seconds.
@@ -485,6 +486,7 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 | `g` | Watch, Holdings | Open GTT ticket |
 | `x` | Positions | Open a ticket that exits the selected position |
 | `c` | Positions | Open product conversion form |
+| `u` | Positions | Cycle grouping: off, underlying, underlying and expiry |
 | `S` | Positions, Orders, Holdings, MF, GTT, Alerts | Cycle sort column (`▲`/`▼` indicator; clicking a column header also sorts) |
 | `Space` / `Ctrl-A` | Orders | Mark selected open order / mark all open orders |
 | `x` | Orders | Cancel marked orders or selected open order (with confirmation) |
@@ -515,7 +517,7 @@ The TUI reads `~/.config/kite/tui.json` (on macOS, `~/Library/Application Suppor
 > [!WARNING]
 > If `tui.json` contains malformed JSON or a field has the wrong JSON type (for example, `"chart_volume": "invalid"` instead of a boolean), the TUI ignores the entire file and uses built-in defaults for all settings. Manual edits take effect on the next launch. Use `Ctrl-K` → **Show settings file path** to check the active path.
 
-Interactive preferences changed inside the TUI are written back to `tui.json` immediately: theme (`T`), chart indicator (`I`), movers universe (`u`), pane split ratios, active workspace and focused panes, and the open watchlist per user ID. Saving updates only the modified keys while preserving any custom fields you added, formatting the file with sorted object keys. UTF-8 BOMs are accepted, and if duplicate keys exist in a hand-edited file, the last key wins.
+Interactive preferences changed inside the TUI are written back to `tui.json` immediately: theme (`T`), chart indicator (`I`), movers universe (`u` on Overview), position grouping (`u` on Positions), pane split ratios, active workspace and focused panes, and the open watchlist per user ID. Saving updates only the modified keys while preserving any custom fields you added, formatting the file with sorted object keys. UTF-8 BOMs are accepted, and if duplicate keys exist in a hand-edited file, the last key wins.
 
 ```json
 {
@@ -525,6 +527,7 @@ Interactive preferences changed inside the TUI are written back to `tui.json` im
   "chart_volume": true,
   "chart_indicator": "ema",
   "movers_universe": "nifty500",
+  "positions_grouping": "underlying",
   "splits": { "trading_root": 0.45 },
   "poll_secs": {
     "orders": 5,
@@ -546,6 +549,7 @@ Interactive preferences changed inside the TUI are written back to `tui.json` im
 | `chart_volume` | Boolean (`true` by default when omitted). Controls whether charts open with the volume subplot visible. Pressing `v` toggles volume for the current session only. |
 | `chart_indicator` | `none`, `sma`, `ema`, `bollinger` (or `bb`), `rsi`, `macd`. Updated automatically when you press `I`. Unrecognised values default to `none`. |
 | `movers_universe` | `nifty50`, `nifty100`, `nifty500`, `nifty_fno`, or `all`. Updated automatically when you press `u`. Unrecognised values inside a present `tui.json` fall back to `nifty500`. |
+| `positions_grouping` | `none` (the default), `underlying`, or `underlying_expiry`. Updated automatically when you press `u` on Positions. |
 | `splits` | Object mapping split keys to the fractional width/height (`0.0`–`1.0`) occupied by the first pane. Saved when a border drag ends; cleared by pressing `=`. |
 | `workspaces` | Per-user map tracking the active workspace, focused pane, and zoomed state. Managed automatically by the TUI. |
 | `selected_watch` | Per-user map tracking the last open watchlist ID. Managed automatically by the TUI. |

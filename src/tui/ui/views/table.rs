@@ -84,6 +84,19 @@ pub(super) fn selectable_table(
     rows: TableRows<'_>,
     hits: &PaneHits<'_>,
 ) {
+    if let Some((rect, offset)) = draw_table(frame, area, table, layout, rows) {
+        hits.push_rows(rect, offset);
+    }
+}
+
+/// Draws the table and returns where its rows are and the first one drawn.
+pub(super) fn draw_table(
+    frame: &mut Frame,
+    area: Rect,
+    table: Table<'static>,
+    layout: &columns::TableLayout,
+    rows: TableRows<'_>,
+) -> Option<(Rect, usize)> {
     let mut state = TableState::default().with_offset(rows.offset());
     if rows.count > 0 {
         state.select(rows.selected.map(|row| row.min(rows.count - 1)));
@@ -104,9 +117,7 @@ pub(super) fn selectable_table(
         width: area.width,
         height: area.height.saturating_sub(3).min(drawn),
     };
-    if !hit_rect.is_empty() {
-        hits.push_rows(hit_rect, state.offset());
-    }
+    (!hit_rect.is_empty()).then_some((hit_rect, state.offset()))
 }
 
 #[derive(Clone, Copy)]

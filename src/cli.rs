@@ -1,4 +1,5 @@
 use crate::app::release::Version;
+use crate::positions::PositionGrouping;
 use clap::builder::TypedValueParser;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
@@ -262,7 +263,7 @@ pub enum PortfolioCommands {
     Holdings,
     /// Short-term positions, returned as net/day groups.
     #[command(alias = "pos")]
-    Positions,
+    Positions(PositionsArgs),
     /// Holdings available in current auctions.
     Auctions,
     /// Convert the margin product of an open position. Dry-runs unless --confirm is provided.
@@ -643,6 +644,13 @@ pub struct OrderCancelArgs {
     pub order_id: String,
     #[command(flatten)]
     pub confirm: ConfirmArgs,
+}
+
+#[derive(Args, Debug)]
+pub struct PositionsArgs {
+    /// Group the tables and total each group. JSON output is not grouped.
+    #[arg(long, value_enum)]
+    pub group_by: Option<PositionGrouping>,
 }
 
 #[derive(Args, Debug)]

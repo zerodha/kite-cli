@@ -816,6 +816,74 @@ fn gtt_trailing_oco_uses_trailing_two_leg_type() {
 }
 
 #[test]
+fn a_gtt_review_states_the_price_and_the_move_that_fires_it() {
+    let last_rows = |state: &TicketState, ltp| {
+        let lines = build_confirm(state, Some(ltp), 0).unwrap().lines;
+        lines[lines.len() - 2..]
+            .iter()
+            .map(|(label, value)| format!("{label} {value}"))
+            .collect::<Vec<_>>()
+    };
+    let mut state = gtt_ticket();
+    state.side = Side::Sell;
+    state.trailing_points = "2.00".to_string();
+    for modify in [None, Some(42)] {
+        state.kind = TicketKind::Gtt { modify };
+        for (trailing, ltp, rows) in [
+            (false, 1523.4, ["LTP 1523.4", "Fires on a fall to 1500"]),
+            (false, 1480.0, ["LTP 1480", "Fires on a rise to 1500"]),
+            (
+                true,
+                1523.4,
+                ["LTP 1523.4", "Fires on a fall to 1500, trails up by 2"],
+            ),
+            (
+                true,
+                1480.0,
+                ["LTP 1480", "Note: trigger 1500 is above the LTP"],
+            ),
+        ] {
+            state.gtt_trailing = trailing;
+            assert_eq!(last_rows(&state, ltp), rows);
+        }
+    }
+    assert_eq!(
+        last_rows(&oco_ticket(), 1523.4),
+        ["Target trg 1500 @ 1499 qty 5", "LTP 1523.4"]
+    );
+}
+
+#[test]
+fn a_gtt_trigger_at_the_last_price_is_refused_on_its_own_field() {
+    for (state, ltp, field, message) in [
+        (
+            gtt_ticket(),
+            1500.0,
+            TicketField::Trigger,
+            "trigger cannot equal the LTP (1500)",
+        ),
+        (
+            oco_ticket(),
+            1550.0,
+            TicketField::Trigger,
+            "trigger cannot equal the LTP (1550)",
+        ),
+        (
+            oco_ticket(),
+            1500.0,
+            TicketField::TargetTrigger,
+            "trigger cannot equal the LTP (1500)",
+        ),
+    ] {
+        let issue = build_confirm(&state, Some(ltp), 0).unwrap_err();
+        assert_eq!(
+            (issue.field, issue.message.as_str()),
+            (Some(field), message)
+        );
+    }
+}
+
+#[test]
 fn a_gtt_refresh_keeps_both_legs_and_refuses_either_boundary() {
     for (side, trailing) in [(Side::Buy, false), (Side::Sell, false), (Side::Sell, true)] {
         let mut state = oco_ticket();
@@ -1218,7 +1286,7 @@ fn gtt_trigger_below_the_floor_quotes_kites_message() {
         "Trigger cannot be created with trigger price less than 0.05"
     );
     state.trigger = "0.05".to_string();
-    assert!(build_confirm(&state, Some(0.05), 0).is_ok());
+    assert!(build_confirm(&state, Some(0.10), 0).is_ok());
 
     state.gtt_oco = true;
     state.qty2 = state.qty.clone();

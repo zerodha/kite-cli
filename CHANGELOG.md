@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - The TUI now uses the latest price when you confirm a GTT. If the price at confirmation is at a trigger or on the opposite side from the reviewed price, the ticket reopens without sending the request. After a reconnect, the TUI waits for a new price for that instrument.
+- The TUI review of a GTT shows the last price and, for a single trigger, whether it fires on a rise or a fall. A trailing stop loss also shows how far the trigger trails. A trigger equal to the last price is refused before review.
 - Switching the side of an OCO GTT in the TUI swaps each leg's quantity along with its trigger and price. Previously only the triggers and prices swapped, so uneven leg quantities moved to the opposite leg.
 - `kite upgrade`, `scripts/install.sh`, and `scripts/install-rlsr.sh` enforce HTTPS-only downloads and redirects (TLS 1.2+ in `curl`), and `scripts/install.sh` stages the extracted binary with `mktemp` instead of a predictable PID-based filename with a symlink-following `cp` fallback.
 - `kite orders place --variety iceberg` refuses an order with fewer lots than legs. It used to send each leg at one lot, more than the order's quantity in total.

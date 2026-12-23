@@ -808,7 +808,6 @@ impl PendingAction {
 pub struct ConfirmState {
     pub title: String,
     pub lines: Vec<(String, String)>,
-    pub gtt_product: Option<&'static str>,
     pub action: PendingAction,
     pub preview_request: Option<serde_json::Value>,
     pub preview_seq: Option<u64>,
@@ -827,7 +826,6 @@ impl ConfirmState {
         Self {
             title,
             lines,
-            gtt_product: None,
             action,
             preview_request: None,
             preview_seq: None,
@@ -1208,6 +1206,7 @@ fn build_gtt_confirm(
     let product = resolve_product(state)?;
     let trailing_points = gtt_trailing_points(state)?;
     let last_price = gtt_last_price(state, ltp)?;
+    require_off_last_price(trigger, last_price, TicketField::Trigger)?;
     let leg = GttTriggerParams::new(trigger, price, qty.cast_signed());
     let kind = match trailing_points {
         Some(trailing_points) => GttTrigger::TrailingSingle {
@@ -1230,7 +1229,6 @@ fn build_gtt_confirm(
     Ok(gtt_confirmation(
         modify,
         format!("GTT {} {}", state.side.label(), state.label()),
-        product,
         lines,
         params,
     ))
@@ -1246,6 +1244,48 @@ fn gtt_last_price(state: &TicketState, ltp: Option<f64>) -> Result<f64, TicketIs
                 state.label()
             ))
         })
+}
+
+#[expect(
+    clippy::float_cmp,
+    reason = "a trigger equals the LTP only when both parse to the same price"
+)]
+fn require_off_last_price(
+    trigger: f64,
+    last_price: f64,
+    field: TicketField,
+) -> Result<(), TicketIssue> {
+    if trigger == last_price {
+        return Err(FormIssue::at(
+            field,
+            format!("trigger cannot equal the LTP ({last_price})"),
+        ));
+    }
+    Ok(())
+}
+
+/// A lead and a phrase for what fires a single trigger, such as "Fires on a" "fall to 1450".
+pub fn gtt_trigger_move(params: &GttParams) -> Option<(&'static str, String)> {
+    let (leg, trail) = match &params.trigger {
+        GttTrigger::Single(leg) => (leg, None),
+        GttTrigger::TrailingSingle {
+            leg,
+            trailing_points,
+        } => (leg, Some(trailing_points)),
+        _ => return None,
+    };
+    let trigger = leg.trigger_value;
+    let below = trigger < params.last_price;
+    Some(match (below, trail) {
+        (true, None) => ("Fires on a", format!("fall to {trigger}")),
+        (false, None) => ("Fires on a", format!("rise to {trigger}")),
+        (true, Some(points)) => (
+            "Fires on a",
+            format!("fall to {trigger}, trails up by {points}"),
+        ),
+        // Not a trailing stop loss. Kite does not say how such a trigger moves or fires.
+        (false, Some(_)) => ("Note:", format!("trigger {trigger} is above the LTP")),
+    })
 }
 
 fn gtt_params(
@@ -1351,6 +1391,8 @@ fn build_gtt_oco_confirm(
         (target, stoploss)
     };
     let last_price = gtt_last_price(state, ltp)?;
+    require_off_last_price(trigger_a, last_price, TicketField::Trigger)?;
+    require_off_last_price(trigger_b, last_price, TicketField::TargetTrigger)?;
     let kind = match trailing_points {
         Some(trailing_points) => GttTrigger::TrailingTwoLeg {
             lower,
@@ -1379,7 +1421,6 @@ fn build_gtt_oco_confirm(
     Ok(gtt_confirmation(
         modify,
         format!("GTT OCO {} {}", state.side.label(), state.label()),
-        product,
         lines,
         params,
     ))
@@ -1407,12 +1448,15 @@ fn gtt_trailing_points(state: &TicketState) -> Result<Option<f64>, TicketIssue> 
 fn gtt_confirmation(
     modify: Option<i64>,
     title: String,
-    product: &'static str,
     mut lines: Vec<(String, String)>,
     params: GttParams,
 ) -> ConfirmState {
+    lines.push(("LTP".to_string(), params.last_price.to_string()));
+    if let Some((lead, phrase)) = gtt_trigger_move(&params) {
+        lines.push((lead.to_string(), phrase));
+    }
     let params = Box::new(params);
-    let mut review = match modify {
+    match modify {
         Some(trigger_id) => {
             lines.insert(0, ("Trigger ID".to_string(), trigger_id.to_string()));
             ConfirmState::plain(
@@ -1422,9 +1466,7 @@ fn gtt_confirmation(
             )
         }
         None => ConfirmState::plain(title, lines, PendingAction::PlaceGtt { params }),
-    };
-    review.gtt_product = Some(product);
-    review
+    }
 }
 
 const ICEBERG_MIN_EQUITY_VALUE: f64 = 100_000.0;
@@ -1751,7 +1793,6 @@ pub fn build_confirm(
     Ok(ConfirmState {
         title: format!("{} {}", state.side.label(), state.label()),
         lines: order_review(state, variety, &params),
-        gtt_product: None,
         preview_request: Some(preview_request),
         preview_seq: Some(seq),
         margin: None,

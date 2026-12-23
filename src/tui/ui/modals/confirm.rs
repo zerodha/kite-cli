@@ -676,10 +676,12 @@ mod render_tests {
                 targets: Vec::new(),
             },
             PendingAction::DeleteGtt { trigger_id: 7 },
-            PendingAction::PlaceGtt { form: Vec::new() },
+            PendingAction::PlaceGtt {
+                params: Box::new(crate::tui::data::test_models::gtt_params()),
+            },
             PendingAction::ModifyGtt {
                 trigger_id: 7,
-                form: Vec::new(),
+                params: Box::new(crate::tui::data::test_models::gtt_params()),
             },
             PendingAction::DeleteAlert {
                 uuid: "u".to_string(),

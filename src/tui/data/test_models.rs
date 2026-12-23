@@ -46,6 +46,18 @@ pub fn order() -> Order {
         "/data/0",
     )
 }
+pub fn gtt_params() -> GttParams {
+    use kiteconnect::{Exchange, GttTrigger, GttTriggerParams, TransactionType};
+
+    GttParams::new(
+        "INFY",
+        Exchange::Nse,
+        1500.0,
+        TransactionType::Sell,
+        GttTrigger::Single(GttTriggerParams::new(1450.0, 1445.0, 10)),
+    )
+}
+
 pub fn gtt() -> Gtt {
     fixture(
         include_str!("../../../mock_responses/gtt_get_orders.json"),

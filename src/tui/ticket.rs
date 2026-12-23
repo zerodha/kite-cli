@@ -8,7 +8,10 @@ use crate::tui::data::{CancelOrderTarget, MarginPreview, Position};
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
 use crate::util::wire_value;
 use crossterm::event::KeyCode;
-use kiteconnect::{Exchange, OrderParams, OrderType, Product, TransactionType, Validity, Variety};
+use kiteconnect::{
+    Exchange, GttParams, GttTrigger, GttTriggerParams, OrderParams, OrderType, Product,
+    TransactionType, Validity, Variety,
+};
 
 pub type TicketIssue = FormIssue<TicketField>;
 
@@ -475,6 +478,18 @@ impl TicketState {
         }
     }
 
+    pub fn show_issue(&mut self, issue: TicketIssue) {
+        if let Some(field) = issue.field {
+            self.focus_field(field);
+        } else if self.is_gtt() {
+            // The latest price applies to the whole GTT. Its error follows the last row.
+            self.viewport.scroll_to_end();
+        } else {
+            self.viewport.request_reveal();
+        }
+        self.issue = Some(issue);
+    }
+
     pub fn clear_issue(&mut self, field: TicketField) {
         if self.issue.as_ref().is_some_and(|issue| {
             issue
@@ -602,6 +617,7 @@ impl TicketState {
         if self.gtt_oco && side != self.side {
             std::mem::swap(&mut self.trigger, &mut self.trigger2);
             std::mem::swap(&mut self.price, &mut self.price2);
+            std::mem::swap(&mut self.qty, &mut self.qty2);
         }
         self.side = side;
         if self.side == Side::Buy {
@@ -748,11 +764,11 @@ pub enum PendingAction {
         trigger_id: i64,
     },
     PlaceGtt {
-        form: Vec<(String, String)>,
+        params: Box<GttParams>,
     },
     ModifyGtt {
         trigger_id: i64,
-        form: Vec<(String, String)>,
+        params: Box<GttParams>,
     },
     DeleteAlert {
         uuid: String,
@@ -1192,37 +1208,15 @@ fn build_gtt_confirm(
     let product = resolve_product(state)?;
     let trailing_points = gtt_trailing_points(state)?;
     let last_price = gtt_last_price(state, ltp)?;
-    let mut condition = serde_json::json!({
-        "exchange": state.exchange,
-        "tradingsymbol": state.tradingsymbol,
-        "trigger_values": [trigger],
-        "last_price": last_price,
-    });
-    if let Some(points) = trailing_points {
-        condition["trailing_points"] = serde_json::json!([points]);
-    }
-    let orders = serde_json::json!([{
-        "exchange": state.exchange,
-        "tradingsymbol": state.tradingsymbol,
-        "transaction_type": state.side.label(),
-        "quantity": qty,
-        "order_type": "LIMIT",
-        "product": product,
-        "price": price,
-    }]);
-    let form = vec![
-        (
-            "type".to_string(),
-            if state.gtt_trailing {
-                "trailing-single"
-            } else {
-                "single"
-            }
-            .to_string(),
-        ),
-        ("condition".to_string(), condition.to_string()),
-        ("orders".to_string(), orders.to_string()),
-    ];
+    let leg = GttTriggerParams::new(trigger, price, qty.cast_signed());
+    let kind = match trailing_points {
+        Some(trailing_points) => GttTrigger::TrailingSingle {
+            leg,
+            trailing_points,
+        },
+        None => GttTrigger::Single(leg),
+    };
+    let params = gtt_params(state, product, last_price, kind)?;
     let mut lines = vec![
         ("Symbol".to_string(), state.label()),
         ("Side".to_string(), state.side.label().to_string()),
@@ -1238,19 +1232,64 @@ fn build_gtt_confirm(
         format!("GTT {} {}", state.side.label(), state.label()),
         product,
         lines,
-        form,
+        params,
     ))
 }
 
 /// Kite reads a single trigger's direction from `last_price`, so a stand-in
 /// can turn a stop loss into a trigger that fires at once.
 fn gtt_last_price(state: &TicketState, ltp: Option<f64>) -> Result<f64, TicketIssue> {
-    ltp.filter(|price| *price > 0.0).ok_or_else(|| {
-        FormIssue::general(format!(
-            "no live price for {} yet; try again in a moment",
-            state.label()
-        ))
-    })
+    ltp.filter(|price| price.is_finite() && *price > 0.0)
+        .ok_or_else(|| {
+            FormIssue::general(format!(
+                "no live price for {} yet; try again in a moment",
+                state.label()
+            ))
+        })
+}
+
+fn gtt_params(
+    state: &TicketState,
+    product: &str,
+    last_price: f64,
+    trigger: GttTrigger,
+) -> Result<GttParams, TicketIssue> {
+    Ok(GttParams::new(
+        &state.tradingsymbol,
+        wire(&state.exchange)?,
+        last_price,
+        wire(state.side.label())?,
+        trigger,
+    )
+    .product(wire(product)?))
+}
+
+/// A new price must not change which way the market has to move to trigger a leg.
+pub fn refresh_gtt_price(
+    state: &TicketState,
+    params: &mut GttParams,
+    ltp: Option<f64>,
+) -> Result<(), TicketIssue> {
+    let latest = gtt_last_price(state, ltp)?;
+    let same_side = |leg: &GttTriggerParams| {
+        let trigger = leg.trigger_value;
+        (params.last_price < trigger && latest < trigger)
+            || (params.last_price > trigger && latest > trigger)
+    };
+    let unchanged = match &params.trigger {
+        GttTrigger::Single(leg) | GttTrigger::TrailingSingle { leg, .. } => same_side(leg),
+        GttTrigger::TwoLeg { lower, upper } | GttTrigger::TrailingTwoLeg { lower, upper, .. } => {
+            same_side(lower) && same_side(upper)
+        }
+        _ => return Err(FormIssue::general("unsupported GTT trigger")),
+    };
+    if !unchanged {
+        return Err(FormIssue::general(format!(
+            "price reached or crossed a trigger (LTP {latest}); review the GTT again"
+        )));
+    }
+    params.last_price = latest;
+    Ok(())
 }
 
 fn require_oco_direction(side: Side, stoploss: f64, target: f64) -> Result<bool, TicketIssue> {
@@ -1304,60 +1343,35 @@ fn build_gtt_oco_confirm(
     let stoploss_below = require_oco_direction(state.side, trigger_a, trigger_b)?;
     let product = resolve_product(state)?;
     let trailing_points = gtt_trailing_points(state)?;
-    let stoploss = (trigger_a, price_a, qty_a);
-    let target = (trigger_b, price_b, qty_b);
+    let stoploss = GttTriggerParams::new(trigger_a, price_a, qty_a.cast_signed());
+    let target = GttTriggerParams::new(trigger_b, price_b, qty_b.cast_signed());
     let (lower, upper) = if stoploss_below {
         (stoploss, target)
     } else {
         (target, stoploss)
     };
     let last_price = gtt_last_price(state, ltp)?;
-    let leg = |price: f64, qty: u64| {
-        serde_json::json!({
-            "exchange": state.exchange,
-            "tradingsymbol": state.tradingsymbol,
-            "transaction_type": state.side.label(),
-            "quantity": qty,
-            "order_type": "LIMIT",
-            "product": product,
-            "price": price,
-        })
+    let kind = match trailing_points {
+        Some(trailing_points) => GttTrigger::TrailingTwoLeg {
+            lower,
+            upper,
+            trailing_points,
+        },
+        None => GttTrigger::TwoLeg { lower, upper },
     };
-    let mut condition = serde_json::json!({
-        "exchange": state.exchange,
-        "tradingsymbol": state.tradingsymbol,
-        "trigger_values": [lower.0, upper.0],
-        "last_price": last_price,
-    });
-    if let Some(points) = trailing_points {
-        condition["trailing_points"] = serde_json::json!([points]);
-    }
-    let orders = serde_json::json!([leg(lower.1, lower.2), leg(upper.1, upper.2)]);
-    let form = vec![
-        (
-            "type".to_string(),
-            if state.gtt_trailing {
-                "trailing-two-leg"
-            } else {
-                "two-leg"
-            }
-            .to_string(),
-        ),
-        ("condition".to_string(), condition.to_string()),
-        ("orders".to_string(), orders.to_string()),
-    ];
+    let params = gtt_params(state, product, last_price, kind)?;
+    let describe = |leg: GttTriggerParams| {
+        format!(
+            "trg {} @ {} qty {}",
+            leg.trigger_value, leg.limit_price, leg.quantity
+        )
+    };
     let mut lines = vec![
         ("Symbol".to_string(), state.label()),
         ("Side".to_string(), state.side.label().to_string()),
         ("Type".to_string(), "OCO (two-leg)".to_string()),
-        (
-            "Stop loss".to_string(),
-            format!("trg {} @ {} qty {}", stoploss.0, stoploss.1, stoploss.2),
-        ),
-        (
-            "Target".to_string(),
-            format!("trg {} @ {} qty {}", target.0, target.1, target.2),
-        ),
+        ("Stop loss".to_string(), describe(stoploss)),
+        ("Target".to_string(), describe(target)),
     ];
     if let Some(points) = trailing_points {
         lines.push(("Trailing".to_string(), format!("{points} points")));
@@ -1367,7 +1381,7 @@ fn build_gtt_oco_confirm(
         format!("GTT OCO {} {}", state.side.label(), state.label()),
         product,
         lines,
-        form,
+        params,
     ))
 }
 
@@ -1395,18 +1409,19 @@ fn gtt_confirmation(
     title: String,
     product: &'static str,
     mut lines: Vec<(String, String)>,
-    form: Vec<(String, String)>,
+    params: GttParams,
 ) -> ConfirmState {
+    let params = Box::new(params);
     let mut review = match modify {
         Some(trigger_id) => {
             lines.insert(0, ("Trigger ID".to_string(), trigger_id.to_string()));
             ConfirmState::plain(
                 format!("MODIFY GTT {trigger_id}"),
                 lines,
-                PendingAction::ModifyGtt { trigger_id, form },
+                PendingAction::ModifyGtt { trigger_id, params },
             )
         }
-        None => ConfirmState::plain(title, lines, PendingAction::PlaceGtt { form }),
+        None => ConfirmState::plain(title, lines, PendingAction::PlaceGtt { params }),
     };
     review.gtt_product = Some(product);
     review
@@ -1783,6 +1798,13 @@ pub(in crate::tui) fn wire_form(action: &PendingAction) -> Vec<(String, String)>
             parent_order_id.clone(),
             OrderParams::clone(params),
         ),
+        PendingAction::PlaceGtt { params } => {
+            client.place_gtt(GttParams::clone(params)).request().clone()
+        }
+        PendingAction::ModifyGtt { trigger_id, params } => client
+            .modify_gtt(*trigger_id, GttParams::clone(params))
+            .request()
+            .clone(),
         other => panic!("expected a place or modify, got {other:?}"),
     };
     let kiteconnect::Body::Form(mut form) = request.body().clone() else {
@@ -1790,6 +1812,18 @@ pub(in crate::tui) fn wire_form(action: &PendingAction) -> Vec<(String, String)>
     };
     form.sort();
     form
+}
+
+#[cfg(test)]
+pub(in crate::tui) fn gtt_wire_form(
+    action: &PendingAction,
+) -> (String, serde_json::Value, serde_json::Value) {
+    let form: std::collections::HashMap<_, _> = wire_form(action).into_iter().collect();
+    (
+        form["type"].clone(),
+        serde_json::from_str(&form["condition"]).unwrap(),
+        serde_json::from_str(&form["orders"]).unwrap(),
+    )
 }
 
 #[cfg(test)]

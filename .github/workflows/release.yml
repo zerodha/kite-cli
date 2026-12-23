@@ -180,3 +180,41 @@ jobs:
           fi
           gh release edit "$GITHUB_REF_NAME" --notes-file dist/release-notes.md \
             --prerelease="$IS_PRERELEASE" --latest="$release_latest" --draft=false
+
+  winget:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Submit the release to winget-pkgs
+        id: submit
+        # The release is already published, so a failure here only warns.
+        continue-on-error: true
+        timeout-minutes: 10
+        env:
+          # Add only after the first submission merges. Classic PAT with public_repo scope from a
+          # dedicated bot account in no organisation; see packaging/winget/README.md.
+          GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          KOMAC_VERSION: 2.17.2
+          KOMAC_SHA256: b03b020eec98acfb0b53e284a6e21815b884be33de6785b97e7a120f0e748966
+        run: |
+          if [[ -z "$GITHUB_TOKEN" ]]; then
+            echo '::warning::WINGET_TOKEN is not set, so this release was not submitted to winget.'
+            exit 0
+          fi
+          archive="komac-$KOMAC_VERSION-x86_64-unknown-linux-gnu.tar.gz"
+          curl --fail --location --silent --show-error \
+            "https://github.com/russellbanks/Komac/releases/download/v$KOMAC_VERSION/$archive" -o "$RUNNER_TEMP/$archive"
+          echo "$KOMAC_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" komac
+          version="${TAG#v}"
+          "$RUNNER_TEMP/komac" update Zerodha.KiteCLI \
+            --version "$version" \
+            --urls "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/kite-$version-x86_64-pc-windows-msvc.zip" \
+            --release-notes-url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" \
+            --submit
+      - name: Warn when the submission failed
+        if: steps.submit.outcome != 'success'
+        run: echo "::warning::$GITHUB_REF_NAME is published but was not submitted to winget. See packaging/winget/README.md."

@@ -1002,6 +1002,65 @@ mod render_tests {
     }
 
     #[test]
+    fn gtt_review_keeps_the_trigger_direction_visible_on_short_terminals() {
+        use super::super::confirm::draw_confirm;
+
+        let app = mockup_app();
+        let mut state = mockup_gtt();
+        state.gtt_oco = false;
+        for (trailing, modify, ltp, width, subtitle) in [
+            (
+                false,
+                None,
+                1500.0,
+                80,
+                "Product  CNC | LTP 1500 | Fires on a fall to 1450",
+            ),
+            (
+                true,
+                Some(42),
+                1430.0,
+                80,
+                "Product  CNC | LTP 1430 | Note: trigger 1450 is above the LTP",
+            ),
+            (
+                true,
+                None,
+                1500.0,
+                80,
+                "Product  CNC | LTP 1500 | Fires on a fall to 1450, trails up by 5",
+            ),
+            (true, None, 1500.0, 40, "CNC | fall to 1450, trails up by 5"),
+            (false, Some(42), 1430.0, 40, "CNC | LTP 1430 | rise to 1450"),
+            (false, None, 1500.0, 28, "CNC | fall to 1450"),
+        ] {
+            state.gtt_trailing = trailing;
+            state.kind = TicketKind::Gtt { modify };
+            let review = build_confirm(&state, Some(ltp), 0).expect("GTT review");
+            let render = || modal_ascii(width, 10, |frame| draw_confirm(frame, &review, &app));
+            let first = render();
+            assert!(first.contains(subtitle), "{first}");
+            review.viewport.page(1);
+            let paged = render();
+            assert_ne!(first, paged, "the body scrolls");
+            assert!(paged.contains(subtitle), "{paged}");
+        }
+
+        // No room for the whole phrase: a cut one would call the trigger fixed.
+        state.gtt_trailing = true;
+        let review = build_confirm(&state, Some(1500.0), 0).expect("GTT review");
+        let text = modal_ascii(28, 10, |frame| draw_confirm(frame, &review, &app));
+        let subtitle = text.lines().nth(1).expect("subtitle row");
+        assert_eq!(subtitle.trim_matches(['|', ' ']), "CNC", "{text}");
+
+        state.gtt_oco = true;
+        let review = build_confirm(&state, Some(1500.0), 0).expect("OCO review");
+        let text = modal_ascii(80, 10, |frame| draw_confirm(frame, &review, &app));
+        assert!(text.contains("Product  CNC | LTP 1500 "), "{text}");
+        assert!(!text.contains("Fires"), "{text}");
+    }
+
+    #[test]
     fn a_form_survives_a_terminal_too_small_to_hold_it() {
         let app = mockup_app();
         let state = mockup_gtt();

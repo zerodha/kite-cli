@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+
+PackageIdentifier: Zerodha.KiteCLI
+PackageVersion: __VERSION__
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+- RelativeFilePath: kite.exe
+  PortableCommandAlias: kite
+Dependencies:
+  PackageDependencies:
+  - PackageIdentifier: Microsoft.VCRedist.2015+.x64
+ReleaseDate: __RELEASE_DATE__
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/zerodha/kite-cli/releases/download/v__VERSION__/kite-__VERSION__-x86_64-pc-windows-msvc.zip
+  InstallerSha256: __SHA256__
+ManifestType: installer
+ManifestVersion: 1.10.0

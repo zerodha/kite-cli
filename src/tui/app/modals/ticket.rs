@@ -92,13 +92,17 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        H, W, char_key_code, edit_ticket, ltp_tick, master_inst, open_and_review, render,
-        sample_order, set_non_default_fields, test_app,
+        H, W, char_key, char_key_code, edit_ticket, holding, ltp_tick, master_inst,
+        open_and_review, open_ticket_state, position, render, sample_order, set_non_default_fields,
+        test_app,
     };
-    use super::super::super::{App, Modal, PRODUCTS, Side, segment_class};
-    use crate::tui::data::Order;
-    use crate::tui::instruments::InstrumentStore;
-    use crate::tui::ticket::{ModifyTarget, TicketField, build_confirm, wire_form};
+    use super::super::super::{App, ExecItem, Modal, PRODUCTS, Side, segment_class};
+    use crate::instruments::{OptionLeg, OptionRow};
+    use crate::tui::data::{DataEvent, Order};
+    use crate::tui::instruments::{InstrumentStore, OptionChain};
+    use crate::tui::marketwatch::{State as WatchState, WatchItem};
+    use crate::tui::ticket::{ModifyTarget, TicketField, TicketState, build_confirm, wire_form};
+    use crate::tui::workspace::PaneId;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use kiteconnect::OrderType;
     use std::sync::Arc;
@@ -277,6 +281,223 @@ mod tests {
         assert!(!state.autoslice);
         assert_eq!(state.order_type, OrderType::Limit);
         assert_eq!(state.validity, 0);
+    }
+
+    const STRIKES: [(&str, u32); 2] = [("NIFTY26DEC27000CE", 11), ("NIFTY26DEC27050CE", 12)];
+
+    /// Both strikes in the master, the watchlist and the Option Chain.
+    fn strikes_app() -> App {
+        let mut app = test_app();
+        app.remember_fno_quantity = true;
+        app.instruments = Some(Arc::new(InstrumentStore::new(
+            STRIKES
+                .iter()
+                .map(|&(symbol, token)| {
+                    let mut row = master_inst("NFO", "NFO-OPT", symbol, token);
+                    row.name = "NIFTY".into();
+                    row.lot_size = 65;
+                    row
+                })
+                .collect(),
+        )));
+        app.set_watch_for_test(WatchState::test_loaded(
+            STRIKES
+                .iter()
+                .map(|&(symbol, token)| WatchItem {
+                    tradingsymbol: symbol.into(),
+                    exchange: "NFO".into(),
+                    instrument_token: token,
+                    ..Default::default()
+                })
+                .collect(),
+        ));
+        app.set_chain_for_test(OptionChain {
+            underlying: "NIFTY".into(),
+            expiries: vec!["2026-12-29".into()],
+            expiry: Some("2026-12-29".into()),
+            rows: STRIKES
+                .iter()
+                .zip([27000.0, 27050.0])
+                .map(|(&(symbol, token), strike)| OptionRow {
+                    strike,
+                    call: Some(OptionLeg {
+                        instrument_token: token,
+                        tradingsymbol: symbol.into(),
+                        exchange: "NFO".into(),
+                        lot_size: 65,
+                        tick_size: 0.05,
+                    }),
+                    put: None,
+                })
+                .collect(),
+        });
+        app
+    }
+
+    fn buy_from_watch(app: &mut App, strike: usize) {
+        app.set_pane(PaneId::TradingWatch);
+        app.watch_pane.select(strike, &app.watch);
+        app.on_key(char_key('b'));
+    }
+
+    fn buy_from_chain(app: &mut App, strike: usize) {
+        app.set_pane(PaneId::DerivativesChain);
+        app.derivatives_chain.set_call_focus(true);
+        app.derivatives_chain.select(strike);
+        app.on_key(char_key('b'));
+    }
+
+    fn buy_from_palette(app: &mut App, strike: usize, qty: Option<u32>) {
+        let instrument = app
+            .instruments
+            .as_ref()
+            .and_then(|store| store.by_token(STRIKES[strike].1))
+            .cloned()
+            .expect("the strike is in the master");
+        app.exec_palette(ExecItem::Order {
+            side: Side::Buy,
+            instrument,
+            qty,
+            price: None,
+        });
+    }
+
+    fn product(label: &str) -> usize {
+        PRODUCTS.iter().position(|p| *p == label).unwrap()
+    }
+
+    fn send_ticket(app: &mut App, mutate: impl FnOnce(&mut TicketState)) {
+        edit_ticket(app, mutate);
+        app.on_key(char_key_code(KeyCode::Enter));
+        render(app, W, H);
+        app.on_key(char_key('y'));
+        assert!(app.pending_action, "the order was not sent");
+        app.pending_action = false;
+    }
+
+    fn mis_market(state: &mut TicketState) {
+        state.product = product("MIS");
+        state.order_type = OrderType::Market;
+    }
+
+    fn fields(app: &App) -> (&str, &str, OrderType, &str) {
+        let state = open_ticket_state(app);
+        (
+            state.tradingsymbol.as_str(),
+            PRODUCTS[state.product],
+            state.order_type,
+            state.qty.as_str(),
+        )
+    }
+
+    #[tokio::test]
+    async fn the_next_strike_reuses_what_was_sent() {
+        type Open = fn(&mut App, usize);
+        let openers: [(&str, Open); 3] = [
+            ("Watch", buy_from_watch),
+            ("Option Chain", buy_from_chain),
+            ("palette", |app, strike| buy_from_palette(app, strike, None)),
+        ];
+        for (name, open) in openers {
+            let mut app = strikes_app();
+            open(&mut app, 0);
+            send_ticket(&mut app, |state| {
+                mis_market(state);
+                state.qty = "195".to_string();
+            });
+            open(&mut app, 1);
+            assert_eq!(
+                fields(&app),
+                ("NIFTY26DEC27050CE", "MIS", OrderType::Market, "195"),
+                "{name}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_quantity_typed_in_the_palette_is_used_and_then_reused() {
+        let mut app = strikes_app();
+        buy_from_watch(&mut app, 0);
+        send_ticket(&mut app, |state| {
+            mis_market(state);
+            state.qty = "195".to_string();
+        });
+        buy_from_palette(&mut app, 0, Some(130));
+        assert_eq!(open_ticket_state(&app).qty, "130");
+        send_ticket(&mut app, |_| {});
+        buy_from_watch(&mut app, 1);
+        assert_eq!(open_ticket_state(&app).qty, "130");
+    }
+
+    #[tokio::test]
+    async fn a_cnc_default_product_opens_the_option_chain_with_nrml() {
+        let mut app = strikes_app();
+        app.default_product = Some(product("CNC"));
+        buy_from_chain(&mut app, 0);
+        assert_eq!(PRODUCTS[open_ticket_state(&app).product], "NRML");
+    }
+
+    #[tokio::test]
+    async fn default_product_applies_to_the_option_chain_until_an_order_is_sent() {
+        let mut app = strikes_app();
+        buy_from_chain(&mut app, 0);
+        assert_eq!(PRODUCTS[open_ticket_state(&app).product], "NRML");
+        app.modals.clear();
+
+        app.default_product = Some(product("MIS"));
+        buy_from_chain(&mut app, 0);
+        assert_eq!(PRODUCTS[open_ticket_state(&app).product], "MIS");
+        send_ticket(&mut app, |state| {
+            state.product = product("NRML");
+            state.order_type = OrderType::Market;
+        });
+        buy_from_chain(&mut app, 1);
+        assert_eq!(PRODUCTS[open_ticket_state(&app).product], "NRML");
+    }
+
+    #[tokio::test]
+    async fn position_tickets_keep_the_position_product_over_the_sent_one() {
+        for key in ['b', 's', 'x'] {
+            let mut app = strikes_app();
+            buy_from_chain(&mut app, 0);
+            send_ticket(&mut app, mis_market);
+            app.on_data(DataEvent::Positions(Ok({
+                let mut book = crate::tui::data::test_models::positions();
+                let mut row = position(STRIKES[0].0, STRIKES[0].1, 650, 0.0, 100.0, 100.0);
+                row.exchange = "NFO".into();
+                row.product = "NRML".into();
+                book.net = vec![row];
+                book
+            })));
+            app.set_pane(PaneId::PortfolioPositions);
+            app.on_key(char_key(key));
+            let state = open_ticket_state(&app);
+            assert_eq!(PRODUCTS[state.product], "NRML", "{key}");
+            assert_eq!(state.qty, "650", "{key}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_holding_sells_as_cnc_after_an_mis_order() {
+        let mut app = test_app();
+        open_and_review(&mut app, "NSE", "INFY", 1, set_non_default_fields);
+        app.on_key(char_key('y'));
+        app.pending_action = false;
+        app.holdings = Some(vec![holding("INFY", 1, 100.0, 110.0, 100.0, 7)]);
+        app.set_pane(PaneId::PortfolioHoldings);
+        app.on_key(char_key('s'));
+        let state = open_ticket_state(&app);
+        assert_eq!(PRODUCTS[state.product], "CNC");
+        assert_eq!(state.qty, "7");
+    }
+
+    #[tokio::test]
+    async fn ticket_prefs_fno_does_not_leak_to_equity() {
+        let mut app = strikes_app();
+        buy_from_chain(&mut app, 0);
+        send_ticket(&mut app, mis_market);
+        app.open_ticket(Side::Buy, "NSE".into(), "INFY".into(), 5, 0, None);
+        assert_eq!(fields(&app), ("INFY", "CNC", OrderType::Limit, "1"));
     }
 
     #[tokio::test]

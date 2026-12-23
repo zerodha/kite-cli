@@ -520,6 +520,21 @@ mod tests {
             );
             let text = screen(&app, 80, 16);
             assert!(text.contains("reached or crossed"), "{text}");
+
+            app.press(KeyCode::Enter);
+            let text = screen(&app, 80, 24);
+            if price < 1450.0 {
+                assert!(
+                    text.contains("Product  CNC | LTP 1430 | Fires on a rise to 1450"),
+                    "{text}"
+                );
+            } else {
+                assert!(matches!(app.modals.last(), Some(Modal::Ticket(_))));
+                assert!(
+                    text.contains("! trigger cannot equal the LTP (1450)"),
+                    "{text}"
+                );
+            }
         }
     }
 

@@ -1,9 +1,10 @@
 use crate::tui::app::{App, Modal};
 use crate::tui::form::FormViewport;
 use crate::tui::format;
-use crate::tui::ticket::{ConfirmState, PendingAction};
+use crate::tui::ticket::{ConfirmState, PendingAction, gtt_trigger_move};
 use crate::tui::ui::forms;
 use crate::tui::ui::{HitAction, HitText, always};
+use kiteconnect::GttParams;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -376,6 +377,29 @@ fn review_rows(lines: &[Line<'static>]) -> u16 {
     u16::try_from(lines.len()).unwrap_or(u16::MAX)
 }
 
+/// The subtitle stays in view while the body scrolls. As width shrinks it drops the labels,
+/// then the LTP, then everything but the product. It never cuts a phrase short.
+fn gtt_subtitle(params: &GttParams, width: u16) -> String {
+    let GttParams {
+        product,
+        last_price,
+        ..
+    } = params;
+    let trigger_move = gtt_trigger_move(params);
+    (0..3)
+        .map(|step| match (&trigger_move, step) {
+            (Some((lead, phrase)), 0) => {
+                format!("Product  {product} | LTP {last_price} | {lead} {phrase}")
+            }
+            (Some((_, phrase)), 1) => format!("{product} | LTP {last_price} | {phrase}"),
+            (Some((_, phrase)), _) => format!("{product} | {phrase}"),
+            (None, 0) => format!("Product  {product} | LTP {last_price}"),
+            (None, _) => format!("{product} | LTP {last_price}"),
+        })
+        .find(|text| text.len() <= usize::from(width))
+        .unwrap_or_else(|| product.to_string())
+}
+
 const CONFIRM_TOO_SMALL: &str = "n/Esc returns without acting.";
 
 pub(super) fn draw_confirm(frame: &mut Frame, state: &ConfirmState, app: &App) {
@@ -387,14 +411,14 @@ pub(super) fn draw_confirm(frame: &mut Frame, state: &ConfirmState, app: &App) {
     let lines = review_lines(state, &copy, area);
     let rows = review_rows(&lines);
     let layout = forms::ModalLayout::measure(area, rows);
-    let product_subtitle = state
-        .gtt_product
-        .map(|product| format!("Product  {product}"));
-    let subtitle = product_subtitle
-        .as_deref()
-        .filter(|text| text.len() <= usize::from(forms::content_width(area)))
-        .or(state.gtt_product)
-        .unwrap_or(copy.subtitle);
+    let gtt = match &state.action {
+        PendingAction::PlaceGtt { params } | PendingAction::ModifyGtt { params, .. } => {
+            Some(params)
+        }
+        _ => None,
+    };
+    let gtt_subtitle = gtt.map(|params| gtt_subtitle(params, forms::content_width(area)));
+    let subtitle = gtt_subtitle.as_deref().unwrap_or(copy.subtitle);
     let Some(layout) = forms::draw_frame(
         frame,
         app,
@@ -410,7 +434,7 @@ pub(super) fn draw_confirm(frame: &mut Frame, state: &ConfirmState, app: &App) {
     };
     draw_review_body(frame, app, &layout, &lines, &state.viewport);
     let mut footer = *confirm_footer(state);
-    if state.gtt_product.is_some() && rows > layout.body.height {
+    if gtt.is_some() && rows > layout.body.height {
         footer.help = &["PgUp/PgDn Scroll"];
     }
     forms::draw_footer(frame, app, &layout, &footer);
@@ -430,7 +454,6 @@ mod render_tests {
     fn mockup_review() -> ConfirmState {
         ConfirmState {
             title: "BUY NSE:INFY".to_string(),
-            gtt_product: None,
             lines: vec![
                 ("Quantity".to_string(), "10".to_string()),
                 ("Order type".to_string(), "LIMIT".to_string()),

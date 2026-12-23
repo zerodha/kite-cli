@@ -1,5 +1,5 @@
 use crate::app::runtime::Runtime;
-use crate::app_api::trusted::{TrustedAuth, TwofaChallenge};
+use crate::app_api::trusted::{TrustedAuth, TwofaChallenge, twofa_hint, twofa_label};
 use crate::tui::format;
 use crate::tui::settings;
 use crate::tui::ui;
@@ -88,11 +88,7 @@ impl TotpState {
     }
 
     fn label(&self) -> &str {
-        if self.challenge.twofa_type.eq_ignore_ascii_case("totp") {
-            "TOTP"
-        } else {
-            &self.challenge.twofa_type
-        }
+        twofa_label(&self.challenge.twofa_type)
     }
 }
 
@@ -307,7 +303,7 @@ fn apply_totp_key(state: &mut TotpState, key: KeyEvent) -> Option<String> {
         KeyCode::Enter => {
             let otp = state.otp.trim().to_string();
             if otp.is_empty() {
-                state.error = Some(format!("{} code is required", state.label()));
+                state.error = Some(format!("{} is required", state.label()));
                 return None;
             }
             Some(otp)
@@ -423,8 +419,14 @@ fn draw_totp(frame: &mut Frame, state: &TotpState, reason: LoginReason) {
     };
 
     let methods = if state.challenge.twofa_types.len() > 1 {
+        let labels: Vec<&str> = state
+            .challenge
+            .twofa_types
+            .iter()
+            .map(|id| twofa_label(id))
+            .collect();
         Line::from(Span::styled(
-            format!("Methods: {}", state.challenge.twofa_types.join(", ")),
+            format!("Methods: {}", labels.join(", ")),
             format::dim(),
         ))
     } else {
@@ -436,7 +438,10 @@ fn draw_totp(frame: &mut Frame, state: &TotpState, reason: LoginReason) {
         Line::from(Span::styled(greeting, format::dim())),
         methods,
         field_line(state.label(), &state.otp, true),
-        Line::default(),
+        Line::from(Span::styled(
+            twofa_hint(&state.challenge.twofa_type).unwrap_or_default(),
+            format::dim(),
+        )),
     ];
     lines.push(status_line(
         state.busy,
@@ -463,7 +468,7 @@ fn field_line<'a>(label: &str, value: &'a str, active: bool) -> Line<'a> {
         Span::raw("  ")
     };
     let mut spans = vec![
-        Span::styled(format!("{label:<9}"), format::dim()),
+        Span::styled(format!("{label:<8} "), format::dim()),
         prefix,
         Span::raw(value),
     ];
@@ -729,17 +734,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn totp_label_uses_challenge_type() {
-        let state = TotpState::new(totp_challenge());
-        assert_eq!(state.label(), "TOTP");
-
-        let mut other = totp_challenge();
-        other.twofa_type = "sms".to_string();
-        let state = TotpState::new(other);
-        assert_eq!(state.label(), "sms");
-    }
-
     fn generate_otp_path() -> &'static str {
         "/trusted/test-key/user/AB1234/twofa/generate_otp"
     }
@@ -776,6 +770,52 @@ mod tests {
         select_next_method(&auth, &mut state).await;
         assert_eq!(state.challenge.twofa_type, "totp");
         otp.assert_calls_async(1).await;
+    }
+
+    #[tokio::test]
+    async fn app_code_never_requests_an_otp_and_each_method_is_sent_by_its_id() {
+        let server = httpmock::MockServer::start_async().await;
+        let otp = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::POST)
+                    .path(generate_otp_path());
+                then.status(200)
+                    .json_body(serde_json::json!({"status": "success", "data": {}}));
+            })
+            .await;
+        let auth = TrustedAuth::new(
+            &server.base_url(),
+            "test-key",
+            "5b697354-64d2-49c4-a080-6b25475555e3",
+        )
+        .unwrap();
+        let mut challenge = totp_challenge();
+        challenge.twofa_type = "app_code".into();
+        challenge.twofa_types = vec!["app_code".into(), "sms".into()];
+        let mut state = TotpState::new(challenge);
+
+        request_sms_code(&auth, &mut state).await;
+        otp.assert_calls_async(0).await;
+
+        for (sent_type, otps) in [("app_code", 0), ("sms", 1), ("app_code", 1)] {
+            let twofa = server
+                .mock_async(|when, then| {
+                    when.method(httpmock::Method::POST)
+                        .path("/trusted/test-key/user/AB1234/twofa")
+                        .form_urlencoded_tuple("twofa_type", sent_type);
+                    then.status(200).json_body(
+                        serde_json::json!({"status": "success", "data": {"access_token": "token"}}),
+                    );
+                })
+                .await;
+            auth.twofa(&state.challenge, &state.challenge.twofa_type, "123456")
+                .await
+                .unwrap();
+            twofa.assert_async().await;
+            twofa.delete_async().await;
+            otp.assert_calls_async(otps).await;
+            select_next_method(&auth, &mut state).await;
+        }
     }
 
     #[tokio::test]
@@ -847,25 +887,37 @@ mod tests {
     }
 
     #[test]
-    fn twofa_screen_shows_offered_methods_and_the_selected_code_field() {
-        let mut challenge = totp_challenge();
-        challenge.twofa_type = "sms".into();
-        challenge.twofa_types = vec!["totp".into(), "sms".into()];
-        let state = TotpState::new(challenge);
-        let backend = ratatui::backend::TestBackend::new(80, 24);
-        let mut terminal = ratatui::Terminal::new(backend).unwrap();
-        terminal
-            .draw(|frame| draw_totp(frame, &state, LoginReason::FirstRun))
-            .unwrap();
-        let buffer = terminal.backend().buffer();
-        let text: String = buffer
-            .content
-            .iter()
-            .map(ratatui::buffer::Cell::symbol)
-            .collect();
-        assert!(text.contains("Methods: totp, sms"), "{text}");
-        assert!(text.contains("sms"), "{text}");
-        assert!(text.contains("Tab method"), "{text}");
+    fn twofa_screen_labels_the_methods_and_says_where_the_app_code_comes_from() {
+        let hint = "Open the Kite mobile app to get this code.";
+        for (selected, field, hinted) in [
+            ("app_code", "Mobile App Code ❯ 123456", true),
+            ("sms", "SMS / email OTP ❯ 123456", false),
+        ] {
+            let mut challenge = totp_challenge();
+            challenge.twofa_type = selected.into();
+            challenge.twofa_types = vec!["app_code".into(), "sms".into()];
+            let mut state = TotpState::new(challenge);
+            state.otp = "123456".into();
+            let backend = ratatui::backend::TestBackend::new(80, 24);
+            let mut terminal = ratatui::Terminal::new(backend).unwrap();
+            terminal
+                .draw(|frame| draw_totp(frame, &state, LoginReason::FirstRun))
+                .unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect();
+            assert!(
+                text.contains("Methods: Mobile App Code, SMS / email OTP"),
+                "{text}"
+            );
+            assert!(text.contains(field), "{text}");
+            assert_eq!(text.contains(hint), hinted, "{text}");
+            assert!(text.contains("Tab method"), "{text}");
+        }
     }
 
     #[test]

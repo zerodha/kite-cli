@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 const USE_PACKAGE_MANAGER: &str = "upgrade it with the package manager that installed it, or reinstall with the official installer";
+const WINGET_PACKAGE: &str = "Zerodha.KiteCLI";
 
 pub async fn upgrade(rt: &Runtime, args: &UpgradeArgs) -> Result<Output> {
     let installed = Version::installed()?;
@@ -26,7 +27,7 @@ pub async fn upgrade(rt: &Runtime, args: &UpgradeArgs) -> Result<Output> {
     };
 
     let exe = std::env::current_exe().context("could not locate the running kite binary")?;
-    let install_dir = install_dir(&exe, invoked_path().as_deref())?;
+    let install_dir = install_dir(&exe, invoked_path().as_deref(), args.version)?;
     if cfg!(windows) {
         bail!(windows_instructions(target, &install_dir));
     }
@@ -72,7 +73,8 @@ pub async fn upgrade(rt: &Runtime, args: &UpgradeArgs) -> Result<Output> {
 /// Whether `kite upgrade` may replace the running binary, as opposed to
 /// refusing and pointing at a package manager.
 pub(crate) fn can_self_upgrade() -> bool {
-    std::env::current_exe().is_ok_and(|exe| install_dir(&exe, invoked_path().as_deref()).is_ok())
+    std::env::current_exe()
+        .is_ok_and(|exe| install_dir(&exe, invoked_path().as_deref(), None).is_ok())
 }
 
 /// The `kite` path the shell ran, which may be a symlink to `current_exe`.
@@ -87,11 +89,13 @@ fn invoked_path() -> Option<PathBuf> {
 }
 
 /// Returns the directory the installer may replace `kite` in, or why it must not.
-fn install_dir(exe: &Path, invoked: Option<&Path>) -> Result<PathBuf> {
+/// `requested` is the release the user asked for by version, if any.
+fn install_dir(exe: &Path, invoked: Option<&Path>, requested: Option<Version>) -> Result<PathBuf> {
     let paths = [Some(exe), invoked];
     for path in paths.into_iter().flatten() {
         let canonical = path.canonicalize().ok();
-        if [Some(path), canonical.as_deref()]
+        let locations = [Some(path), canonical.as_deref()];
+        if locations
             .into_iter()
             .flatten()
             .any(|path| path.starts_with("/nix/store"))
@@ -99,6 +103,17 @@ fn install_dir(exe: &Path, invoked: Option<&Path>) -> Result<PathBuf> {
             bail!(
                 "{} is installed from the Nix store; {USE_PACKAGE_MANAGER}",
                 path.display()
+            );
+        }
+        if locations.into_iter().flatten().any(installed_by_winget) {
+            let path = path.display();
+            if let Some(version) = requested {
+                bail!(
+                    "{path} is installed by winget; install that version with `winget install {WINGET_PACKAGE} --version {version}`"
+                );
+            }
+            bail!(
+                "{path} is installed by winget; upgrade it with `winget upgrade {WINGET_PACKAGE}`"
             );
         }
         if path
@@ -134,6 +149,26 @@ fn install_dir(exe: &Path, invoked: Option<&Path>) -> Result<PathBuf> {
     }
     let _ = std::fs::remove_file(&probe);
     Ok(dir.to_path_buf())
+}
+
+/// winget keeps portable packages under `WinGet\Packages` and links their
+/// commands from `WinGet\Links`, in both the user and machine scope. A custom
+/// package root still holds a `Zerodha.KiteCLI_<source>` directory.
+fn installed_by_winget(path: &Path) -> bool {
+    let names: Vec<_> = path
+        .components()
+        .filter_map(|part| part.as_os_str().to_str())
+        .collect();
+    let package_dir = |name: &&str| {
+        name.split_once('_')
+            .is_some_and(|(id, _)| id.eq_ignore_ascii_case(WINGET_PACKAGE))
+    };
+    names.iter().any(package_dir)
+        || names.windows(2).any(|pair| {
+            pair[0].eq_ignore_ascii_case("WinGet")
+                && (pair[1].eq_ignore_ascii_case("Packages")
+                    || pair[1].eq_ignore_ascii_case("Links"))
+        })
 }
 
 /// Windows refuses to overwrite a running executable, and install.ps1 replaces
@@ -182,7 +217,8 @@ mod tests {
 
     #[test]
     fn nix_store_binaries_are_refused() {
-        let error = install_dir(Path::new("/nix/store/abc-kite-0.2.1/bin/kite"), None).unwrap_err();
+        let error =
+            install_dir(Path::new("/nix/store/abc-kite-0.2.1/bin/kite"), None, None).unwrap_err();
         assert_eq!(
             error.to_string(),
             format!(
@@ -192,11 +228,63 @@ mod tests {
         let dir = scratch("nix-invoked");
         let exe = dir.join("kite");
         std::fs::write(&exe, "").unwrap();
-        let error = install_dir(&exe, Some(Path::new("/nix/store/abc/bin/kite"))).unwrap_err();
+        let error =
+            install_dir(&exe, Some(Path::new("/nix/store/abc/bin/kite")), None).unwrap_err();
         assert!(
             error
                 .to_string()
                 .starts_with("/nix/store/abc/bin/kite is installed from the Nix store")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn winget_binaries_are_refused() {
+        for path in [
+            "/Users/a/AppData/Local/Microsoft/WinGet/Packages/Zerodha.KiteCLI_Microsoft.Winget.Source_8wekyb3d8bbwe/kite.exe",
+            "/Users/a/AppData/Local/Microsoft/WinGet/Links/kite.exe",
+            "/Program Files/winget/packages/Zerodha.KiteCLI_Microsoft.Winget.Source_8wekyb3d8bbwe/kite.exe",
+            "/tools/zerodha.kitecli_Microsoft.Winget.Source_8wekyb3d8bbwe/kite.exe",
+        ] {
+            let error = install_dir(Path::new(path), None, None).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "{path} is installed by winget; upgrade it with `winget upgrade Zerodha.KiteCLI`"
+                )
+            );
+        }
+        let dir = scratch("winget-invoked");
+        let exe = dir.join("kite");
+        std::fs::write(&exe, "").unwrap();
+        let invoked = Path::new("/Users/a/AppData/Local/Microsoft/WinGet/Links/kite.exe");
+        let error =
+            install_dir(&exe, Some(invoked), Some(Version::parse("0.2.9").unwrap())).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "/Users/a/AppData/Local/Microsoft/WinGet/Links/kite.exe is installed by winget; install that version with `winget install Zerodha.KiteCLI --version 0.2.9`"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(!installed_by_winget(Path::new("/home/a/winget/kite")));
+        assert!(!installed_by_winget(Path::new("/src/Zerodha.KiteCLI/kite")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_to_winget_binaries_are_refused() {
+        let dir = scratch("winget-link");
+        let package = dir.join("Zerodha.KiteCLI_Source");
+        std::fs::create_dir(&package).unwrap();
+        std::fs::write(package.join("kite"), "").unwrap();
+        let link = dir.join("kite");
+        std::os::unix::fs::symlink(package.join("kite"), &link).unwrap();
+        let error = install_dir(&link, None, None).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "{} is installed by winget; upgrade it with `winget upgrade Zerodha.KiteCLI`",
+                link.display()
+            )
         );
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -212,7 +300,7 @@ mod tests {
         let link = dir.join("bin").join("kite");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         for (exe, invoked) in [(&real, Some(link.as_path())), (&link, None)] {
-            let error = install_dir(exe, invoked).unwrap_err();
+            let error = install_dir(exe, invoked, None).unwrap_err();
             assert_eq!(
                 error.to_string(),
                 format!(
@@ -229,11 +317,11 @@ mod tests {
         let dir = scratch("plain");
         let exe = dir.join(if cfg!(windows) { "kite.exe" } else { "kite" });
         std::fs::write(&exe, "").unwrap();
-        assert_eq!(install_dir(&exe, Some(&exe)).unwrap(), dir);
+        assert_eq!(install_dir(&exe, Some(&exe), None).unwrap(), dir);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         let renamed = dir.join("kite-dev");
         std::fs::write(&renamed, "").unwrap();
-        let error = install_dir(&renamed, None).unwrap_err();
+        let error = install_dir(&renamed, None, None).unwrap_err();
         assert!(error.to_string().contains("is not named kite"), "{error}");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -248,7 +336,7 @@ mod tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
         // Root ignores directory permissions, so there is nothing to refuse.
         let privileged = std::fs::write(dir.join("probe"), "").is_ok();
-        let result = install_dir(&exe, None);
+        let result = install_dir(&exe, None, None);
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         if !privileged {

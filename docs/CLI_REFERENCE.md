@@ -12,7 +12,7 @@ For task-based examples, see the [user guide](guide/README.md).
 ## `kite`
 
 ```text
-A composable CLI for Zerodha Kite: auth, orders, portfolio, market data, instruments, historical candles, margins, GTTs, alerts, mutual funds, WebSocket ticks, and raw API requests. `kite auth login` signs in with your user ID, password and TOTP or SMS OTP, and saves the access token it returns. KITE_API_KEY and KITE_ACCESS_TOKEN override the saved session. Use --json for stable machine-readable output.
+A composable CLI for Zerodha Kite: auth, orders, portfolio, market data, instruments, historical candles, margins, GTTs, alerts, mutual funds, WebSocket ticks, and raw API requests. `kite auth login` signs in with your user ID, password and 2FA code, and saves the access token it returns. KITE_API_KEY and KITE_ACCESS_TOKEN override the saved session. Use --json for stable machine-readable output.
 
 Usage: kite [OPTIONS] [COMMAND]
 
@@ -123,7 +123,7 @@ Examples:
   kite upgrade
   kite upgrade --version 0.2.1
 
-`upgrade` downloads scripts/install.sh (install.ps1 on Windows) from the target release tag and runs it for the directory that holds this kite binary. It refuses binaries from the Nix store or reached through a symlink, as package managers install them; upgrade those with the package manager. On Windows it prints the PowerShell installer command to run after kite exits, because a running kite.exe cannot be replaced.
+`upgrade` downloads scripts/install.sh (install.ps1 on Windows) from the target release tag and runs it for the directory that holds this kite binary. It refuses binaries from the Nix store, installed by winget, or reached through a symlink, as package managers install them; upgrade those with the package manager. On Windows it prints the PowerShell installer command to run after kite exits, because a running kite.exe cannot be replaced.
 
 `--check` exits 0 whether or not an update exists and 1 only when the release lookup fails. Use `kite --json upgrade --check` and read `update_available` in scripts.
 ```

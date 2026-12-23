@@ -252,6 +252,11 @@ mod tests {
                 PaneId::DerivativesChart,
                 PaneId::DerivativesChain,
             ),
+            (
+                Preset::Derivatives,
+                PaneId::DerivativesLeg,
+                PaneId::DerivativesChain,
+            ),
         ] {
             let mut app = test_app();
             app.set_workspace(preset);

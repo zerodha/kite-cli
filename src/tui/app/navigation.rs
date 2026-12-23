@@ -89,6 +89,7 @@ impl App {
         }
         if self.workspaces.focus(self.workspace, pane) {
             self.remember_workspace_focus();
+            self.ensure_candles(false);
         }
     }
 
@@ -133,6 +134,26 @@ impl App {
         self.focus_pane(next);
     }
 
+    /// Whether the current layout draws the pane. Unlike `hidden_panes`, this
+    /// holds after a key moved the focus and before the next frame.
+    pub(in crate::tui::app) fn pane_is_visible(&self, pane: PaneId) -> bool {
+        let body = self.workspace_body.get();
+        !body.is_empty()
+            && self.workspace.panes().contains(&pane)
+            && workspace::resolve(
+                body,
+                &workspace::Request {
+                    preset: self.workspace,
+                    focused: self.focused_pane(),
+                    maximized: self.workspaces.maximized(self.workspace),
+                    ratios: &self.splits,
+                    overview: None,
+                },
+            )
+            .rect(pane)
+            .is_some()
+    }
+
     pub(in crate::tui::app) fn hidden_panes(&self) -> Vec<PaneId> {
         self.hit.borrow().hidden.clone()
     }
@@ -175,8 +196,20 @@ impl App {
         let pane = self.focused_pane();
         self.workspaces.toggle_maximize(self.workspace, pane);
         self.remember_workspace_focus();
+        self.ensure_candles(false);
 
         self.hit.borrow_mut().invalidate();
+    }
+
+    /// Moves to another pane of this workspace, taking the zoom along.
+    pub(in crate::tui::app) fn swap_to(&mut self, pane: PaneId) {
+        self.focus_pane(pane);
+        if self.focused_pane() != pane {
+            self.workspaces.toggle_maximize(self.workspace, pane);
+            self.remember_workspace_focus();
+            self.ensure_candles(false);
+            self.hit.borrow_mut().invalidate();
+        }
     }
 
     pub(in crate::tui::app) fn enter_focused_pane(&mut self) {

@@ -1,6 +1,6 @@
 use crate::tui::app::App;
 use crate::tui::format;
-use crate::tui::instruments::OptionChain;
+use crate::tui::instruments::{OptionChain, OptionLeg};
 use crate::tui::ticks;
 use crate::tui::ui;
 use crate::tui::ui::columns::{self, FitCol, col, fit_constraints, fit_row, table_budget};
@@ -55,6 +55,7 @@ pub fn draw_chain_leaf(
     area: Rect,
     app: &App,
     pane: crate::tui::workspace::PaneId,
+    focused: bool,
 ) {
     let Some(instance) = app.chain_pane_of(pane) else {
         return;
@@ -66,6 +67,7 @@ pub fn draw_chain_leaf(
         spot_token: instance.spot_token(),
         atm_strike: app.chain_atm_strike_of(pane),
         underlying: instance.underlying(),
+        focused,
     };
     draw_chain_pane(frame, area, app, &input, &PaneHits::new(&app.hit, pane));
 }
@@ -83,7 +85,7 @@ fn draw_chain_pane(
         } else {
             ("No options available", Some("u Change underlying"))
         };
-        draw_state(frame, area, headline, hint);
+        draw_state(frame, area, headline, hint, input.focused);
         return;
     };
     if chain.rows.is_empty() {
@@ -92,6 +94,7 @@ fn draw_chain_pane(
             area,
             &format!("No options for {}", input.underlying),
             Some("u Change underlying"),
+            input.focused,
         );
         return;
     }
@@ -102,8 +105,8 @@ fn draw_chain_pane(
     draw_table(frame, table_area, app, chain, input, hits);
 }
 
-fn draw_state(frame: &mut Frame, area: Rect, headline: &str, hint: Option<&str>) {
-    let block = ui::panel(" Option chain ");
+fn draw_state(frame: &mut Frame, area: Rect, headline: &str, hint: Option<&str>, focused: bool) {
+    let block = ui::focus_panel("Option chain", focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     ui::state_message(frame, inner, ui::MessageTone::Normal, headline, None, hint);
@@ -157,13 +160,13 @@ fn draw_header(
 }
 
 const CHAIN_COLS: [FitCol; 7] = [
-    col(9, 3),  // CALL OI
+    col(8, 3),  // CALL OI
     col(11, 1), // CALL LTP
     col(8, 5),  // CALL CHG%
-    col(11, 0), // STRIKE
+    col(13, 0), // STRIKE, with a position mark on each side
     col(8, 6),  // PUT CHG%
     col(11, 2), // PUT LTP
-    col(9, 4),  // PUT OI
+    col(8, 4),  // PUT OI
 ];
 
 const STRIKE_COL: usize = 3;
@@ -210,7 +213,7 @@ fn draw_table(
             .style(format::header_style()),
         )
         .column_spacing(layout.spacing)
-        .block(ui::panel(title));
+        .block(ui::focus_border(ui::panel(title), input.focused));
 
     let visible = area.height.saturating_sub(3) as usize; // borders + header row
     let mut state = TableState::default().with_selected(Some(selected));
@@ -299,6 +302,28 @@ fn center_styled(text: String, style: Style) -> Cell<'static> {
     Cell::from(Line::from(Span::styled(text, style)).alignment(Alignment::Center))
 }
 
+/// The mark Kite web puts on a strike with an open position, plus its
+/// direction so that it does not rest on colour alone.
+fn position_mark(quantity: Option<i64>) -> (&'static str, Style) {
+    match quantity {
+        None => ("", Style::default()),
+        Some(0) => ("P", format::bold()),
+        Some(1..) => ("+P", format::bold().fg(format::info())),
+        Some(_) => ("-P", format::bold().fg(format::warning())),
+    }
+}
+
+fn strike_cell(strike: f64, style: Style, call: Option<i64>, put: Option<i64>) -> Cell<'static> {
+    let (call, call_style) = position_mark(call);
+    let (put, put_style) = position_mark(put);
+    let line = Line::from(vec![
+        Span::styled(format!("{call:<2}"), call_style),
+        Span::styled(format!("{:^9}", fmt_strike(strike)), style),
+        Span::styled(format!("{put:>2}"), put_style),
+    ]);
+    Cell::from(line.alignment(Alignment::Center))
+}
+
 fn chain_rows(
     app: &App,
     chain: &OptionChain,
@@ -314,6 +339,7 @@ fn chain_rows(
             .map_or_else(dash, format::compact_qty)
     };
     let fmt_pct = |value: Option<f64>| value.map_or_else(dash, cap_chg_pct);
+    let held = |leg: Option<&OptionLeg>| app.open_quantity(leg?.instrument_token);
 
     chain
         .rows
@@ -366,7 +392,14 @@ fn chain_rows(
                             call_style,
                         )
                     },
-                    &|| center_styled(fmt_strike(row.strike), strike_style),
+                    &|| {
+                        strike_cell(
+                            row.strike,
+                            strike_style,
+                            held(row.call.as_ref()),
+                            held(row.put.as_ref()),
+                        )
+                    },
                     &|| right_styled(fmt_pct(put_tick.and_then(ticks::change_percent)), put_style),
                     &|| {
                         right_styled(
@@ -448,7 +481,7 @@ mod tests {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
             .draw(|frame| {
-                super::draw_chain_leaf(frame, frame.area(), app, PaneId::DerivativesChain);
+                super::draw_chain_leaf(frame, frame.area(), app, PaneId::DerivativesChain, true);
             })
             .unwrap();
         let buffer = terminal.backend().buffer().clone();
@@ -504,7 +537,13 @@ mod tests {
                 let mut terminal = Terminal::new(TestBackend::new(width, 20)).unwrap();
                 terminal
                     .draw(|frame| {
-                        super::draw_chain_leaf(frame, frame.area(), &app, PaneId::DerivativesChain);
+                        super::draw_chain_leaf(
+                            frame,
+                            frame.area(),
+                            &app,
+                            PaneId::DerivativesChain,
+                            true,
+                        );
                     })
                     .unwrap();
                 let buffer = terminal.backend().buffer();
@@ -529,6 +568,151 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_strike_marks_each_leg_with_an_open_position() {
+        use crate::tui::format;
+        use crate::tui::settings::{self, Theme};
+        use kiteconnect::ticker::Tick;
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let _guard = settings::theme_guard(Theme::DEFAULT);
+        let mut app = chain_app();
+        for token in [1000, 2000] {
+            let mut tick = Tick::default();
+            tick.instrument_token = token;
+            tick.last_price = Some(123_456.75);
+            tick.close = Some(12_410.0);
+            tick.oi = Some(9_999_000_000);
+            app.ticks.insert(token, tick);
+        }
+        let row = |token: u32, quantity: i64, product: &str| {
+            let mut row = crate::tui::data::test_models::position();
+            row.instrument_token = token;
+            row.quantity = quantity;
+            row.product = product.into();
+            row
+        };
+        let mut positions = crate::tui::data::test_models::positions();
+        positions.net = vec![
+            // 24,000: long call, short put.
+            row(1000, 75, "NRML"),
+            row(2000, -75, "NRML"),
+            // 24,100: closed call, long put.
+            row(1001, 0, "NRML"),
+            row(2001, 75, "MIS"),
+            // 24,200: two products that add up to a short call.
+            row(1002, 75, "MIS"),
+            row(1002, -225, "NRML"),
+            // 24,300: two open products that cancel out.
+            row(2003, 75, "MIS"),
+            row(2003, -75, "NRML"),
+            // Not in this chain.
+            row(9999, 75, "NRML"),
+        ];
+        app.positions = Some(positions);
+
+        for width in [60u16, 72, 80, 120] {
+            let text = rows(&app, width, 20);
+            for (strike, marked) in [
+                ("24,000", "+P 24,000  -P"),
+                ("24,100", "   24,100  +P"),
+                ("24,200", "-P 24,200    "),
+                ("24,300", "   24,300   P"),
+                ("24,400", "   24,400    "),
+            ] {
+                assert!(
+                    text.iter().any(|row| row.contains(marked)),
+                    "{strike} at {width}:\n{}",
+                    text.join("\n")
+                );
+            }
+            let (y, _) = find_once(&text, "24,000");
+            assert_eq!(text[y].matches("1,23,456.75").count(), 2, "{:?}", text[y]);
+            assert_eq!(
+                text[y].matches("999.90Cr").count(),
+                2,
+                "OI at {width}: {:?}",
+                text[y]
+            );
+        }
+
+        let mut terminal = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        terminal
+            .draw(|frame| {
+                super::draw_chain_leaf(frame, frame.area(), &app, PaneId::DerivativesChain, true);
+            })
+            .unwrap();
+        let text = rows(&app, 80, 20);
+        let (y, x) = find_once(&text, "+P 24,000  -P");
+        let color = |x: usize| {
+            terminal.backend().buffer()[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())].fg
+        };
+        assert_eq!(color(x), format::info(), "long");
+        assert_eq!(color(x + 12), format::warning(), "short");
+    }
+
+    #[test]
+    fn the_focused_chain_and_its_state_panel_take_the_accent_border() {
+        use crate::tui::format;
+        use crate::tui::settings::{self, Theme};
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let _guard = settings::theme_guard(Theme::DEFAULT);
+        let inactive = format::border_style().fg.expect("a border colour");
+        // The ladder prints its summary line above the panel.
+        for (app, top, side_markers) in [(chain_app(), 1, 1), (bare_app(), 0, 0)] {
+            for focused in [true, false] {
+                let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+                terminal
+                    .draw(|frame| {
+                        super::draw_chain_leaf(
+                            frame,
+                            frame.area(),
+                            &app,
+                            PaneId::DerivativesChain,
+                            focused,
+                        );
+                    })
+                    .unwrap();
+                let buffer = terminal.backend().buffer();
+                let want = if focused { format::accent() } else { inactive };
+                for at in [(0, top), (79, top), (0, 23), (79, 23)] {
+                    assert_eq!(buffer[at].fg, want, "{at:?} focused={focused}");
+                }
+                let title: String = (0..80).map(|x| buffer[(x, top)].symbol()).collect();
+                if side_markers == 1 {
+                    assert!(title.contains("· > CALLS   PUTS "), "{title}");
+                    assert_eq!(title.matches("> ").count(), 1, "{title}");
+                } else {
+                    assert_eq!(title.contains("> Option chain"), focused, "{title}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn position_marks_never_clip_a_long_strike() {
+        let mut app = chain_app();
+        let mut positions = crate::tui::data::test_models::positions();
+        positions.net = [1000, 2000]
+            .map(|token| {
+                let mut row = crate::tui::data::test_models::position();
+                row.instrument_token = token;
+                row.quantity = -75;
+                row
+            })
+            .to_vec();
+        app.positions = Some(positions);
+        for (strike, shown) in [(150_000.0, "1,50,000"), (24_400.5, "24,400.50")] {
+            let mut chain = app.derivatives_chain.chain().unwrap().clone();
+            chain.rows[0].strike = strike;
+            app.set_chain_for_test(chain);
+            let text = rows(&app, 80, 20);
+            let (y, _) = find_once(&text, shown);
+            assert_eq!(text[y].matches("-P").count(), 2, "{:?}", text[y]);
         }
     }
 

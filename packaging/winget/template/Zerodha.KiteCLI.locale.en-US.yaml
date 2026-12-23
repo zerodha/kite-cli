@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+
+PackageIdentifier: Zerodha.KiteCLI
+PackageVersion: __VERSION__
+PackageLocale: en-US
+Publisher: Zerodha Technology Pvt. Ltd.
+PublisherUrl: https://zerodha.com
+PublisherSupportUrl: https://github.com/zerodha/kite-cli/issues
+Author: Zerodha Technology Pvt. Ltd.
+PackageName: Kite CLI
+PackageUrl: https://github.com/zerodha/kite-cli
+License: MIT
+LicenseUrl: https://github.com/zerodha/kite-cli/blob/main/LICENSE
+Copyright: Copyright (c) 2026 Zerodha Technology Pvt. Ltd.
+CopyrightUrl: https://github.com/zerodha/kite-cli/blob/main/LICENSE
+ShortDescription: The official command-line interface and terminal workspace for Zerodha Kite.
+Description: |-
+  Monitor live market data, analyse charts and option chains, manage your portfolio,
+  and place orders from a full-screen terminal workspace or from shell scripts with
+  structured JSON output.
+Tags:
+- cli
+- kite
+- stock-market
+- terminal
+- trading
+- tui
+- zerodha
+ReleaseNotesUrl: https://github.com/zerodha/kite-cli/releases/tag/v__VERSION__
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

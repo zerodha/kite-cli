@@ -233,6 +233,14 @@ impl CandleRequests {
         self.queue.iter().map(|pending| pending.key).collect()
     }
 
+    /// Keeps the queue unsettled however long the test takes.
+    #[cfg(test)]
+    pub fn hold_for_test(&mut self) {
+        for pending in &mut self.queue {
+            pending.since = Instant::now() + Duration::from_secs(3_600);
+        }
+    }
+
     #[cfg(test)]
     pub fn settle_for_test(&mut self) {
         let settled = Instant::now()

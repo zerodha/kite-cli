@@ -301,7 +301,7 @@ impl App {
                 let key = SeriesKey::new(token, interval);
                 self.candle_requests.finish(key, result.is_ok());
                 match result {
-                    Ok(candles) => self.candles.insert(key, candles),
+                    Ok(candles) => self.store_candles(key, candles),
                     Err(err) => self.handle_data_error(err),
                 }
 
@@ -518,6 +518,16 @@ mod tests {
         assert_eq!(app.bids_row_keys().len(), 1);
         assert_eq!(app.pane_row(PaneId::InvestBids), 0);
 
+        app.ticket_prefs.insert(
+            crate::tui::app::segment_class("NSE"),
+            crate::tui::app::TicketPrefs {
+                product: 1,
+                autoslice: true,
+                order_type: OrderType::Market,
+                validity: 1,
+                validity_ttl: 0,
+            },
+        );
         app.on_key(char_key('s'));
         let Some(Modal::Ticket(ticket)) = app.modals.last() else {
             panic!("auction sell must open an order ticket");

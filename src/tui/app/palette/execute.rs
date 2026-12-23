@@ -49,15 +49,19 @@ impl App {
                     instrument.exchange.clone(),
                     instrument.tradingsymbol.clone(),
                     token,
-                    qty.map_or(0, i64::from),
+                    0,
                     None,
                 );
 
-                if let Some(price) = price
-                    && let Some(Modal::Ticket(ticket)) = self.modals.last_mut()
-                {
-                    ticket.price = format!("{price}");
-                    ticket.order_type = OrderType::Limit;
+                if let Some(Modal::Ticket(ticket)) = self.modals.last_mut() {
+                    // Set here, not passed above: a caller's own quantity is not remembered.
+                    if let Some(qty) = qty {
+                        ticket.qty = qty.to_string();
+                    }
+                    if let Some(price) = price {
+                        ticket.price = format!("{price}");
+                        ticket.order_type = OrderType::Limit;
+                    }
                 }
             }
         }

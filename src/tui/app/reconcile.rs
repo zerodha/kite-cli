@@ -73,14 +73,15 @@ impl App {
             | PaneId::TradingChart
             | PaneId::TradingDepth
             | PaneId::PortfolioFunds
-            | PaneId::DerivativesChart => 0,
+            | PaneId::DerivativesChart
+            | PaneId::DerivativesLeg => 0,
         }
     }
 
     pub(in crate::tui::app) fn links_read(&self, source: PaneId) -> bool {
         self.workspace.panes().iter().any(|pane| match pane {
             PaneId::TradingDepth => source == PaneId::TradingWatch,
-            PaneId::TradingChart | PaneId::DerivativesChart => self
+            _ if pane.is_chart() => self
                 .chart_of(*pane)
                 .is_some_and(|chart| chart.binding().source() == Some(source)),
             _ => false,
@@ -213,6 +214,7 @@ impl App {
 
             PaneId::DerivativesChain
             | PaneId::DerivativesChart
+            | PaneId::DerivativesLeg
             | PaneId::TradingChart
             | PaneId::TradingDepth => {}
         }

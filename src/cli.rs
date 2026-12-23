@@ -17,7 +17,7 @@ const TRANSACTION_TYPES: [&str; 2] = ["BUY", "SELL"];
     name = "kite",
     version,
     about = "Trading CLI and terminal UI for Zerodha Kite",
-    long_about = "A composable CLI for Zerodha Kite: auth, orders, portfolio, market data, instruments, historical candles, margins, GTTs, alerts, mutual funds, WebSocket ticks, and raw API requests. `kite auth login` signs in with your user ID, password and TOTP or SMS OTP, and saves the access token it returns. KITE_API_KEY and KITE_ACCESS_TOKEN override the saved session. Use --json for stable machine-readable output.",
+    long_about = "A composable CLI for Zerodha Kite: auth, orders, portfolio, market data, instruments, historical candles, margins, GTTs, alerts, mutual funds, WebSocket ticks, and raw API requests. `kite auth login` signs in with your user ID, password and 2FA code, and saves the access token it returns. KITE_API_KEY and KITE_ACCESS_TOKEN override the saved session. Use --json for stable machine-readable output.",
     after_long_help = "Quick start:\n  kite doctor\n  kite auth login\n  kite user profile\n\nCommon reads:\n  kite market ltp NSE:INFY NSE:RELIANCE\n  kite market resolve NSE:INFY\n  kite portfolio holdings\n  kite orders list\n\nSafety:\n  Order, GTT, alert, portfolio-convert, and raw write commands dry-run by default.\n  Add --confirm only when you intend to send a live write to Kite."
 )]
 pub struct Cli {
@@ -57,7 +57,7 @@ pub enum Commands {
     },
     /// Upgrade kite to the latest release with the official installer.
     #[command(
-        after_long_help = "Examples:\n  kite upgrade --check\n  kite upgrade\n  kite upgrade --version 0.2.1\n\n`upgrade` downloads scripts/install.sh (install.ps1 on Windows) from the target release tag and runs it for the directory that holds this kite binary. It refuses binaries from the Nix store or reached through a symlink, as package managers install them; upgrade those with the package manager. On Windows it prints the PowerShell installer command to run after kite exits, because a running kite.exe cannot be replaced.\n\n`--check` exits 0 whether or not an update exists and 1 only when the release lookup fails. Use `kite --json upgrade --check` and read `update_available` in scripts."
+        after_long_help = "Examples:\n  kite upgrade --check\n  kite upgrade\n  kite upgrade --version 0.2.1\n\n`upgrade` downloads scripts/install.sh (install.ps1 on Windows) from the target release tag and runs it for the directory that holds this kite binary. It refuses binaries from the Nix store, installed by winget, or reached through a symlink, as package managers install them; upgrade those with the package manager. On Windows it prints the PowerShell installer command to run after kite exits, because a running kite.exe cannot be replaced.\n\n`--check` exits 0 whether or not an update exists and 1 only when the release lookup fails. Use `kite --json upgrade --check` and read `update_available` in scripts."
     )]
     Upgrade(UpgradeArgs),
     /// Manage the kite config file (see `kite config path`).

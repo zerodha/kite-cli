@@ -235,8 +235,9 @@ fn holding_row(
     let value = ltp * qty as f64;
     let pnl = crate::tui::data::holding_live_pnl(h, Some(ltp));
     let has_pnl = crate::tui::data::holding_has_pnl(h, Some(ltp));
-    let pnl_pct = (has_pnl && h.average_price > 0.0)
-        .then(|| (ltp - h.average_price) / h.average_price * 100.0);
+    let pnl_pct = has_pnl
+        .then(|| crate::tui::data::holding_pnl_pct(h, Some(ltp)))
+        .flatten();
     fit_row(
         fit,
         &[

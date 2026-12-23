@@ -73,8 +73,41 @@ pub fn holding_has_pnl(row: &Holding, live_ltp: Option<f64>) -> bool {
     clippy::cast_precision_loss,
     reason = "display P&L retains existing f64 quantity rounding"
 )]
+pub fn holding_invested(row: &Holding) -> f64 {
+    let regular =
+        (row.quantity + row.t1_quantity + row.collateral_quantity) as f64 * row.average_price;
+    let mtf = row
+        .mtf
+        .as_ref()
+        .map_or(0.0, |mtf| mtf.quantity as f64 * mtf.average_price);
+    regular + mtf
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "display P&L retains existing f64 quantity rounding"
+)]
+pub fn holding_average_price(row: &Holding) -> f64 {
+    let quantity = holding_total_quantity(row);
+    if quantity == 0 {
+        0.0
+    } else {
+        holding_invested(row) / quantity as f64
+    }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "display P&L retains existing f64 quantity rounding"
+)]
 pub fn holding_live_pnl(row: &Holding, live_ltp: Option<f64>) -> f64 {
-    (holding_mark(row, live_ltp) - row.average_price) * holding_total_quantity(row) as f64
+    holding_mark(row, live_ltp) * holding_total_quantity(row) as f64 - holding_invested(row)
+}
+
+pub fn holding_pnl_pct(row: &Holding, live_ltp: Option<f64>) -> Option<f64> {
+    let invested = holding_invested(row);
+    (invested > 0.0 && holding_total_quantity(row) != 0)
+        .then(|| holding_live_pnl(row, live_ltp) / invested * 100.0)
 }
 
 #[expect(

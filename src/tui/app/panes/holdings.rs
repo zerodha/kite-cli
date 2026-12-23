@@ -77,8 +77,8 @@ pub fn holdings_order(
                 HoldingsSort::PnlAbs => crate::tui::data::holding_live_pnl(h, Some(ltp)),
                 HoldingsSort::Value => ltp * qty,
 
-                HoldingsSort::ChgPct if h.average_price > 0.0 => {
-                    (ltp - h.average_price) / h.average_price * 100.0
+                HoldingsSort::ChgPct => {
+                    crate::tui::data::holding_pnl_pct(h, Some(ltp)).unwrap_or(f64::NEG_INFINITY)
                 }
                 HoldingsSort::DayPct if h.close_price > 0.0 => {
                     (ltp - h.close_price) / h.close_price * 100.0

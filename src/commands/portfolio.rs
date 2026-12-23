@@ -64,7 +64,8 @@ fn auctions(value: &serde_json::Value, doc: &mut Doc) {
 )]
 fn holdings(value: &serde_json::Value, doc: &mut Doc) {
     use crate::tui::data::{
-        holding_has_pnl, holding_live_day_pnl, holding_live_pnl, holding_total_quantity,
+        holding_average_price, holding_has_pnl, holding_invested, holding_live_day_pnl,
+        holding_live_pnl, holding_total_quantity,
     };
     let Some(rows) = value.as_array().filter(|rows| !rows.is_empty()) else {
         doc.empty("No holdings.");
@@ -90,7 +91,7 @@ fn holdings(value: &serde_json::Value, doc: &mut Doc) {
             .filter(|holding| holding_has_pnl(holding, None))
             .map(|holding| {
                 let quantity = holding_total_quantity(holding) as f64;
-                let cost = holding.average_price * quantity;
+                let cost = holding_invested(holding);
                 let value = holding.last_price * quantity;
                 let pnl = holding_live_pnl(holding, None);
                 let day = holding_live_day_pnl(holding, None);
@@ -106,7 +107,10 @@ fn holdings(value: &serde_json::Value, doc: &mut Doc) {
         table.row(vec![
             render::instrument(row).into(),
             quantity.map_or_else(|| "–".into(), render::qty),
-            render::price_field(row, "average_price"),
+            holding.as_ref().map_or_else(
+                || render::price_field(row, "average_price"),
+                |holding| render::price(holding_average_price(holding), ""),
+            ),
             render::price_field(row, "last_price"),
             values.map_or_else(|| "–".into(), |(_, value, _)| render::price(value, "")),
             values.map_or_else(|| "–".into(), |(_, _, pnl)| render::change(pnl)),
@@ -183,6 +187,36 @@ mod tests {
         assert_eq!(
             String::from_utf8(stdout).unwrap(),
             "INSTRUMENT  QTY     AVG     LTP  CUR VALUE      P&L   NET CHG  DAY CHG\nNSE:AARON     1  161.00  352.95     352.95  +191.95  +119.22%   +0.17%\nBSE:SBIN     16  801.78  762.45  12,199.20  -629.30    -4.91%   -0.52%\n──────────────────────────────────────────────────────────────────────\nTotal                            12,552.15  -437.35    -3.37%   -0.50%\n\nInvested ₹12,989.50 · Current ₹12,552.15 · Day's P&L -₹62.60\n"
+        );
+        assert_eq!(stderr, b"");
+    }
+
+    #[test]
+    fn mixed_cnc_and_mtf_holding_uses_each_lots_average_price() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../mock_responses/holdings.json")).unwrap();
+        let mut doc = Doc::default();
+        holdings(&fixture["data"], &mut doc);
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        doc.write(
+            &mut stdout,
+            render::Term::default(),
+            &mut stderr,
+            render::Term::default(),
+        )
+        .unwrap();
+        assert_eq!(
+            String::from_utf8(stdout).unwrap(),
+            concat!(
+                "INSTRUMENT    QTY     AVG     LTP    CUR VALUE           P&L   NET CHG  DAY CHG\n",
+                "NSE:AARON   1,001  100.06  352.95  3,53,302.95  +2,53,141.95  +252.74%   +0.17%\n",
+                "BSE:SBIN       16  801.78  762.45    12,199.20       -629.30    -4.91%   -0.52%\n",
+                "───────────────────────────────────────────────────────────────────────────────\n",
+                "Total                              3,65,502.15  +2,52,512.65  +223.48%   +0.15%\n",
+                "\n",
+                "Invested ₹1,12,989.50 · Current ₹3,65,502.15 · Day's P&L +₹537.40\n",
+            )
         );
         assert_eq!(stderr, b"");
     }

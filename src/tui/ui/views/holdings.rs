@@ -17,10 +17,6 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::widgets::Table;
 
-fn holding_pnl_pct(average_price: f64, qty: i64, ltp: f64) -> Option<f64> {
-    (average_price > 0.0 && qty != 0).then(|| (ltp - average_price) / average_price * 100.0)
-}
-
 const HOLDINGS_SYM_MIN: u16 = 10;
 const HOLDINGS_SYM_MAX: u16 = 24;
 const HOLDINGS_PNL_W: u16 = 12;
@@ -91,7 +87,7 @@ pub fn draw_holdings_pane(
         HOLDINGS_AVG,
         holdings
             .iter()
-            .map(|holding| format::price(holding.average_price).len()),
+            .map(|holding| format::price(crate::tui::data::holding_average_price(holding)).len()),
     );
     columns::floor_to_cells(
         &mut cols,
@@ -171,7 +167,8 @@ fn holdings_rows(
         )]
         let value = ltp * qty as f64;
         let pnl = crate::tui::data::holding_live_pnl(holding, Some(ltp));
-        let pnl_pct = holding_pnl_pct(holding.average_price, qty, ltp);
+        let avg = crate::tui::data::holding_average_price(holding);
+        let pnl_pct = crate::tui::data::holding_pnl_pct(holding, Some(ltp));
         let day_pct = if holding.close_price > 0.0 {
             Some((ltp - holding.close_price) / holding.close_price * 100.0)
         } else {
@@ -184,7 +181,7 @@ fn holdings_rows(
                 reason = "holding totals are display-only f64 arithmetic"
             )]
             let qty = qty as f64;
-            totals.invested += holding.average_price * qty;
+            totals.invested += crate::tui::data::holding_invested(holding);
             totals.current += value;
             totals.pnl += pnl;
             totals.day_pnl += crate::tui::data::holding_live_day_pnl(holding, Some(ltp));
@@ -195,7 +192,7 @@ fn holdings_rows(
             &[
                 &|| symbol_cell(&holding.exchange, &holding.tradingsymbol, sym_w),
                 &|| right(qty.to_string()),
-                &|| right(format::price(holding.average_price)),
+                &|| right(format::price(avg)),
                 &|| right(format::price(ltp)),
                 &|| {
                     right(format::fit_money(
@@ -247,22 +244,57 @@ fn holdings_rows(
 
 #[cfg(test)]
 mod holdings_tests {
-    use super::holding_pnl_pct;
+    use crate::tui::data::holding_pnl_pct;
 
     #[test]
     fn holding_pnl_pct_none_when_qty_is_zero() {
-        assert_eq!(holding_pnl_pct(100.0, 0, 150.0), None);
+        let row = holding("ZERO", 1, 0, [100.0, 150.0, 100.0]);
+        assert_eq!(holding_pnl_pct(&row, None), None);
     }
 
     #[test]
     fn holding_pnl_pct_none_without_cost_basis() {
-        assert_eq!(holding_pnl_pct(0.0, 10, 150.0), None);
+        let row = holding("BONUS", 1, 10, [0.0, 150.0, 100.0]);
+        assert_eq!(holding_pnl_pct(&row, None), None);
     }
 
     #[test]
     fn holding_pnl_pct_computes_change_independent_of_qty() {
-        assert_eq!(holding_pnl_pct(100.0, 10, 150.0), Some(50.0));
-        assert_eq!(holding_pnl_pct(100.0, 1_000_000, 150.0), Some(50.0));
+        let small = holding("SMALL", 1, 10, [100.0, 150.0, 100.0]);
+        let large = holding("LARGE", 1, 1_000_000, [100.0, 150.0, 100.0]);
+        assert_eq!(holding_pnl_pct(&small, None), Some(50.0));
+        assert_eq!(holding_pnl_pct(&large, None), Some(50.0));
+    }
+
+    #[test]
+    fn mtf_holdings_use_weighted_cost_for_avg_pnl_and_return() {
+        let mut mixed = holding("MIXED", 1, 1, [161.0, 352.95, 352.35]);
+        mixed.mtf = Some({
+            let mut mtf = crate::tui::data::test_models::mtf();
+            mtf.quantity = 1000;
+            mtf.average_price = 100.0;
+            mtf
+        });
+        assert_eq!(crate::tui::data::holding_invested(&mixed), 100_161.0);
+        assert!(
+            (crate::tui::data::holding_average_price(&mixed) - 100_161.0 / 1001.0).abs() < 1e-9
+        );
+        assert!((crate::tui::data::holding_live_pnl(&mixed, None) - 253_141.95).abs() < 1e-9);
+        assert!(
+            (holding_pnl_pct(&mixed, None).unwrap() - 253_141.95 / 100_161.0 * 100.0).abs() < 1e-9
+        );
+
+        let mut mtf_only = holding("MTFONLY", 2, 0, [0.0, 120.0, 110.0]);
+        mtf_only.mtf = Some({
+            let mut mtf = crate::tui::data::test_models::mtf();
+            mtf.quantity = 50;
+            mtf.average_price = 100.0;
+            mtf
+        });
+        assert_eq!(crate::tui::data::holding_invested(&mtf_only), 5_000.0);
+        assert_eq!(crate::tui::data::holding_average_price(&mtf_only), 100.0);
+        assert_eq!(crate::tui::data::holding_live_pnl(&mtf_only, None), 1_000.0);
+        assert_eq!(holding_pnl_pct(&mtf_only, None), Some(20.0));
     }
 
     fn app_with(holdings: Vec<crate::tui::data::Holding>) -> crate::tui::app::App {

@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Holdings invested cost, average price, P&L, net change %, and sorting use `mtf.average_price` for MTF shares instead of applying the CNC `average_price` to them, in both `kite portfolio holdings` and the TUI.
 - `kite orders place --variety iceberg` refuses an order with fewer lots than legs. It used to send each leg at one lot, more than the order's quantity in total.
 - The TUI no longer refuses to modify an order because its own ticket does not offer that order's product.
 

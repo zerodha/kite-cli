@@ -99,7 +99,7 @@ impl App {
             .get(&instrument_token)
             .and_then(|tick| tick.last_price);
 
-        // A caller with its own quantity is exiting a position or holding.
+        // A caller with its own quantity has an open position or is selling a holding.
         let fno_quantity_key = (qty == 0)
             .then(|| self.fno_quantity_key(instrument_token))
             .flatten();

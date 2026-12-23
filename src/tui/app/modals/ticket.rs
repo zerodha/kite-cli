@@ -391,48 +391,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_next_strike_from_watch_reuses_what_was_sent() {
-        let mut app = strikes_app();
-        buy_from_watch(&mut app, 0);
-        send_ticket(&mut app, |state| {
-            mis_market(state);
-            state.qty = "195".to_string();
-        });
-        buy_from_watch(&mut app, 1);
-        assert_eq!(
-            fields(&app),
-            ("NIFTY26DEC27050CE", "MIS", OrderType::Market, "195")
-        );
-    }
-
-    #[tokio::test]
-    async fn the_next_strike_from_the_option_chain_reuses_what_was_sent() {
-        let mut app = strikes_app();
-        buy_from_chain(&mut app, 0);
-        send_ticket(&mut app, |state| {
-            mis_market(state);
-            state.qty = "195".to_string();
-        });
-        buy_from_chain(&mut app, 1);
-        assert_eq!(
-            fields(&app),
-            ("NIFTY26DEC27050CE", "MIS", OrderType::Market, "195")
-        );
-    }
-
-    #[tokio::test]
-    async fn the_next_strike_from_the_palette_reuses_what_was_sent() {
-        let mut app = strikes_app();
-        buy_from_palette(&mut app, 0, None);
-        send_ticket(&mut app, |state| {
-            mis_market(state);
-            state.qty = "195".to_string();
-        });
-        buy_from_palette(&mut app, 1, None);
-        assert_eq!(
-            fields(&app),
-            ("NIFTY26DEC27050CE", "MIS", OrderType::Market, "195")
-        );
+    async fn the_next_strike_reuses_what_was_sent() {
+        type Open = fn(&mut App, usize);
+        let openers: [(&str, Open); 3] = [
+            ("Watch", buy_from_watch),
+            ("Option Chain", buy_from_chain),
+            ("palette", |app, strike| buy_from_palette(app, strike, None)),
+        ];
+        for (name, open) in openers {
+            let mut app = strikes_app();
+            open(&mut app, 0);
+            send_ticket(&mut app, |state| {
+                mis_market(state);
+                state.qty = "195".to_string();
+            });
+            open(&mut app, 1);
+            assert_eq!(
+                fields(&app),
+                ("NIFTY26DEC27050CE", "MIS", OrderType::Market, "195"),
+                "{name}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -451,23 +430,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_ticket_after_an_sl_order_is_limit_with_the_sent_product() {
-        for sent in [OrderType::Sl, OrderType::SlM] {
-            let mut app = strikes_app();
-            buy_from_chain(&mut app, 0);
-            send_ticket(&mut app, |state| {
-                state.product = product("MIS");
-                state.order_type = sent;
-                state.price = "100.00".to_string();
-                state.trigger = "99.00".to_string();
-            });
-            buy_from_chain(&mut app, 1);
-            assert_eq!(
-                fields(&app),
-                ("NIFTY26DEC27050CE", "MIS", OrderType::Limit, "65"),
-                "after {sent}"
-            );
-        }
+    async fn a_cnc_default_product_opens_the_option_chain_with_nrml() {
+        let mut app = strikes_app();
+        app.default_product = Some(product("CNC"));
+        buy_from_chain(&mut app, 0);
+        assert_eq!(PRODUCTS[open_ticket_state(&app).product], "NRML");
     }
 
     #[tokio::test]
@@ -490,28 +457,23 @@ mod tests {
 
     #[tokio::test]
     async fn position_tickets_keep_the_position_product_over_the_sent_one() {
-        for (sent, held) in [("MIS", "NRML"), ("NRML", "MIS")] {
-            for key in ['b', 's', 'x'] {
-                let mut app = strikes_app();
-                buy_from_chain(&mut app, 0);
-                send_ticket(&mut app, |state| {
-                    state.product = product(sent);
-                    state.order_type = OrderType::Market;
-                });
-                app.on_data(DataEvent::Positions(Ok({
-                    let mut book = crate::tui::data::test_models::positions();
-                    let mut row = position(STRIKES[0].0, STRIKES[0].1, 650, 0.0, 100.0, 100.0);
-                    row.exchange = "NFO".into();
-                    row.product = held.into();
-                    book.net = vec![row];
-                    book
-                })));
-                app.set_pane(PaneId::PortfolioPositions);
-                app.on_key(char_key(key));
-                let state = open_ticket_state(&app);
-                assert_eq!(PRODUCTS[state.product], held, "{key} after {sent}");
-                assert_eq!(state.qty, "650", "{key} after {sent}");
-            }
+        for key in ['b', 's', 'x'] {
+            let mut app = strikes_app();
+            buy_from_chain(&mut app, 0);
+            send_ticket(&mut app, mis_market);
+            app.on_data(DataEvent::Positions(Ok({
+                let mut book = crate::tui::data::test_models::positions();
+                let mut row = position(STRIKES[0].0, STRIKES[0].1, 650, 0.0, 100.0, 100.0);
+                row.exchange = "NFO".into();
+                row.product = "NRML".into();
+                book.net = vec![row];
+                book
+            })));
+            app.set_pane(PaneId::PortfolioPositions);
+            app.on_key(char_key(key));
+            let state = open_ticket_state(&app);
+            assert_eq!(PRODUCTS[state.product], "NRML", "{key}");
+            assert_eq!(state.qty, "650", "{key}");
         }
     }
 

@@ -457,6 +457,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn choosing_a_side_charts_the_leg_without_a_spot_price() {
+        let mut app = test_app();
+        app.set_workspace(Preset::Derivatives);
+        app.derivatives_chain
+            .install(test_chain(), Some(256_265), None);
+        render(&app, 160, 45);
+        app.sync_subscriptions();
+
+        app.on_key(char_key('l'));
+        let text = screen(&app, 160, 45);
+        assert!(text.contains("Leg chart | NFO:NIFTY24300PE"), "{text}");
+    }
+
     fn legs_app(app: &mut App) {
         app.set_workspace(Preset::Derivatives);
         app.set_chain_for_test(test_chain());

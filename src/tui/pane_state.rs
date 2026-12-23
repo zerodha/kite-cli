@@ -448,6 +448,7 @@ impl ChainPane {
 
     pub fn set_call_focus(&mut self, call: bool) {
         self.call_focus = call;
+        self.awaits_spot = false;
     }
 
     pub fn set_underlying(&mut self, underlying: String) {

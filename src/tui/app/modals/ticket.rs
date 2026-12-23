@@ -1,5 +1,6 @@
 use super::super::{App, Modal};
 use crate::tui::data;
+use crate::tui::event::WsState;
 use crate::tui::form::ControlIntent;
 use crate::tui::ticket::{GttSeed, TicketState, build_confirm, gtt_default_trigger_percent};
 use crossterm::event::{KeyCode, KeyEvent};
@@ -13,6 +14,16 @@ impl App {
         }
     }
 
+    pub(super) fn ticket_ltp(&self, ticket: &TicketState) -> Option<f64> {
+        if ticket.is_gtt()
+            && (self.ws_state != WsState::Connected
+                || self.stale_ltps.contains(&ticket.instrument_token))
+        {
+            return None;
+        }
+        self.live_ltp(ticket.instrument_token)
+    }
+
     pub(in crate::tui::app) fn gtt_seed(&self, state: &TicketState) -> GttSeed {
         GttSeed {
             ltp: self.live_ltp(state.instrument_token),
@@ -24,7 +35,11 @@ impl App {
         match key.code {
             KeyCode::Esc => return,
             KeyCode::Enter => {
-                let ltp = self.live_ltp(state.instrument_token);
+                if state.is_gtt() && self.auth_expired() {
+                    self.modals.push(Modal::Ticket(state));
+                    return;
+                }
+                let ltp = self.ticket_ltp(&state);
                 self.preview_seq = self.preview_seq.wrapping_add(1);
                 let seq = self.preview_seq;
                 match build_confirm(&state, ltp, seq) {
@@ -42,11 +57,7 @@ impl App {
                         self.modals.push(Modal::Confirm(Box::new(confirm)));
                     }
                     Err(issue) => {
-                        if let Some(field) = issue.field {
-                            state.focus_field(field);
-                        }
-                        state.viewport.request_reveal();
-                        state.issue = Some(issue);
+                        state.show_issue(issue);
                         self.modals.push(Modal::Ticket(state));
                     }
                 }
@@ -354,7 +365,10 @@ mod tests {
             Some(1490.0),
             None,
         );
-        app.ticks.insert(1, ltp_tick(1, 1500.0));
+        app.on_ws(kiteconnect::ticker::TickerEvent::Connected);
+        app.on_ws(kiteconnect::ticker::TickerEvent::Ticks(vec![ltp_tick(
+            1, 1500.0,
+        )]));
         app.on_key(char_key_code(KeyCode::Enter));
         let Some(Modal::Confirm(state)) = app.modals.last() else {
             panic!("expected a confirm modal");

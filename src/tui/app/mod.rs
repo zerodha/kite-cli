@@ -229,6 +229,7 @@ pub struct App {
 
     pub started_at: Instant,
     pub ticks: HashMap<u32, Tick>,
+    stale_ltps: HashSet<u32>,
     flash: HashMap<u32, (Instant, i8)>,
 
     pub watch: marketwatch::State,

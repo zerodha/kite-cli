@@ -1,5 +1,5 @@
 use super::super::{App, Modal};
-use crate::tui::ticket::{ConfirmEffect, ConfirmState};
+use crate::tui::ticket::{ConfirmEffect, ConfirmState, PendingAction, refresh_gtt_price};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 
 impl App {
@@ -8,6 +8,26 @@ impl App {
             KeyCode::Char('y') | KeyCode::Enter
                 if key.kind != KeyEventKind::Repeat && state.viewport.drawn() =>
             {
+                if let PendingAction::PlaceGtt { params }
+                | PendingAction::ModifyGtt { params, .. } = &mut state.action
+                {
+                    // A closed session has no live price either. Say why, not "try again".
+                    if self.trading_disabled() {
+                        self.modals.push(Modal::Confirm(state));
+                        return;
+                    }
+                    let Some(Modal::Ticket(ticket)) = self.modals.last() else {
+                        self.toast_error("GTT ticket is no longer open".to_string());
+                        return;
+                    };
+                    if let Err(issue) = refresh_gtt_price(ticket, params, self.ticket_ltp(ticket)) {
+                        if let Some(Modal::Ticket(ticket)) = self.modals.last_mut() {
+                            ticket.show_issue(issue);
+                        }
+                        return;
+                    }
+                }
+
                 let local = state.action.effect() == ConfirmEffect::Local;
 
                 if let Err(action) = self.dispatch(state.action) {

@@ -97,7 +97,7 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 
 **Mouse support:** Click workspace tabs, table rows, column headers (to sort by that column), section labels, option-chain legs, modal list rows, form fields, or positions inside an open note (to place the cursor). Click any key hint in the bottom bar to trigger that shortcut. Drag pane borders to resize splits, and use the scroll wheel to scroll the list or panel under the pointer one row per notch.
 
-**Colours and column fitting:** Gains, buys, and bids render in green; losses, sells, and asks render in red. When a table column does not fit the available pane width, the TUI hides the entire column rather than truncating numbers. The 8-cell percentage columns in Watch, Positions and Holdings keep the sign: moves of 1,000% or more drop decimals; moves of 1,000,000% or more use `M` (for example, `+1.2M%`).
+**Colours and column fitting:** Gains, buys, and bids render in green; losses, sells, and asks render in red. When a table column does not fit the available pane width, the TUI hides the entire column rather than truncating numbers. In Watch, Positions, Holdings, Movers and MF, a percentage too wide for its column drops its decimals, and from 1,000,000% uses `M` (for example, `+1.2M%`).
 
 **Small terminals:** Below 120 columns or 30 rows, a workspace renders only its focused pane across the full body. The pane title indicates how many sibling panes are hidden, and `Tab` cycles through them.
 
@@ -276,8 +276,8 @@ Press `g` on a Watch or Holdings row to open the Good Till Triggered (GTT) ticke
 - **Two-leg (OCO) triggers:** Setting `GTT type` to `OCO` configures a stop-loss leg below the current price and a target leg above the current price. Initial limit prices match their respective trigger prices; verify both before saving.
 - **Holdings and MTF awareness:** Opening a `SELL` or `GTT` ticket from an MTF-only holding pre-selects the `MTF` product and your MTF quantity. Holdings with both `CNC` and `MTF` quantities default to the available `CNC` quantity. NSE equity GTT tickets offer `CNC` and `MTF`; derivative GTT tickets offer `NRML`.
 - **Trailing GTT:** Available for `SELL` triggers (both single-leg and OCO), adding a trailing distance in price points. Switching the side to `BUY` disables trailing automatically.
-- **Live price:** Kite uses the last price to decide whether a single trigger waits for a rise or a fall, so the TUI does not send a GTT until it has a live price for the instrument. Opening the ticket subscribes to it.
-- **Review:** Saving a GTT trigger goes through the same two-step review and confirmation screen as an order ticket.
+- **Live price:** Kite uses the last price to decide whether a single trigger waits for a rise or a fall. Opening the ticket subscribes to the instrument. After a reconnect, you can still see the last known price, but the TUI waits for a new price for that instrument before you can save a GTT.
+- **Review:** When you confirm a new or modified GTT, the TUI checks the latest price against each trigger. If the price is at a trigger or has moved to the opposite side of it since review began, the TUI returns you to the ticket with your entries intact. Check the trigger values and review again. Otherwise, the TUI sends the latest price with the orders you reviewed.
 
 ---
 

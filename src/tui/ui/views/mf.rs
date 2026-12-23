@@ -1,4 +1,4 @@
-use super::book_state::{BookState, book_state, state_panel};
+use super::book_state::{BookState, book_state, state_body};
 use super::headers::{mf_header_sort, mf_sort_targets};
 use super::table::{
     TableRows, record_header_hits, right, right_styled, selectable_table, sorted_title,
@@ -86,14 +86,14 @@ pub fn draw_mf_pane(
     hits: &PaneHits<'_>,
 ) {
     let Some(mf) = &app.mf_holdings else {
-        book_state(frame, area, "MF", BookState::Unknown);
+        book_state(frame, area, "MF", BookState::Unknown, list.focus);
         return;
     };
     if mf.is_empty() {
-        state_panel(
+        state_body(
             frame,
             area,
-            " MF ",
+            list.panel("MF"),
             ui::MessageTone::Normal,
             "No mutual fund holdings",
             None,
@@ -126,9 +126,9 @@ pub fn draw_mf_pane(
 
     let (header, marked) =
         columns::fit_header_sorted(&fit, &layout, &MF_LABELS, mf_header_sort(list.sort));
-    let panel_title = list.title(&sorted_title("MF", list.sort.label(), marked));
-    let strip = totals_strip(area.width, &panel_title, &mf_totals(mf));
-    let mut block = ui::panel(panel_title);
+    let title = sorted_title("MF", list.sort.label(), marked);
+    let strip = totals_strip(area.width, &list.title(&title), &mf_totals(mf));
+    let mut block = list.panel(&title);
     if let Some(strip) = strip {
         block = block.title(strip);
     }

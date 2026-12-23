@@ -30,7 +30,7 @@ use alerts::draw_alerts_pane;
 use auctions::draw_auctions;
 use bids::draw_bids_pane;
 use bids::{bid_kind_cell, bid_status_cell, bid_symbol_cell, fit_amount, offer_price};
-use book_state::{state_body, state_panel};
+use book_state::state_body;
 use corporate_actions::draw_corporate_action_table;
 use gsec::draw_gsec_table;
 use gtt::draw_gtts_pane;
@@ -410,6 +410,97 @@ mod pane_focus_tests {
         }
     }
 
+    fn filled_app() -> App {
+        use crate::tui::data::test_models;
+        let mut app = watch_app();
+        app.positions = Some(test_models::positions());
+        app.holdings = Some(vec![test_models::holding()]);
+        app.orders = Some(vec![{
+            let mut order = test_models::order();
+            order.status = "OPEN".into();
+            order
+        }]);
+        app.gtts = Some(vec![test_models::gtt()]);
+        app.mf_holdings = Some(vec![test_models::mf()]);
+        app.set_alerts(vec![test_models::alert()]);
+        app.auctions = Some(Vec::new());
+        app
+    }
+
+    /// The colour of the corner of each drawn pane's own panel. Positions has a
+    /// summary line above its panel and Bids has the section strip.
+    fn pane_borders(app: &App, width: u16, height: u16) -> Vec<(PaneId, ratatui::style::Color)> {
+        let mut terminal = ratatui::Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|frame| crate::tui::ui::draw(frame, app))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        app.hit
+            .borrow()
+            .regions
+            .iter()
+            .filter_map(|region| match region.action {
+                crate::tui::ui::HitAction::Pane(pane) => Some((pane, region.rect)),
+                _ => None,
+            })
+            .map(|(pane, rect)| {
+                let above = if pane == PaneId::InvestBids { 3 } else { 0 };
+                let corner = (rect.y + above..rect.bottom())
+                    .map(|y| &buffer[(rect.x, y)])
+                    .find(|cell| cell.symbol() == "┌")
+                    .unwrap_or_else(|| panic!("{pane:?} has no panel at {width}x{height}"));
+                (pane, corner.fg)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_the_focused_pane_of_each_workspace_has_the_accent_border() {
+        use crate::tui::workspace::Preset;
+        let _guard = settings::theme_guard(Theme::DEFAULT);
+        let inactive = format::border_style().fg.expect("a border colour");
+        for mut app in [filled_app(), app(Vec::new())] {
+            for preset in Preset::ALL {
+                app.set_workspace(preset);
+                for &focus in preset.panes() {
+                    // The option chain draws its own panel in ui/chain.rs.
+                    if focus == PaneId::DerivativesChain {
+                        continue;
+                    }
+                    app.focus_pane_for_test(focus);
+                    for (width, height) in [(80, 24), (160, 45)] {
+                        let borders = pane_borders(&app, width, height);
+                        assert!(borders.iter().any(|(pane, _)| *pane == focus));
+                        for (pane, colour) in borders {
+                            let expected = if pane == focus {
+                                format::accent()
+                            } else {
+                                inactive
+                            };
+                            assert_eq!(
+                                colour, expected,
+                                "{pane:?} with focus on {focus:?} at {width}x{height}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_chart_that_fills_its_pane_takes_the_focus_border() {
+        let _guard = settings::theme_guard(Theme::DEFAULT);
+        let mut app = filled_app();
+        app.set_pane(PaneId::PortfolioPositions);
+        app.open_chart_panel_for_test(PaneId::PortfolioPositions);
+        app.chart_maximized = true;
+        assert_eq!(
+            pane_borders(&app, 80, 24),
+            [(PaneId::PortfolioPositions, format::accent())]
+        );
+    }
+
     #[test]
     fn the_bids_instruments_table_owns_the_view_until_a_moves_focus() {
         for (width, height) in SIZES {
@@ -728,6 +819,7 @@ mod pane_input_tests {
                     app,
                     Some(&target),
                     &chart,
+                    false,
                     &PaneHits::new(&app.hit, PaneId::TradingWatch),
                 );
             });

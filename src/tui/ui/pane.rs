@@ -5,6 +5,7 @@ use crate::tui::pane_state::{ChartId, ChartPane};
 use crate::tui::ui;
 use crate::tui::workspace::PaneId;
 use ratatui::layout::Rect;
+use ratatui::widgets::Block;
 use std::cell::{Cell, RefCell};
 
 pub struct PaneHits<'a> {
@@ -64,6 +65,10 @@ pub struct BookList<'a, S> {
 impl<S> BookList<'_, S> {
     pub fn title(&self, title: &str) -> String {
         ui::focus_title(title.trim(), self.focus)
+    }
+
+    pub fn panel(&self, title: &str) -> Block<'static> {
+        ui::focus_panel(title.trim(), self.focus)
     }
 }
 

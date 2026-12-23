@@ -1,5 +1,5 @@
 use super::alert_history::{draw_alert_history, history_height};
-use super::book_state::state_panel;
+use super::book_state::state_body;
 use super::headers::{alerts_header_sort, alerts_sort_targets};
 use super::table::{TableRows, record_header_hits, right_styled, selectable_table, sorted_title};
 use crate::tui::app::{AlertsSort, App};
@@ -274,10 +274,10 @@ pub fn draw_alerts_pane(
     hits: &PaneHits<'_>,
 ) {
     if let Some((headline, hint)) = alerts_placeholder(app.alerts_fetched()) {
-        state_panel(
+        state_body(
             frame,
             area,
-            " Alerts ",
+            list.panel("Alerts"),
             ui::MessageTone::Normal,
             headline,
             None,
@@ -353,7 +353,7 @@ pub fn draw_alerts_pane(
     let table = Table::new(rows, fit_constraints(&fit, &layout))
         .header(header)
         .column_spacing(layout.spacing)
-        .block(ui::panel(list.title(&title)));
+        .block(list.panel(&title));
 
     record_header_hits(hits, table_area, &fit, &layout, &cols, &targets);
     selectable_table(

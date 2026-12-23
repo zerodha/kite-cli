@@ -8,7 +8,6 @@ use super::table::{
 use crate::tui::app::{App, PositionsSort};
 use crate::tui::data::Position;
 use crate::tui::format;
-use crate::tui::ui;
 use crate::tui::ui::columns::{self, FitCol, col, fit_constraints, fit_row, table_budget};
 use crate::tui::ui::pane::{BookList, InlineChartInput, PaneHits};
 use ratatui::Frame;
@@ -216,6 +215,7 @@ pub fn draw_positions_pane(
             .as_ref()
             .map(|positions| positions.net.as_slice()),
         "No positions today",
+        list.focus,
     ) else {
         return;
     };
@@ -258,7 +258,7 @@ pub fn draw_positions_pane(
     let table = Table::new(rows, fit_constraints(&fit, &layout))
         .header(header)
         .column_spacing(layout.spacing)
-        .block(ui::panel(list.title(&title)));
+        .block(list.panel(&title));
 
     record_header_hits(hits, table_area, &fit, &layout, &cols, &targets);
     selectable_table(
@@ -274,7 +274,15 @@ pub fn draw_positions_pane(
         hits,
     );
     if let Some(chart_area) = chart_area {
-        draw_chart_panel(frame, chart_area, app, chart.target, chart.chart, hits);
+        draw_chart_panel(
+            frame,
+            chart_area,
+            app,
+            chart.target,
+            chart.chart,
+            list.focus && split.chart_only(),
+            hits,
+        );
     }
     split.push_divider(app, area);
 }

@@ -1,4 +1,4 @@
-use super::state_panel;
+use super::state_body;
 use crate::tui::app::{App, ChartTarget};
 use crate::tui::indicators;
 use crate::tui::pane_state::ChartPane;
@@ -15,6 +15,11 @@ pub(super) struct ChartSplit {
 }
 
 impl ChartSplit {
+    /// The chart has the whole pane, so it carries the pane's focus border.
+    pub(super) fn chart_only(&self) -> bool {
+        self.table.is_empty()
+    }
+
     pub(super) fn push_divider(&self, app: &App, area: Rect) {
         if let (Some(split), Some(chart)) = (self.divider, self.chart) {
             ui::push_divider(app, split, area, self.table, chart);
@@ -72,13 +77,14 @@ pub(super) fn draw_chart_panel(
     app: &App,
     target: Option<&ChartTarget>,
     chart: &ChartPane,
+    focused: bool,
     hits: &PaneHits<'_>,
 ) {
     let Some(target) = target else {
-        state_panel(
+        state_body(
             frame,
             area,
-            " Chart · Esc:close ",
+            ui::focus_panel("Chart · Esc:close", focused),
             ui::MessageTone::Normal,
             "Chart unavailable for this row",
             None,
@@ -87,10 +93,10 @@ pub(super) fn draw_chart_panel(
         return;
     };
     if target.instrument_token == 0 {
-        state_panel(
+        state_body(
             frame,
             area,
-            &format!(" {} · Esc:close ", target.label()),
+            ui::focus_panel(format!("{} · Esc:close", target.label()), focused),
             ui::MessageTone::Normal,
             "Historical chart unavailable",
             Some("This row carries no instrument token."),
@@ -98,11 +104,14 @@ pub(super) fn draw_chart_panel(
         );
         return;
     }
-    let block = ui::panel(format!(
-        " {} · {} · Esc:close ",
-        target.label(),
-        chart.interval().label()
-    ));
+    let block = ui::focus_panel(
+        format!(
+            "{} · {} · Esc:close",
+            target.label(),
+            chart.interval().label()
+        ),
+        focused,
+    );
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let token = target.instrument_token;

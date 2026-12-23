@@ -54,11 +54,13 @@ class InstallTests(unittest.TestCase):
                 digest = "0" * 64
             (fixture_releases / "checksums.txt").write_text(f"{digest}  {archive_name}\n")
 
+            curl_log = root / "curl.log"
             curl = commands / "curl"
             curl.write_text(
                 "#!/bin/sh\n"
+                "printf '%s\\n' \"$*\" >> \"$CURL_LOG\"\n"
                 "out=; url=\n"
-                "while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift 2;; -w) shift 2;; -*) shift;; *) url=$1; shift;; esac; done\n"
+                "while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift 2;; -w) shift 2;; --proto) shift 2;; --tlsv1.2) shift;; -*) shift;; *) url=$1; shift;; esac; done\n"
                 "case $url in\n"
                 f"  */releases/latest) printf '%s' \"${{url%/latest}}/tag/{TAG}\" ;;\n"
                 "  */releases/download/*/checksums.txt) cp \"$FIXTURE_RELEASES/checksums.txt\" \"$out\" ;;\n"
@@ -82,6 +84,7 @@ class InstallTests(unittest.TestCase):
                 "HOME": str(home),
                 "TMPDIR": str(root),
                 "FIXTURE_RELEASES": str(fixture_releases),
+                "CURL_LOG": str(curl_log),
                 "UNAME_SYSTEM": system,
                 "UNAME_MACHINE": machine,
             }
@@ -155,6 +158,26 @@ class InstallTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("scripts/install.ps1", result.stderr)
+
+    def test_curl_enforces_https_and_tls12(self) -> None:
+        result, install_dir, temporary = self.run_installer()
+        self.addCleanup(temporary.cleanup)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        curl_log = install_dir.parents[2] / "curl.log"
+        lines = [line for line in curl_log.read_text().splitlines() if line]
+        self.assertEqual(len(lines), 3, lines)
+        for line in lines:
+            self.assertIn("--proto =https", line)
+            self.assertIn("--tlsv1.2", line)
+
+    def test_installer_uses_exclusive_mktemp_staging_file(self) -> None:
+        result, install_dir, temporary = self.run_installer()
+        self.addCleanup(temporary.cleanup)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([p.name for p in install_dir.iterdir()], ["kite"])
+        script = INSTALLER.read_text()
+        self.assertIn('mktemp "$install_dir/.kite-install.XXXXXX"', script)
+        self.assertNotIn(".kite-install.$$", script)
 
 
 if __name__ == "__main__":

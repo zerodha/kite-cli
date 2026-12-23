@@ -23,6 +23,7 @@ fn book_rows_hit(body: Rect, count: usize, offset: usize) -> Option<Rect> {
 const PANEL_SYM_MIN: u16 = 8;
 const PANEL_SYM_MAX: u16 = 16;
 const PANEL_PNL_W: u16 = 13;
+const PANEL_PCT_W: u16 = 9;
 
 const PANEL_POS_COLS: [FitCol; 6] = [
     col(PANEL_SYM_MIN, 0), // SYMBOL
@@ -30,7 +31,7 @@ const PANEL_POS_COLS: [FitCol; 6] = [
     col(11, 5),            // AVG
     col(11, 2),            // LTP
     col(PANEL_PNL_W, 1),   // P&L
-    col(9, 4),             // P&L%
+    col(PANEL_PCT_W, 4),   // P&L%
 ];
 
 const PANEL_POS_LABELS: [(&str, bool); 6] = [
@@ -92,7 +93,10 @@ fn position_panel_row(
             },
             &|| {
                 right_styled(
-                    pnl_pct.map_or_else(|| ".".into(), format::fit_percent),
+                    pnl_pct.map_or_else(
+                        || ".".into(),
+                        |pct| format::percent_within(pct, PANEL_PCT_W),
+                    ),
                     pnl_pct.map(format::change_style).unwrap_or_default(),
                 )
             },
@@ -208,7 +212,7 @@ const PANEL_HOLD_COLS: [FitCol; 6] = [
     col(11, 2),            // LTP
     col(13, 4),            // VALUE
     col(PANEL_PNL_W, 1),   // P&L
-    col(9, 5),             // P&L%
+    col(PANEL_PCT_W, 5),   // P&L%
 ];
 
 const PANEL_HOLD_LABELS: [(&str, bool); 6] = [
@@ -264,7 +268,10 @@ fn holding_row(
             },
             &|| {
                 right_styled(
-                    pnl_pct.map_or_else(|| ".".into(), format::fit_percent),
+                    pnl_pct.map_or_else(
+                        || ".".into(),
+                        |pct| format::percent_within(pct, PANEL_PCT_W),
+                    ),
                     pnl_pct.map(format::change_style).unwrap_or_default(),
                 )
             },
@@ -611,28 +618,40 @@ mod tests {
         let mut app = test_app();
         app.positions = Some({
             let mut book = crate::tui::data::test_models::positions();
-            book.net = [("LONG", 10), ("SHORT", -10)]
-                .map(|(symbol, quantity)| {
-                    let mut row = position(symbol);
-                    row.quantity = quantity;
-                    row.average_price = 0.10;
-                    row.last_price = 12.45;
-                    row
-                })
-                .into();
+            book.net = [
+                ("LONG", 10, 0.10, 12.45),
+                ("SHORT", -10, 0.10, 12.45),
+                ("FITS", 10, 100.0, 1_334.56),
+            ]
+            .map(|(symbol, quantity, average, ltp)| {
+                let mut row = position(symbol);
+                row.quantity = quantity;
+                row.average_price = average;
+                row.last_price = ltp;
+                row
+            })
+            .into();
             book
         });
-        let mut holding = pledged_holding("BIG", 10, 0);
-        holding.average_price = 0.10;
-        holding.last_price = 12.45;
-        app.holdings = Some(vec![holding]);
+        app.holdings = Some(
+            [("BIG", 0.10, 12.45), ("FITS", 100.0, 1_334.56)]
+                .map(|(symbol, average, ltp)| {
+                    let mut holding = pledged_holding(symbol, 10, 0);
+                    holding.average_price = average;
+                    holding.last_price = ltp;
+                    holding
+                })
+                .into(),
+        );
 
         let positions = panel_rows(&app, 100, 8, draw_positions_panel);
         let holdings = panel_rows(&app, 100, 8, draw_holdings_panel);
         for (rows, symbol, expected) in [
             (&positions, "LONG", "+12350%"),
             (&positions, "SHORT", "-12350%"),
+            (&positions, "FITS", "+1234.56%"),
             (&holdings, "BIG", "+12350%"),
+            (&holdings, "FITS", "+1234.56%"),
         ] {
             let row = rows.iter().find(|row| row.contains(symbol)).unwrap();
             let last = row.trim_matches('│').split_whitespace().last();

@@ -158,11 +158,7 @@ fn mover_row(arrow: &str, row: &ScreenerRow, fit: &ColumnFit, symbol_w: usize) -
     if fit.shows(2) {
         spans.push(Span::styled(
             format::pad_or_clip_right(
-                &format::fit_cell(
-                    &format::percent(row.change_percent),
-                    &format::fit_percent(row.change_percent),
-                    usize::from(MOVERS_PCT_W),
-                ),
+                &format::percent_within(row.change_percent, MOVERS_PCT_W),
                 usize::from(MOVERS_PCT_W),
             ),
             style,

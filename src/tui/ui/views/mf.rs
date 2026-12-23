@@ -18,14 +18,7 @@ use ratatui::widgets::{Cell, Row, Table};
 
 fn pct_or_dash(pct: Option<f64>) -> (String, Style) {
     match pct {
-        Some(v) => (
-            format::fit_cell(
-                &format::percent(v),
-                &format::fit_percent(v),
-                usize::from(MF_PCT_W),
-            ),
-            format::change_style(v),
-        ),
+        Some(v) => (format::percent_within(v, MF_PCT_W), format::change_style(v)),
         None => (".".into(), Style::default()),
     }
 }

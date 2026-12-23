@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The TUI now uses the latest price when you confirm a GTT. If the price at confirmation is at a trigger or on the opposite side from the reviewed price, the ticket reopens without sending the request. After a reconnect, the TUI waits for a new price for that instrument.
 - `kite orders place --variety iceberg` refuses an order with fewer lots than legs. It used to send each leg at one lot, more than the order's quantity in total.
 - The TUI no longer refuses to modify an order because its own ticket does not offer that order's product.
 

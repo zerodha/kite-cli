@@ -241,14 +241,20 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::test_support::{ltp_tick, master_inst, test_app};
-    use super::super::super::{GttSort, Modal};
+    use super::super::super::test_support::{
+        H, W, char_key, click, ltp_tick, master_inst, mock_app, open_ticket_state, region_of,
+        render, screen, test_app,
+    };
+    use super::super::super::{App, GttSort, Modal, Side, ui};
     use super::gtts_order;
-    use crate::tui::data::Gtt;
+    use crate::tui::data::{DataEvent, Gtt};
+    use crate::tui::event::AppEvent;
     use crate::tui::instruments::InstrumentStore;
-    use crate::tui::ticket::PendingAction;
+    use crate::tui::ticket::{PendingAction, gtt_wire_form};
     use crossterm::event::{KeyCode, KeyEvent};
+    use kiteconnect::ticker::TickerEvent;
     use std::sync::Arc;
+    use std::time::Duration;
 
     fn gtt(id: i64, created: &str, status: &str, symbol: &str, trigger_type: &str) -> Gtt {
         {
@@ -373,10 +379,8 @@ mod tests {
         assert!(state.gtt_trailing);
         assert_eq!(state.trailing_points, "2.00");
         let confirm = crate::tui::ticket::build_confirm(state, Some(1520.0), 0).unwrap();
-        let crate::tui::ticket::PendingAction::ModifyGtt { form, .. } = confirm.action else {
-            panic!("expected modify GTT action");
-        };
-        assert_eq!(form[0].1, "trailing-single");
+        assert!(matches!(confirm.action, PendingAction::ModifyGtt { .. }));
+        assert_eq!(gtt_wire_form(&confirm.action).0, "trailing-single");
     }
 
     #[tokio::test]
@@ -409,16 +413,152 @@ mod tests {
                 .is_some_and(|issue| issue.message.contains("no live price"))
         );
 
-        app.ticks.insert(408_065, ltp_tick(408_065, 1500.0));
+        app.on_ws(TickerEvent::Connected);
+        app.on_ws(TickerEvent::Ticks(vec![ltp_tick(408_065, 1500.0)]));
         app.on_key(enter);
         let Some(Modal::Confirm(confirm)) = app.modals.last() else {
             panic!("expected the review");
         };
-        let PendingAction::ModifyGtt { form, .. } = &confirm.action else {
-            panic!("expected modify GTT action");
-        };
-        let condition: serde_json::Value = serde_json::from_str(&form[1].1).unwrap();
+        assert!(matches!(confirm.action, PendingAction::ModifyGtt { .. }));
+        let (_, condition, _) = gtt_wire_form(&confirm.action);
         assert_eq!(condition["last_price"], 1500.0);
+    }
+
+    fn review_stop(app: &mut App, modify: Option<i64>) {
+        app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+            "NSE", "NSE", "INFY", 408_065,
+        )])));
+        app.on_ws(TickerEvent::Connected);
+        app.open_gtt_ticket(
+            Side::Sell,
+            "NSE".into(),
+            "INFY".into(),
+            408_065,
+            10,
+            Some("CNC"),
+            Some(1445.0),
+            Some(1450.0),
+            modify,
+        );
+        app.on_ws(TickerEvent::Ticks(vec![ltp_tick(408_065, 1500.0)]));
+        app.press(KeyCode::Enter);
+        render(app, W, H);
+    }
+
+    #[tokio::test]
+    async fn gtt_sends_the_price_at_confirmation_for_both_create_and_modify() {
+        use httpmock::Method::{POST, PUT};
+        for (id, method, path) in [
+            (None, POST, "/gtt/triggers"),
+            (Some(42), PUT, "/gtt/triggers/42"),
+        ] {
+            let server = httpmock::MockServer::start_async().await;
+            let condition = serde_json::json!({
+                "exchange": "NSE", "tradingsymbol": "INFY",
+                "last_price": 1490.0, "trigger_values": [1450.0],
+            });
+            let orders = serde_json::json!([{
+                "exchange": "NSE", "tradingsymbol": "INFY", "transaction_type": "SELL",
+                "order_type": "LIMIT", "price": 1445.0, "product": "CNC", "quantity": 10,
+            }]);
+            let write = server
+                .mock_async(|when, then| {
+                    when.method(method)
+                        .path(path)
+                        .form_urlencoded_tuple("type", "single")
+                        .form_urlencoded_tuple("condition", condition.to_string())
+                        .form_urlencoded_tuple("orders", orders.to_string());
+                    then.json_body(
+                        serde_json::json!({"status":"success","data":{"trigger_id":42}}),
+                    );
+                })
+                .await;
+            let (mut app, mut events) = mock_app(&server);
+            review_stop(&mut app, id);
+            app.on_ws(TickerEvent::Ticks(vec![
+                ltp_tick(408_065, 1490.0),
+                ltp_tick(123, 999.0),
+            ]));
+            if id.is_some() {
+                let yes = region_of(&app, |action| action == ui::HitAction::Key(char_key('y')));
+                click(&mut app, W, H, yes.rect.x, yes.rect.y);
+            } else {
+                app.press(KeyCode::Enter);
+            }
+            assert!(app.pending_action);
+            let reply = tokio::time::timeout(Duration::from_secs(5), events.recv())
+                .await
+                .expect("GTT reply");
+            write.assert_calls_async(1).await;
+            match (id, reply) {
+                (None, Some(AppEvent::Data(DataEvent::GttPlaced(Ok(id)))))
+                | (Some(_), Some(AppEvent::Data(DataEvent::GttModified(Ok(id))))) => {
+                    assert_eq!(id, "42");
+                }
+                other => panic!("unexpected reply: {other:?}"),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn gtt_reopens_the_ticket_if_the_price_reaches_or_passes_the_trigger() {
+        let server = httpmock::MockServer::start_async().await;
+        for price in [1450.0, 1430.0] {
+            let (mut app, _events) = mock_app(&server);
+            review_stop(&mut app, Some(42));
+            app.on_ws(TickerEvent::Ticks(vec![ltp_tick(408_065, price)]));
+            app.press(KeyCode::Char('y'));
+            assert!(!app.pending_action);
+            let ticket = open_ticket_state(&app);
+            assert_eq!(
+                (
+                    ticket.qty.as_str(),
+                    ticket.price.as_str(),
+                    ticket.trigger.as_str()
+                ),
+                ("10", "1445.00", "1450.00")
+            );
+            let text = screen(&app, 80, 16);
+            assert!(text.contains("reached or crossed"), "{text}");
+        }
+    }
+
+    #[tokio::test]
+    async fn gtt_waits_for_its_own_price_after_reconnect() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, _events) = mock_app(&server);
+        review_stop(&mut app, None);
+        app.on_ws(TickerEvent::Reconnecting {
+            attempt: 1,
+            delay: Duration::from_secs(1),
+            reason: "connection lost".into(),
+        });
+        app.press(KeyCode::Enter);
+        assert!(!app.pending_action);
+        let text = screen(&app, 80, 16);
+        assert!(text.contains("no live price"), "{text}");
+        assert_eq!(
+            app.live_ltp(408_065),
+            Some(1500.0),
+            "keep the display price"
+        );
+        app.on_ws(TickerEvent::Connected);
+        app.on_ws(TickerEvent::Ticks(vec![
+            ltp_tick(123, 1490.0),
+            ltp_tick(408_065, 0.0),
+        ]));
+        app.press(KeyCode::Enter);
+        assert!(
+            open_ticket_state(&app)
+                .issue
+                .as_ref()
+                .unwrap()
+                .message
+                .contains("no live price")
+        );
+        app.on_ws(TickerEvent::Ticks(vec![ltp_tick(408_065, 1490.0)]));
+        app.press(KeyCode::Enter);
+        assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
     }
 
     fn buy_oco_with_uneven_legs() -> Gtt {
@@ -464,11 +604,8 @@ mod tests {
             "target section"
         );
         let confirm = crate::tui::ticket::build_confirm(state, Some(1000.0), 0).unwrap();
-        let crate::tui::ticket::PendingAction::ModifyGtt { form, .. } = &confirm.action else {
-            panic!("expected modify GTT action");
-        };
-        let orders: serde_json::Value =
-            serde_json::from_str(&form.iter().find(|(key, _)| key == "orders").unwrap().1).unwrap();
+        assert!(matches!(confirm.action, PendingAction::ModifyGtt { .. }));
+        let (_, _, orders) = gtt_wire_form(&confirm.action);
         let legs: Vec<(f64, f64)> = orders
             .as_array()
             .unwrap()
@@ -521,11 +658,8 @@ mod tests {
         };
         state.trigger = "1010".into();
         let confirm = crate::tui::ticket::build_confirm(state, Some(1100.0), 0).unwrap();
-        let crate::tui::ticket::PendingAction::ModifyGtt { form, .. } = &confirm.action else {
-            panic!("expected modify GTT action");
-        };
-        let orders: serde_json::Value =
-            serde_json::from_str(&form.iter().find(|(key, _)| key == "orders").unwrap().1).unwrap();
+        assert!(matches!(confirm.action, PendingAction::ModifyGtt { .. }));
+        let (_, _, orders) = gtt_wire_form(&confirm.action);
         let legs: Vec<(f64, f64)> = orders
             .as_array()
             .unwrap()

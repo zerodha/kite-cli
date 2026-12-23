@@ -498,7 +498,9 @@ mod render_tests {
     use super::{draw_ticket, ticket_footer};
     use crate::tui::app::Side;
     use crate::tui::form::FormViewport;
-    use crate::tui::ticket::{PendingAction, TicketField, TicketKind, TicketState, build_confirm};
+    use crate::tui::ticket::{
+        PendingAction, TicketField, TicketKind, TicketState, build_confirm, gtt_wire_form,
+    };
 
     fn ticket(exchange: &str, validity: usize) -> TicketState {
         TicketState {
@@ -961,14 +963,8 @@ mod render_tests {
         assert!(text.contains("|        Product  MTF (fixed)"), "{text}");
 
         let confirm = build_confirm(&state, Some(1500.0), 0).expect("GTT review");
-        let PendingAction::PlaceGtt { form } = confirm.action else {
-            panic!("expected a place-GTT action");
-        };
-        let (_, orders) = form
-            .iter()
-            .find(|(key, _)| key == "orders")
-            .expect("orders field");
-        let orders: serde_json::Value = serde_json::from_str(orders).unwrap();
+        assert!(matches!(confirm.action, PendingAction::PlaceGtt { .. }));
+        let (_, _, orders) = gtt_wire_form(&confirm.action);
         assert_eq!(orders[0]["product"], "MTF");
         assert_eq!(orders[1]["product"], "MTF");
     }

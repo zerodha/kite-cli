@@ -18,6 +18,8 @@ impl App {
             }
             TickerEvent::Connected => {
                 self.ws_state = WsState::Connected;
+                // Keep the display cache, but require a price from this connection for GTTs.
+                self.stale_ltps = self.ticks.keys().copied().collect();
                 self.circuits_inflight.clear();
                 self.ensure_circuits();
             }
@@ -64,6 +66,14 @@ impl App {
     fn on_tick(&mut self, tick: Tick) {
         let token = tick.instrument_token;
 
+        // A zero or missing price inherits the previous LTP during merge.
+        if !self.stale_ltps.is_empty()
+            && tick
+                .last_price
+                .is_some_and(|price| price.is_finite() && price > 0.0)
+        {
+            self.stale_ltps.remove(&token);
+        }
         let wall_epoch = now_epoch();
         let tick_epoch = candle_tick_epoch(&tick, wall_epoch);
         let cached = match self.ticks.entry(token) {

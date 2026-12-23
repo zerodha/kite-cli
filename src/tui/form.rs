@@ -50,6 +50,12 @@ impl FormViewport {
         self.reveal.set(true);
     }
 
+    pub fn scroll_to_end(&self) {
+        // The new rows are measured on the next draw, when resolve clamps the offset.
+        self.scroll.set(u16::MAX);
+        self.reveal.set(false);
+    }
+
     pub fn scroll_by(&self, delta: isize) {
         let max = self.max_scroll();
         let next = (i64::from(self.scroll.get()) + delta as i64).clamp(0, i64::from(max));

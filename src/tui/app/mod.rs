@@ -261,7 +261,7 @@ pub struct App {
     pub positions: Option<PositionsData>,
     positions_grouping: Option<PositionGrouping>,
     /// The groups of `positions.net`. Empty while the table is not grouped.
-    pub position_groups: PositionGroups,
+    pub(in crate::tui) position_groups: PositionGroups,
     pub holdings: Option<Vec<Holding>>,
     pub holdings_error: Option<String>,
 

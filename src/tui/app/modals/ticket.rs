@@ -35,6 +35,10 @@ impl App {
         match key.code {
             KeyCode::Esc => return,
             KeyCode::Enter => {
+                if state.is_gtt() && self.auth_expired() {
+                    self.modals.push(Modal::Ticket(state));
+                    return;
+                }
                 let ltp = self.ticket_ltp(&state);
                 self.preview_seq = self.preview_seq.wrapping_add(1);
                 let seq = self.preview_seq;

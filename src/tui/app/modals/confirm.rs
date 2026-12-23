@@ -11,6 +11,11 @@ impl App {
                 if let PendingAction::PlaceGtt { params }
                 | PendingAction::ModifyGtt { params, .. } = &mut state.action
                 {
+                    // A closed session has no live price either. Say why, not "try again".
+                    if self.trading_disabled() {
+                        self.modals.push(Modal::Confirm(state));
+                        return;
+                    }
                     let Some(Modal::Ticket(ticket)) = self.modals.last() else {
                         self.toast_error("GTT ticket is no longer open".to_string());
                         return;

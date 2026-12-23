@@ -561,6 +561,27 @@ mod tests {
         assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
     }
 
+    #[tokio::test]
+    async fn gtt_after_a_fatal_close_says_why_not_try_again() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, _events) = mock_app(&server);
+        review_stop(&mut app, None);
+        app.on_ws(TickerEvent::Closed(
+            kiteconnect::CloseReason::HandshakeRejected("endpoint refused".to_string()),
+        ));
+        app.toasts.clear();
+        app.press(KeyCode::Enter);
+        assert!(!app.pending_action);
+        assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
+        assert_eq!(app.toasts().back().unwrap().text, "endpoint refused");
+
+        app.press(KeyCode::Esc);
+        app.toasts.clear();
+        app.press(KeyCode::Enter);
+        assert_eq!(open_ticket_state(&app).issue, None);
+        assert_eq!(app.toasts().back().unwrap().text, "endpoint refused");
+    }
+
     fn buy_oco_with_uneven_legs() -> Gtt {
         let mut row = oco_with_uneven_legs();
         row.condition.trigger_values = vec![900.0, 1150.0];

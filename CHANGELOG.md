@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `kite upgrade`, `scripts/install.sh`, and `scripts/install-rlsr.sh` enforce HTTPS-only downloads and redirects (TLS 1.2+ in `curl`), and `scripts/install.sh` stages the extracted binary with `mktemp` instead of a predictable PID-based filename with a symlink-following `cp` fallback.
 - `kite orders place --variety iceberg` refuses an order with fewer lots than legs. It used to send each leg at one lot, more than the order's quantity in total.
 - The TUI no longer refuses to modify an order because its own ticket does not offer that order's product.
 - The TUI keeps large moves whole in the Watch, Positions and Holdings percentage columns. Values such as +12,350% used to lose their sign and leading digits.

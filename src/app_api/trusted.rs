@@ -20,6 +20,24 @@ pub struct TwofaChallenge {
     pub user_name: Option<String>,
 }
 
+/// Kite web's name for a 2FA method, or the id itself if the method is unknown.
+#[must_use]
+pub fn twofa_label(id: &str) -> &str {
+    match id {
+        "app_code" => "Mobile App Code",
+        "sms" => "SMS / email OTP",
+        "totp" => "External TOTP",
+        "pin" => "PIN",
+        _ => id,
+    }
+}
+
+/// Where to find the code, for a method whose label does not make it clear.
+#[must_use]
+pub fn twofa_hint(id: &str) -> Option<&'static str> {
+    (id == "app_code").then_some("Open the Kite mobile app to get this code.")
+}
+
 #[derive(Clone)]
 pub struct Session {
     pub user_id: String,
@@ -216,6 +234,15 @@ mod tests {
             twofa_types: vec!["totp".to_string(), "sms".to_string()],
             user_name: Some("Test User".to_string()),
         }
+    }
+
+    #[test]
+    fn twofa_labels_match_kite_web_and_unknown_ids_are_unchanged() {
+        assert_eq!(twofa_label("app_code"), "Mobile App Code");
+        assert_eq!(twofa_label("sms"), "SMS / email OTP");
+        assert_eq!(twofa_label("totp"), "External TOTP");
+        assert_eq!(twofa_label("pin"), "PIN");
+        assert_eq!(twofa_label("new_method"), "new_method");
     }
 
     #[tokio::test]

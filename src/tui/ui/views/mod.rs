@@ -464,10 +464,6 @@ mod pane_focus_tests {
             for preset in Preset::ALL {
                 app.set_workspace(preset);
                 for &focus in preset.panes() {
-                    // The option chain draws its own panel in ui/chain.rs.
-                    if focus == PaneId::DerivativesChain {
-                        continue;
-                    }
                     app.focus_pane_for_test(focus);
                     for (width, height) in [(80, 24), (160, 45)] {
                         let borders = pane_borders(&app, width, height);

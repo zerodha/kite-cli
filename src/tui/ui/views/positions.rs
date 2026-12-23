@@ -377,18 +377,18 @@ pub fn draw_positions_pane(
         )],
     );
     let (rows, groups) = grouped_rows(app, positions, list.display, &fit, &layout);
-    let selected = groups
-        .iter()
-        .find(|group| list.selected < group.list + group.len)
-        .map_or(0, |group| {
-            let row = group.drawn + list.selected - group.list;
-            if list.selected == group.list {
-                // Scrolling up to a group's first position shows its header.
-                let top = list.viewport.get().min(row - group.headed);
-                list.viewport.set(top);
-            }
-            row
-        });
+    let selected = list.selected.and_then(|selected| {
+        let group = groups
+            .iter()
+            .find(|group| selected < group.list + group.len)?;
+        let row = group.drawn + selected - group.list;
+        if selected == group.list {
+            // Scrolling up to a group's first position shows its header.
+            let top = list.viewport.get().min(row - group.headed);
+            list.viewport.set(top);
+        }
+        Some(row)
+    });
 
     let count = rows.len();
     let (header, marked) =

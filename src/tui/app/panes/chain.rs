@@ -248,16 +248,6 @@ pub(in crate::tui::app) fn today_ist() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-fn chain_spot_symbol(underlying: &str) -> Option<&'static str> {
-    match underlying {
-        "NIFTY" => Some("NIFTY 50"),
-        "BANKNIFTY" => Some("NIFTY BANK"),
-        "FINNIFTY" => Some("NIFTY FIN SERVICE"),
-        "MIDCPNIFTY" => Some("NIFTY MID SELECT"),
-        _ => None,
-    }
-}
-
 pub(in crate::tui::app) fn underlying_name_of(inst: &Instrument) -> String {
     if (inst.segment.ends_with("-OPT") || inst.segment.ends_with("-FUT")) && !inst.name.is_empty() {
         return inst.name.clone();
@@ -269,7 +259,7 @@ pub(in crate::tui::app) fn resolve_chain_spot_token(
     store: &InstrumentStore,
     underlying: &str,
 ) -> Option<u32> {
-    if let Some(symbol) = chain_spot_symbol(underlying) {
+    if let Some(symbol) = crate::instruments::index_symbol(underlying) {
         return store
             .resolve(symbol, Some("NSE"), 10)
             .into_iter()

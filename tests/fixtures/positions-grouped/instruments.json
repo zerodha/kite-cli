@@ -1,0 +1,74 @@
+[
+  {
+    "instrument_token": 14620418,
+    "tradingsymbol": "NIFTY25JULFUT",
+    "name": "NIFTY",
+    "exchange": "NFO",
+    "expiry_date": "2025-07-31",
+    "strike": null,
+    "tick_size": 0.05,
+    "lot_size": 75,
+    "instrument_type": "FUT",
+    "segment": "NFO-FUT"
+  },
+  {
+    "instrument_token": 112000001,
+    "tradingsymbol": "CRUDEOIL25JULFUT",
+    "name": "CRUDEOIL",
+    "exchange": "MCX",
+    "expiry_date": "2025-07-21",
+    "strike": null,
+    "tick_size": 0.05,
+    "lot_size": 1,
+    "instrument_type": "FUT",
+    "segment": "MCX-FUT"
+  },
+  {
+    "instrument_token": 11900001,
+    "tradingsymbol": "NIFTY2571725000CE",
+    "name": "NIFTY",
+    "exchange": "NFO",
+    "expiry_date": "2025-07-17",
+    "strike": null,
+    "tick_size": 0.05,
+    "lot_size": 75,
+    "instrument_type": "CE",
+    "segment": "NFO-OPT"
+  },
+  {
+    "instrument_token": 11900002,
+    "tradingsymbol": "NIFTY2571725000PE",
+    "name": "NIFTY",
+    "exchange": "NFO",
+    "expiry_date": "2025-07-17",
+    "strike": null,
+    "tick_size": 0.05,
+    "lot_size": 75,
+    "instrument_type": "PE",
+    "segment": "NFO-OPT"
+  },
+  {
+    "instrument_token": 11900003,
+    "tradingsymbol": "BANKNIFTY25JUL57000PE",
+    "name": "BANKNIFTY",
+    "exchange": "NFO",
+    "expiry_date": "2025-07-31",
+    "strike": null,
+    "tick_size": 0.05,
+    "lot_size": 35,
+    "instrument_type": "PE",
+    "segment": "NFO-OPT"
+  },
+  {
+    "instrument_token": 408065,
+    "tradingsymbol": "INFY",
+    "name": "INFOSYS",
+    "exchange": "NSE",
+    "expiry_date": null,
+    "strike": null,
+    "tick_size": 0.05,
+    "lot_size": 1,
+    "instrument_type": "EQ",
+    "segment": "NSE"
+  }
+]

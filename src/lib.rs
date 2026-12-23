@@ -5,5 +5,6 @@ pub mod cli;
 pub mod commands;
 pub mod instruments;
 pub mod orders;
+pub mod positions;
 pub mod tui;
 pub mod util;

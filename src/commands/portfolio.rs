@@ -3,21 +3,23 @@ use crate::app::output::Output;
 use crate::app::render::{self, Cell, Col, Doc, Table};
 use crate::app::runtime::Runtime;
 use crate::cli::PortfolioCommands;
+use crate::instruments;
+use crate::positions::PositionGrouping;
 use crate::util::wire_value;
 use anyhow::Result;
 
 pub async fn handle(rt: &Runtime, command: PortfolioCommands) -> Result<Output> {
-    let renderer = match &command {
-        PortfolioCommands::Holdings => holdings,
-        PortfolioCommands::Positions => render::positions,
-        PortfolioCommands::Auctions | PortfolioCommands::Convert(_) => auctions,
-    };
-    let value = match command {
-        PortfolioCommands::Holdings => rt.with_session(|api| api.holdings().raw()).await?,
-        PortfolioCommands::Positions => rt.with_session(|api| api.positions().raw()).await?,
+    match command {
+        PortfolioCommands::Holdings => {
+            let value = rt.with_session(|api| api.holdings().raw()).await?;
+            Ok(Output::view(value, holdings))
+        }
+        PortfolioCommands::Positions(args) => positions(rt, args.group_by).await,
         PortfolioCommands::Auctions => {
-            rt.with_session(|api| api.auction_instruments().raw())
-                .await?
+            let value = rt
+                .with_session(|api| api.auction_instruments().raw())
+                .await?;
+            Ok(Output::view(value, auctions))
         }
         PortfolioCommands::Convert(args) => {
             let params = kiteconnect::ConvertPositionParams::new(
@@ -29,17 +31,36 @@ pub async fn handle(rt: &Runtime, command: PortfolioCommands) -> Result<Output> 
                 wire_value(&args.transaction_type)?,
                 args.quantity,
             );
-            return send_unless_dry_run(
+            send_unless_dry_run(
                 rt,
                 &args.confirm,
                 |api| api.convert_position(params.clone()),
                 "convert the position",
                 "Position conversion submitted",
             )
-            .await;
+            .await
         }
+    }
+}
+
+async fn positions(rt: &Runtime, group_by: Option<PositionGrouping>) -> Result<Output> {
+    let value = rt.with_session(|api| api.positions().raw()).await?;
+    let has_rows = ["net", "day"]
+        .iter()
+        .any(|key| value[key].as_array().is_some_and(|rows| !rows.is_empty()));
+    let Some(grouping) = group_by.filter(|_| !rt.json && has_rows) else {
+        return Ok(Output::view(value, |value, doc| {
+            render::positions(value, None, doc);
+        }));
     };
-    Ok(Output::view(value, renderer))
+    let store = instruments::load(&rt.app_uuid()?).await;
+    Ok(Output::view(value, move |value, doc| match store {
+        Ok(store) => render::positions(value, Some((&store, grouping)), doc),
+        Err(err) => {
+            render::positions(value, None, doc);
+            doc.warn(&format!("positions are not grouped: {err}"));
+        }
+    }))
 }
 
 fn auctions(value: &serde_json::Value, doc: &mut Doc) {

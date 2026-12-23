@@ -267,7 +267,7 @@ pub fn draw_positions_pane(
         table,
         &layout,
         TableRows {
-            selected: Some(list.selected),
+            selected: list.selected,
             count,
             viewport: Some(list.viewport),
         },

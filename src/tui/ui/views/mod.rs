@@ -51,7 +51,7 @@ pub fn draw_orders_leaf(frame: &mut Frame, area: Rect, app: &App, pane: PaneId, 
         return;
     };
     let list = BookList {
-        selected: app.pane_row(pane),
+        selected: app.selected_order_row(pane, &display),
         sort: instance.list.sort(),
         display: &display,
         viewport: instance.list.viewport(),
@@ -74,7 +74,7 @@ pub fn draw_positions_leaf(frame: &mut Frame, area: Rect, app: &App, pane: PaneI
         return;
     };
     let list = BookList {
-        selected: app.pane_row(pane),
+        selected: Some(app.pane_row(pane)),
         sort: instance.sort(),
         display: &display,
         viewport: instance.viewport(),
@@ -97,7 +97,7 @@ pub fn draw_holdings_leaf(frame: &mut Frame, area: Rect, app: &App, pane: PaneId
         return;
     };
     let list = BookList {
-        selected: app.pane_row(pane),
+        selected: Some(app.pane_row(pane)),
         sort: instance.sort(),
         display: &display,
         viewport: instance.viewport(),
@@ -117,7 +117,7 @@ pub fn draw_holdings_leaf(frame: &mut Frame, area: Rect, app: &App, pane: PaneId
 pub fn draw_mf_leaf(frame: &mut Frame, area: Rect, app: &App, pane: PaneId, focused: bool) {
     let display = app.mf_display_order();
     let list = BookList {
-        selected: app.mf_display_row(&display),
+        selected: Some(app.mf_display_row(&display)),
         sort: app.books.mf.sort(),
         display: &display,
         viewport: app.books.mf.viewport(),
@@ -129,7 +129,7 @@ pub fn draw_mf_leaf(frame: &mut Frame, area: Rect, app: &App, pane: PaneId, focu
 pub fn draw_gtt_leaf(frame: &mut Frame, area: Rect, app: &App, pane: PaneId, focused: bool) {
     let display = app.gtts_display_order();
     let list = BookList {
-        selected: app.gtts_display_row(&display),
+        selected: Some(app.gtts_display_row(&display)),
         sort: app.books.gtt.sort(),
         display: &display,
         viewport: app.books.gtt.viewport(),
@@ -141,7 +141,7 @@ pub fn draw_gtt_leaf(frame: &mut Frame, area: Rect, app: &App, pane: PaneId, foc
 pub fn draw_alerts_leaf(frame: &mut Frame, area: Rect, app: &App, pane: PaneId, focused: bool) {
     let display = app.alerts_display_order();
     let list = BookList {
-        selected: app.alerts_display_row(&display),
+        selected: Some(app.alerts_display_row(&display)),
         sort: app.books.alerts.sort(),
         display: &display,
         viewport: app.books.alerts.viewport(),
@@ -697,7 +697,7 @@ mod pane_input_tests {
             app,
             &BookList {
                 focus: true,
-                selected,
+                selected: Some(selected),
                 sort: app.books.portfolio_positions.sort(),
                 display: &display,
                 viewport: app.books.portfolio_positions.viewport(),

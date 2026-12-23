@@ -55,7 +55,7 @@ impl<'a> PaneHits<'a> {
 }
 
 pub struct BookList<'a, S> {
-    pub selected: usize,
+    pub selected: Option<usize>,
     pub sort: S,
     pub display: &'a [usize],
     pub viewport: &'a Cell<usize>,

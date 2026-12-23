@@ -350,7 +350,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 "Reading it",
                 vec![b(
                     "TREND",
-                    "the LTP over the last 5 minutes, one bar per 30 seconds; blank until 4 bars are in; a narrow pane hides it first, z shows it",
+                    "the LTP over the last 5 minutes, one bar per 30 seconds; blank until 4 bars are in and while the market is closed; hidden first in a narrow pane or beside a long symbol, z makes room",
                 )],
             ),
             group(
@@ -365,7 +365,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 "Links",
                 vec![b(
                     "chart and depth",
-                    "the two panes beside this list follow the row selected here, and nothing else: moving a row in Orders retargets neither",
+                    "the two panes beside this list follow the row selected here, and nothing else: moving a row in Open orders retargets neither",
                 )],
             ),
             seam_group(),

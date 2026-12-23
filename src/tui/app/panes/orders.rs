@@ -114,13 +114,8 @@ impl App {
             _ => {}
         }
         let Some(order) = self.selected_order_in(pane).cloned() else {
-            if matches!(key.code, KeyCode::Enter | KeyCode::Char('x' | 'm'))
-                && !self.orders_order_in(pane).is_empty()
-            {
-                self.toast(
-                    ToastLevel::Error,
-                    "the selected order left this list, select another".to_string(),
-                );
+            if matches!(key.code, KeyCode::Enter | KeyCode::Char('x' | 'm')) {
+                self.refuse_lost_order(pane);
             }
             return;
         };
@@ -153,6 +148,15 @@ impl App {
         }
     }
 
+    pub(in crate::tui::app) fn refuse_lost_order(&mut self, pane: PaneId) {
+        if !self.orders_order_in(pane).is_empty() {
+            self.toast(
+                ToastLevel::Error,
+                "the selected order left this list, select another".to_string(),
+            );
+        }
+    }
+
     pub fn orders_order_in(&self, pane: PaneId) -> Vec<usize> {
         let Some(instance) = self.orders_pane_of(pane) else {
             return Vec::new();
@@ -169,7 +173,16 @@ impl App {
         })
     }
 
-    pub fn selected_order_in(&self, pane: PaneId) -> Option<&Order> {
+    /// The highlighted row of `order`, which is what [`Self::orders_order_in`]
+    /// returned for `pane`.
+    pub fn selected_order_row(&self, pane: PaneId, order: &[usize]) -> Option<usize> {
+        let orders = self.orders.as_deref().unwrap_or_default();
+        self.orders_pane_of(pane)?
+            .list
+            .target_row(order, |i| orders.get(i).map(order_key))
+    }
+
+    pub(in crate::tui::app) fn selected_order_in(&self, pane: PaneId) -> Option<&Order> {
         let instance = self.orders_pane_of(pane)?;
         let order = self.orders_order_in(pane);
         let orders = self.orders.as_deref().unwrap_or_default();

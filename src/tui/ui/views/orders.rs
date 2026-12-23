@@ -138,8 +138,7 @@ pub fn draw_orders_pane(
     chart: &InlineChartInput<'_>,
     hits: &PaneHits<'_>,
 ) {
-    let open_only = lists_only_open_orders(hits.owner());
-    let name = if open_only { "Open orders" } else { "Orders" };
+    let name = hits.owner().title();
     let Some(orders) = loaded(
         frame,
         area,
@@ -150,23 +149,44 @@ pub fn draw_orders_pane(
     ) else {
         return;
     };
-    let display = list.display;
-    if display.is_empty() {
+
+    let split = chart_split(area, &app.splits, chart.open);
+    if list.display.is_empty() {
         state_body(
             frame,
-            area,
+            split.table,
             list.panel(name),
             ui::MessageTone::Normal,
             "No open orders",
             None,
             Some("5 All of today's orders"),
         );
-        return;
+    } else {
+        draw_orders_table(frame, split.table, app, orders, list, hits);
     }
-    let listed = || display.iter().map(|&natural| &orders[natural]);
+    if let Some(chart_area) = split.chart {
+        draw_chart_panel(
+            frame,
+            chart_area,
+            app,
+            chart.target,
+            chart.chart,
+            list.focus && split.chart_only(),
+            hits,
+        );
+    }
+    split.push_divider(app, area);
+}
 
-    let split = chart_split(area, &app.splits, chart.open);
-    let (content_area, chart_area) = (split.table, split.chart);
+fn draw_orders_table(
+    frame: &mut Frame,
+    content_area: Rect,
+    app: &App,
+    orders: &[Order],
+    list: &BookList<'_, OrdersSort>,
+    hits: &PaneHits<'_>,
+) {
+    let listed = || list.display.iter().map(|&natural| &orders[natural]);
     let targets = orders_sort_targets();
     let mut cols = columns::sort_floors(&ORD_COLS, &ORD_LABELS, &targets.map(|(idx, _)| idx));
     columns::floor_to_cells(
@@ -203,8 +223,9 @@ pub fn draw_orders_pane(
 
     let (header, marked) =
         columns::fit_header_sorted(&fit, &layout, &ORD_LABELS, orders_header_sort(list.sort));
-    let title = if open_only {
-        format!("{name} ({})", display.len())
+    let name = hits.owner().title();
+    let title = if lists_only_open_orders(hits.owner()) {
+        format!("{name} ({})", list.display.len())
     } else {
         name.to_string()
     };
@@ -222,25 +243,13 @@ pub fn draw_orders_pane(
         &layout,
         TableRows {
             // Nothing is highlighted once the selected order leaves the list,
-            // because `x`, `m` and `Enter` act on no row until one is chosen.
-            selected: app.selected_order_in(hits.owner()).map(|_| list.selected),
-            count: display.len(),
+            // because the order keys act on no row until one is chosen.
+            selected: list.selected,
+            count: list.display.len(),
             viewport: Some(list.viewport),
         },
         hits,
     );
-    if let Some(chart_area) = chart_area {
-        draw_chart_panel(
-            frame,
-            chart_area,
-            app,
-            chart.target,
-            chart.chart,
-            list.focus && split.chart_only(),
-            hits,
-        );
-    }
-    split.push_divider(app, area);
 }
 
 #[cfg(test)]

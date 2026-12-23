@@ -222,7 +222,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(panes, ["Watch", "Chart", "Depth", "Orders"]);
+        assert_eq!(panes, ["Watch", "Chart", "Depth", "Open orders"]);
 
         let hidden = trading.iter().find_map(|row| match (row.item(), row) {
             (Some(ExecItem::FocusPane(PaneId::TradingDepth)), PaletteRow::Item { key, .. }) => {

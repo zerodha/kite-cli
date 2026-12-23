@@ -153,8 +153,15 @@ pub fn draw_watch_pane(
 const WATCH_SYM_MIN: u16 = 12;
 const WATCH_SYM_MAX: u16 = 24;
 const WATCH_BELL_W: u16 = 3;
-const WATCH_TREND_W: u16 = 10;
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the fixed sample count is far below u16::MAX"
+)]
+const WATCH_TREND_W: u16 = SAMPLES as u16;
 const TREND_MIN_POINTS: usize = 4;
+/// A trend spanning less than this share of the price is not stretched to the
+/// full height, so a one-paisa flicker does not look like a real move.
+const TREND_MIN_SPAN: f64 = 0.002;
 
 pub(super) const WATCH_COLS: [FitCol; 8] = [
     col(WATCH_SYM_MIN, 0), // SYMBOL
@@ -184,7 +191,8 @@ const WATCH_HIGH: usize = 4;
 const WATCH_LOW: usize = 5;
 const WATCH_TREND: usize = 7;
 
-/// One bar per sample, scaled between the lowest and highest price shown.
+/// One bar per sample, scaled between the lowest and highest price shown. A
+/// quiet trend stays around the middle bar.
 /// `None` until there are enough samples to show a direction.
 fn sparkline(trail: &Trail) -> Option<String> {
     let known = || trail.iter().copied().filter(|price| !price.is_nan());
@@ -192,21 +200,25 @@ fn sparkline(trail: &Trail) -> Option<String> {
         return None;
     }
     let low = known().fold(f64::INFINITY, f64::min);
-    let span = known().fold(f64::NEG_INFINITY, f64::max) - low;
+    let high = known().fold(f64::NEG_INFINITY, f64::max);
+    let (base, span) = if high - low < low * TREND_MIN_SPAN {
+        let span = low * TREND_MIN_SPAN;
+        (f64::midpoint(low, high) - span * 3.0 / 7.0, span)
+    } else {
+        (low, high - low)
+    };
     let mut bars = String::with_capacity(SAMPLES * VBLOCKS[0].len());
     for &price in trail {
         bars.push_str(if price.is_nan() {
             " "
-        } else if span > 0.0 {
+        } else {
             #[expect(
                 clippy::cast_possible_truncation,
                 clippy::cast_sign_loss,
                 reason = "a price inside the span scales to 0..=7"
             )]
-            let level = ((price - low) / span * 7.0).round() as usize;
+            let level = ((price - base) / span * 7.0).round() as usize;
             VBLOCKS[level]
-        } else {
-            VBLOCKS[3]
         });
     }
     Some(bars)
@@ -641,7 +653,7 @@ mod watch_flash_render_tests {
         });
         for (epoch, price) in (0..).step_by(30).zip(prices) {
             app.on_event(AppEvent::Ws(TickerEvent::Ticks(vec![tick(*price)])));
-            app.price_trails.sample(epoch, true, &app.ticks);
+            app.price_trails.sample(epoch, &app.ticks, |_| true);
         }
         let mut terminal = Terminal::new(TestBackend::new(width, 4)).unwrap();
         terminal
@@ -686,6 +698,14 @@ mod watch_flash_render_tests {
 
         let rows = trend_rows(120, "INFY", &[250.0; 10]);
         assert_eq!(bars(&rows[1]), "▄▄▄▄▄▄▄▄▄▄", "an unchanged price is level");
+    }
+
+    #[test]
+    fn a_flicker_of_one_paisa_is_drawn_level_and_a_real_move_is_not() {
+        let trend = |prices: &[f64]| bars(&trend_rows(120, "INFY", prices)[1]);
+        assert_eq!(trend(&[100.0, 100.01, 100.0, 100.01]), "▄▄▄▄");
+        assert_eq!(trend(&[100.0, 100.1, 100.0, 100.1]), "▂▆▂▆");
+        assert_eq!(trend(&[100.0, 103.0, 100.0, 103.0]), "▁█▁█");
     }
 
     #[test]

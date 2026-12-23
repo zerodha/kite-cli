@@ -245,6 +245,7 @@ impl App {
             .target()
             .map(|target| target.row_identity.clone())
         else {
+            self.publish_chart_target();
             return;
         };
         let still_there = match pane {

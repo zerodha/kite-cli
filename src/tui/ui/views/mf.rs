@@ -144,7 +144,7 @@ pub fn draw_mf_pane(
         table,
         &layout,
         TableRows {
-            selected: Some(list.selected),
+            selected: list.selected,
             count: mf.len(),
             viewport: Some(list.viewport),
         },

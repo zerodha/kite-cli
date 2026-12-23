@@ -22,6 +22,7 @@ impl App {
 
     pub(in crate::tui::app) fn toggle_selected_order_mark(&mut self, pane: PaneId) {
         let Some(order) = self.selected_order_in(pane) else {
+            self.refuse_lost_order(pane);
             return;
         };
         if !data::order_is_open(order) {
@@ -384,6 +385,13 @@ mod tests {
             app.toasts().back().expect("a refusal").text,
             "the selected order left this list, select another"
         );
+        let refusals = app.toasts().len();
+        app.on_key(char_key(' '));
+        assert_eq!(app.toasts().len(), refusals + 1, "Space says so too");
+        assert_eq!(
+            app.toasts().back().expect("a refusal").text,
+            "the selected order left this list, select another"
+        );
         let text = screen(&app, W, H);
         assert!(text.contains("> Open orders (2)"), "{text}");
         assert!(!text.contains('▶'), "no row looks selected:\n{text}");
@@ -398,6 +406,32 @@ mod tests {
         let text = screen(&app, W, H);
         assert!(text.contains("No open orders"), "{text}");
         assert_eq!(cancel_ids(&mut app), [""; 0]);
+    }
+
+    #[tokio::test]
+    async fn an_order_placed_after_the_list_empties_is_selected_with_its_chart() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, _events) = mock_app(&server);
+        app.set_workspace(Preset::Trading);
+        app.focus_pane_for_test(PaneId::TradingOrders);
+        let mut first = sample_order("OPEN");
+        first.order_id = "FIRST".into();
+        app.on_data(DataEvent::Orders(Ok(vec![first.clone()])));
+        app.on_key(char_key('c'));
+
+        first.status = "COMPLETE".into();
+        app.on_data(DataEvent::Orders(Ok(vec![first.clone()])));
+        let text = screen(&app, W, H);
+        assert!(text.contains("No open orders"), "{text}");
+        assert!(text.contains("Chart unavailable for this row"), "{text}");
+
+        let mut second = sample_order("OPEN");
+        second.order_id = "SECOND".into();
+        second.tradingsymbol = "TCS".into();
+        app.on_data(DataEvent::Orders(Ok(vec![first, second])));
+        let text = screen(&app, W, H);
+        assert!(text.contains("NSE:TCS · 5m · Esc:close"), "{text}");
+        assert_eq!(cancel_ids(&mut app), ["SECOND"]);
     }
 
     #[test]

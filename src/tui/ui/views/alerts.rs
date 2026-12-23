@@ -89,8 +89,8 @@ fn selected_alert_with_detail<'a>(
     alerts: &'a [Alert],
     list: &BookList<'_, AlertsSort>,
 ) -> Option<&'a Alert> {
-    list.display
-        .get(list.selected)
+    list.selected
+        .and_then(|row| list.display.get(row))
         .and_then(|&natural| alerts.get(natural))
         .filter(|alert| {
             !alert_reason(alert).is_empty()
@@ -362,7 +362,7 @@ pub fn draw_alerts_pane(
         table,
         &layout,
         TableRows {
-            selected: Some(list.selected),
+            selected: list.selected,
             count: alerts.len(),
             viewport: Some(list.viewport),
         },

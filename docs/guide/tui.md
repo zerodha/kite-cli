@@ -110,13 +110,13 @@ Each workspace consists of a fixed arrangement of panes. Every pane maintains it
 | Key | Workspace | Panes |
 | --- | --- | --- |
 | `1` | **Overview** | Positions and Holdings snapshots, Indices, Movers |
-| `2` | **Trading** | Watch on the left; Chart above Depth and Orders on the right |
+| `2` | **Trading** | Watch on the left; Chart above Depth and Open orders on the right |
 | `3` | **Portfolio** | Positions above Mutual Funds (MF) on the left; Holdings above Funds on the right |
 | `4` | **Option Chain** | Option Chain on the left; underlying spot Chart on the right |
 | `5` | **Orders** | Orders on the left; GTT above Alerts on the right |
 | `6` | **IPO & Bids** | Bids |
 
-The **Orders** pane in the Trading workspace and the **Orders** pane in the Orders workspace read the same order book as two independent views. The Trading pane lists only open and pending orders, under the title `Open orders (N)`. The Orders workspace lists all of today's orders. Sorting, marking, or scrolling one does not affect the other.
+The **Open orders** pane in the Trading workspace and the **Orders** pane in the Orders workspace read the same order book as two independent views. Open orders lists only open and pending orders. The Orders workspace lists all of today's orders. Sorting, marking, or scrolling one does not affect the other.
 
 ### Overview
 
@@ -129,11 +129,11 @@ The default workspace at session start. It is strictly read-only.
 - **Account summary strip:** Shows item counts such as `Positions 12 (5 open)`, `Orders 3 (1 open)`, `Holdings 40`, and `GTT 2`. On narrower terminals, this condenses to `Pos 5/12  Ord 1/3  Hold 40  GTT 2` (`open/total`). Counts that have not finished loading display `?`, never `0`.
 - **Responsive layout:** With 28 or more rows, the summary tiles and account strip render with borders; with fewer rows, borders compact to give more vertical space to the snapshots. Below 12 rows or 70 columns, Indices and Movers are hidden and only the focused snapshot is drawn (`[`/`]` or `Tab` switches between them).
 
-### Trading: Watch, Chart, Depth, Orders
+### Trading: Watch, Chart, Depth, Open orders
 
 **Watch** displays your active watchlist: symbol, LTP, day change (`%` and absolute), high, low, volume, and trend. Prices flash green or red as ticks arrive.
 
-- **Trend:** `TREND` is a sparkline of the LTP over the last 5 minutes, one bar per 30 seconds, scaled between the lowest and highest price it shows. It uses only prices received since the TUI started, so it stays blank until it has 4 bars, and time without a live ticker is a gap. It is the first column hidden in a narrow pane; press `z` to zoom.
+- **Trend:** `TREND` is a sparkline of the LTP over the last 5 minutes, one bar per 30 seconds, scaled between the lowest and highest price it shows. A range under 0.2% of the price is not stretched to full height. It uses only prices received since the TUI started, so it stays blank until it has 4 bars. Time without a live ticker, time while the exchange is closed, and time spent on another watchlist are gaps. It is the first column hidden in a narrow pane, or when it would clip a symbol; press `z` to zoom.
 - **Add and remove:** Press `/` to search and add an instrument (see [Instrument search](#instrument-search)). Press `d` to remove the selected row. Both actions are sent to your Kite account immediately without confirmation, and the row updates once Kite confirms the change.
 - **Manage lists and order:** Press `[` and `]` to switch between watchlists. Press `w` to open the command palette pre-filled with `wl ` to switch or create a list. Press `J` and `K` to move the selected row down or up within its group. See [Watchlists](#watchlists).
 - **Tickets and alerts:** Press `b` or `s` to open the order ticket, `g` for the GTT ticket, or `a` for the price-alert form on the selected instrument.
@@ -141,15 +141,15 @@ The default workspace at session start. It is strictly read-only.
 - **Alert indicator:** A bell icon (`🔔`) next to a symbol indicates one or more price alerts on that instrument—rendered in the warning colour while at least one alert is enabled, and dimmed when all alerts for that symbol are disabled.
 - **Indices:** Index rows (such as `NSE:NIFTY 50`) stream price ticks without volume or market depth. Attempting to open an order or GTT ticket on an index is rejected with `indices are not tradable`.
 
-**Chart** and **Depth** always track the instrument selected in **Watch**. Moving the cursor in the **Orders** pane does not change the charted or depth instrument.
+**Chart** and **Depth** always track the instrument selected in **Watch**. Moving the cursor in the **Open orders** pane does not change the charted or depth instrument.
 
 - **Chart:** Renders historical and live candlesticks for the selected watchlist row. See [Chart](#chart).
 - **Depth:** Renders the 5-level bid and ask ladder (price, quantity, order count) along with lower circuit (`LC`) and upper circuit (`UC`) limits beneath the bid and ask totals.
 - **Full-screen Depth & Quote:** Pressing `Enter` or `z` on Depth expands it to fill the workspace and adds a quote summary above the ladder: OHLC values plus visual range bars for circuit limits and the day's high-low range (plus the 52-week range once the `1D` chart interval has been loaded for that instrument). Press `Enter` or `z` again to restore the split layout.
 
-**Orders** shows your open and pending orders: timestamp, symbol, side, order type, product, quantity (`filled/total`), price, trigger price, and status (colour-coded by status). Orders are listed newest first. An order leaves the pane when it completes, is cancelled, or is rejected; press `5` for the Orders workspace, which lists all of today's orders.
+**Open orders** shows your open and pending orders: timestamp, symbol, side, order type, product, quantity (`filled/total`), price, trigger price, and status (colour-coded by status). Orders are listed newest first. An order leaves the pane when it completes, is cancelled, or is rejected; press `5` for the Orders workspace, which lists all of today's orders.
 
-- **When the selected order leaves:** The pane highlights nothing, and `x`, `m`, and `Enter` ask you to select another order. They never move to the next order on their own.
+- **When the selected order leaves:** The pane highlights nothing, and `x`, `m`, `Space`, and `Enter` ask you to select another order. They never move to the next order on their own. Once the pane has been empty, the next order to arrive is selected.
 - **Cancel:** Press `x` to cancel the selected open order after confirmation. Press `Space` to mark individual open orders or `Ctrl-A` to mark all open orders, then press `x` to cancel the marked batch.
 - **Modify:** Press `m` on an open order to open the order ticket in modify mode.
 - **Inspect and sort:** Press `Enter` to view full order details and state history. Press `S` to cycle the sort order (`time`, `status`, `symbol`). Press `c` to open an inline candlestick chart for the order's instrument.
@@ -191,7 +191,7 @@ Builds a call/put strike ladder for a single underlying and expiry using the cac
 
 ### Orders: Orders, GTT, Alerts
 
-- **Orders:** All of today's orders, including completed, cancelled, and rejected ones, with the same shortcuts and batch cancellation controls as the Trading workspace's Orders pane. Open orders are sorted ahead of completed orders at the same timestamp.
+- **Orders:** All of today's orders, including completed, cancelled, and rejected ones, with the same shortcuts and batch cancellation controls as the Trading workspace's Open orders pane. Open orders are sorted ahead of completed orders at the same timestamp.
 - **GTT:** Lists all Good Till Triggered rules on your account. Press `m` on an `active` trigger to modify it in the GTT ticket. Press `x` to delete the selected trigger after confirmation. Press `S` to cycle the sort order. The pane refreshes every 60 seconds. New GTT triggers are created with `g` from the Watch or Holdings panes.
 - **Alerts:** Lists all server-side price alerts on your Kite account: name, symbol, condition, status, disable reason (if disabled by Kite), trigger count, alert type (`SIMPLE` or `ATO n` for an Alert-to-Order with `n` basket items), and creation date. Selecting an `ATO` alert displays its basket of orders in a sub-panel below the table. See [Price alerts](#price-alerts).
 

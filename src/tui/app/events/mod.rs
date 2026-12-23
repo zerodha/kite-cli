@@ -1,6 +1,7 @@
 mod results;
 mod websocket;
 
+use super::charts::now_epoch;
 use super::panes::chain::today_ist;
 use super::{App, Book, Modal, ToastLevel};
 use crate::tui::bids;
@@ -17,6 +18,7 @@ impl App {
             AppEvent::Shutdown => self.should_quit = true,
             AppEvent::Mouse(mouse) => self.on_mouse(mouse),
             AppEvent::Timer => {
+                self.sample_prices(now_epoch());
                 self.tick_candles();
                 self.recenter_chain();
                 let today = today_ist();
@@ -364,6 +366,39 @@ mod tests {
                 assert!(toasts.is_empty(), "{toasts:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_trend_takes_only_this_connections_prices_in_market_hours() {
+        use super::super::test_support::ltp_tick;
+        const WEDNESDAY_0930: u64 = 1_791_345_600;
+        const EVENING: u64 = WEDNESDAY_0930 + 9 * 3600;
+        let mut app = test_app();
+        app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+            "NSE", "NSE", "INFY", 408_065,
+        )])));
+        let newest = |app: &super::super::App| {
+            app.price_trails
+                .get(408_065)
+                .map(|trail| trail[9])
+                .filter(|price| !price.is_nan())
+        };
+        let price = |ltp| AppEvent::Ws(TickerEvent::Ticks(vec![ltp_tick(408_065, ltp)]));
+
+        app.on_event(price(1520.5));
+        app.sample_prices(WEDNESDAY_0930);
+        assert_eq!(newest(&app), None, "the ticker is not connected");
+
+        app.on_event(AppEvent::Ws(TickerEvent::Connected));
+        app.sample_prices(WEDNESDAY_0930 + 30);
+        assert_eq!(newest(&app), None, "the price is from before the reconnect");
+
+        app.on_event(price(1521.0));
+        app.sample_prices(WEDNESDAY_0930 + 60);
+        assert_eq!(newest(&app), Some(1521.0));
+
+        app.sample_prices(EVENING);
+        assert_eq!(newest(&app), None, "NSE is closed");
     }
 
     #[test]

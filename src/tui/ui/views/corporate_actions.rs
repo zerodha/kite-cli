@@ -90,7 +90,7 @@ pub(super) fn draw_corporate_action_table(
         table,
         &layout,
         TableRows {
-            selected,
+            selected: Some(selected),
             count: rows.len(),
             viewport,
         },

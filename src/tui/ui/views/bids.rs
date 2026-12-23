@@ -1,4 +1,4 @@
-use super::book_state::{BookState, focus_book_state};
+use super::book_state::{BookState, book_state};
 use super::table::right_styled;
 use super::{
     draw_auctions, draw_corporate_action_table, draw_gsec_table, draw_ipo_applications,
@@ -146,7 +146,7 @@ pub fn draw_bids_pane(
         return;
     }
     if let Some(error) = app.bids.error(section) {
-        focus_book_state(
+        book_state(
             frame,
             body,
             section.title(),
@@ -156,7 +156,7 @@ pub fn draw_bids_pane(
         return;
     }
     let Some(rows) = app.bids.instruments(section) else {
-        focus_book_state(frame, body, section.title(), BookState::Unknown, focused);
+        book_state(frame, body, section.title(), BookState::Unknown, focused);
         return;
     };
     if rows.is_empty()
@@ -167,7 +167,7 @@ pub fn draw_bids_pane(
                 .as_deref()
                 .is_none_or(<[bids::Application]>::is_empty))
     {
-        focus_book_state(
+        book_state(
             frame,
             body,
             section.title(),
@@ -183,7 +183,7 @@ pub fn draw_bids_pane(
             Layout::vertical([Constraint::Min(0), Constraint::Length(0)]).areas(body)
         };
         if rows.is_empty() {
-            focus_book_state(
+            book_state(
                 frame,
                 instruments,
                 "IPO instruments",
@@ -229,21 +229,21 @@ fn draw_bid_applications_pane(
     const TITLE: &str = "IPO applications";
     let focused = list.focused;
     if let Some(error) = app.bids.applications_error.as_deref() {
-        focus_book_state(frame, area, TITLE, BookState::Failed(error), focused);
+        book_state(frame, area, TITLE, BookState::Failed(error), focused);
         return;
     }
     match app.bids.applications.as_deref() {
         Some(applications) if !applications.is_empty() => {
             draw_ipo_applications(frame, area, applications, list, hits);
         }
-        Some(_) => focus_book_state(
+        Some(_) => book_state(
             frame,
             area,
             TITLE,
             BookState::Empty("No IPO applications"),
             focused,
         ),
-        None => focus_book_state(frame, area, TITLE, BookState::Unknown, focused),
+        None => book_state(frame, area, TITLE, BookState::Unknown, focused),
     }
 }
 

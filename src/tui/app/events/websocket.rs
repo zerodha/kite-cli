@@ -122,6 +122,21 @@ impl App {
         }
     }
 
+    pub(in crate::tui::app) fn sample_prices(&mut self, epoch: u64) {
+        let connected = self.ws_state == WsState::Connected;
+        self.price_trails.sample(epoch, &self.ticks, |token| {
+            connected
+                && !self.stale_ltps.contains(&token)
+                && self
+                    .instruments
+                    .as_ref()
+                    .and_then(|store| store.by_token(token))
+                    .is_some_and(|instrument| {
+                        format::exchange_session_open(&instrument.exchange, epoch)
+                    })
+        });
+    }
+
     pub fn tick(&self, token: u32) -> Option<&Tick> {
         self.ticks.get(&token)
     }

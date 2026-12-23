@@ -111,11 +111,9 @@ impl App {
                 let orders = self.orders.as_deref().unwrap_or_default();
                 self.books
                     .orders
-                    .list
                     .reconcile(&order, |i| orders.get(i).map(order_key));
                 self.books
                     .trading_orders
-                    .list
                     .reconcile(&trading, |i| orders.get(i).map(order_key));
             }
             Book::Holdings => {

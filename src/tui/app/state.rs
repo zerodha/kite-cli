@@ -8,6 +8,7 @@ use crate::tui::event::AppEvent;
 use crate::tui::event::WsState;
 use crate::tui::notes::Pad;
 use crate::tui::pane_state::{self, ChartBinding, ChartId, ChartPane};
+use crate::tui::price_trail::PriceTrails;
 use crate::tui::settings::{self, Settings};
 use crate::tui::ui;
 use crate::tui::workspace::{PaneId, Preset, Workspaces};
@@ -72,6 +73,7 @@ impl App {
             ticks: HashMap::new(),
             stale_ltps: HashSet::new(),
             flash: HashMap::new(),
+            price_trails: PriceTrails::default(),
             watch,
             notes,
             #[cfg(test)]

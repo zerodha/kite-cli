@@ -107,11 +107,15 @@ impl<K: PartialEq, S> ListPane<K, S> {
     }
 
     pub fn target(&self, order: &[usize], key: impl Fn(usize) -> Option<K>) -> Option<usize> {
+        self.target_row(order, key).map(|row| order[row])
+    }
+
+    /// The displayed row that keys act on. `None` once the chosen record has
+    /// left the list.
+    pub fn target_row(&self, order: &[usize], key: impl Fn(usize) -> Option<K>) -> Option<usize> {
         match &self.cursor {
-            Cursor::Unset => order
-                .get(self.row.min(order.len().saturating_sub(1)))
-                .copied(),
-            Cursor::Record(chosen) => position_of(order, chosen, key).map(|row| order[row]),
+            Cursor::Unset => (!order.is_empty()).then(|| self.row.min(order.len() - 1)),
+            Cursor::Record(chosen) => position_of(order, chosen, key),
             Cursor::Lost => None,
         }
     }
@@ -197,6 +201,16 @@ pub struct OrdersPane {
 }
 
 impl OrdersPane {
+    /// An emptied list has no row left to confuse with the lost order, so the
+    /// next order to arrive is selected. Other panes keep a lost cursor: their
+    /// lists can be empty for a moment while they reload.
+    pub fn reconcile(&mut self, order: &[usize], key: impl Fn(usize) -> Option<String>) {
+        self.list.reconcile(order, key);
+        if order.is_empty() && self.list.cursor == Cursor::Lost {
+            self.list.cursor = Cursor::Unset;
+        }
+    }
+
     pub fn is_marked(&self, order_id: &str) -> bool {
         self.marked.contains(order_id)
     }

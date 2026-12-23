@@ -245,6 +245,7 @@ impl App {
             .target()
             .map(|target| target.row_identity.clone())
         else {
+            self.publish_chart_target();
             return;
         };
         let still_there = match pane {
@@ -252,12 +253,12 @@ impl App {
                 .positions_net()
                 .iter()
                 .any(|position| position_identity(position) == identity),
-            PaneId::TradingOrders | PaneId::OrdersBook => self
-                .orders
-                .as_deref()
-                .unwrap_or_default()
-                .iter()
-                .any(|order| order_identity(order) == identity),
+            PaneId::TradingOrders | PaneId::OrdersBook => {
+                let orders = self.orders.as_deref().unwrap_or_default();
+                self.orders_order_in(pane)
+                    .into_iter()
+                    .any(|natural| order_identity(&orders[natural]) == identity)
+            }
             PaneId::PortfolioHoldings => self
                 .holdings
                 .as_deref()

@@ -3,8 +3,10 @@ use super::table::{TableRows, right, right_styled, selectable_table};
 use crate::tui::app::App;
 use crate::tui::format;
 use crate::tui::marketwatch;
+use crate::tui::price_trail::{SAMPLES, Trail};
 use crate::tui::ticks;
 use crate::tui::ui;
+use crate::tui::ui::chart::VBLOCKS;
 use crate::tui::ui::columns::{
     self, FitCol, col, fit_constraints, fit_header, fit_row, table_budget,
 };
@@ -151,8 +153,17 @@ pub fn draw_watch_pane(
 const WATCH_SYM_MIN: u16 = 12;
 const WATCH_SYM_MAX: u16 = 24;
 const WATCH_BELL_W: u16 = 3;
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the fixed sample count is far below u16::MAX"
+)]
+const WATCH_TREND_W: u16 = SAMPLES as u16;
+const TREND_MIN_POINTS: usize = 4;
+/// A trend spanning less than this share of the price is not stretched to the
+/// full height, so a one-paisa flicker does not look like a real move.
+const TREND_MIN_SPAN: f64 = 0.002;
 
-pub(super) const WATCH_COLS: [FitCol; 7] = [
+pub(super) const WATCH_COLS: [FitCol; 8] = [
     col(WATCH_SYM_MIN, 0), // SYMBOL
     col(11, 2),            // LTP
     col(8, 1),             // CHG%
@@ -160,9 +171,10 @@ pub(super) const WATCH_COLS: [FitCol; 7] = [
     col(10, 5),            // HIGH
     col(10, 6),            // LOW
     col(8, 4),             // VOL
+    col(WATCH_TREND_W, 7), // TREND
 ];
 
-pub(super) const WATCH_LABELS: [(&str, bool); 7] = [
+pub(super) const WATCH_LABELS: [(&str, bool); 8] = [
     ("SYMBOL", false),
     ("LTP", true),
     ("CHG%", true),
@@ -170,14 +182,58 @@ pub(super) const WATCH_LABELS: [(&str, bool); 7] = [
     ("HIGH", true),
     ("LOW", true),
     ("VOL", true),
+    ("TREND", false),
 ];
 
 const WATCH_LTP: usize = 1;
 const WATCH_CHG: usize = 3;
 const WATCH_HIGH: usize = 4;
 const WATCH_LOW: usize = 5;
+const WATCH_TREND: usize = 7;
 
-fn watch_columns(ticks: &[Option<&Tick>]) -> [FitCol; 7] {
+/// One bar per sample, scaled between the lowest and highest price shown. A
+/// quiet trend stays around the middle bar.
+/// `None` until there are enough samples to show a direction.
+fn sparkline(trail: &Trail) -> Option<String> {
+    let known = || trail.iter().copied().filter(|price| !price.is_nan());
+    if known().count() < TREND_MIN_POINTS {
+        return None;
+    }
+    let low = known().fold(f64::INFINITY, f64::min);
+    let high = known().fold(f64::NEG_INFINITY, f64::max);
+    let (base, span) = if high - low < low * TREND_MIN_SPAN {
+        let span = low * TREND_MIN_SPAN;
+        (f64::midpoint(low, high) - span * 3.0 / 7.0, span)
+    } else {
+        (low, high - low)
+    };
+    let mut bars = String::with_capacity(SAMPLES * VBLOCKS[0].len());
+    for &price in trail {
+        bars.push_str(if price.is_nan() {
+            " "
+        } else {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a price inside the span scales to 0..=7"
+            )]
+            let level = ((price - base) / span * 7.0).round() as usize;
+            VBLOCKS[level]
+        });
+    }
+    Some(bars)
+}
+
+fn trend_cell(app: &App, token: u32) -> Cell<'static> {
+    app.price_trails
+        .get(token)
+        .and_then(sparkline)
+        .map_or_else(Cell::default, |bars| {
+            Cell::from(Span::styled(bars, format::dim()))
+        })
+}
+
+fn watch_columns(ticks: &[Option<&Tick>]) -> [FitCol; 8] {
     let cells = |text: fn(&Tick) -> Option<String>| {
         ticks
             .iter()
@@ -222,19 +278,18 @@ fn draw_watch_table(
         .iter()
         .map(|item| app.tick(item.instrument_token))
         .collect();
-    let cols = watch_columns(&ticks);
-    let fit = columns::fit_columns(table_budget(area.width), 1, &cols);
-    let layout = columns::spread(
-        &fit,
-        &cols,
-        &[columns::text(
-            0,
-            columns::widest(labels.iter().map(|(label, bell)| {
-                format::display_width(label) + usize::from(bell.is_some()) * WATCH_BELL_W as usize
-            })),
-            WATCH_SYM_MAX,
-        )],
-    );
+    let mut cols = watch_columns(&ticks);
+    let symbol_w = columns::widest(labels.iter().map(|(label, bell)| {
+        format::display_width(label) + usize::from(bell.is_some()) * WATCH_BELL_W as usize
+    }));
+    let mut fit = columns::fit_columns(table_budget(area.width), 1, &cols);
+    let whole_symbol_w = symbol_w.min(WATCH_SYM_MAX);
+    if fit.shows(WATCH_TREND) && fit.flex(WATCH_SYM_MIN, WATCH_SYM_MAX) < whole_symbol_w {
+        // The trend never costs a symbol its last characters.
+        cols[WATCH_TREND].width = 0;
+        fit = columns::fit_columns(table_budget(area.width), 1, &cols);
+    }
+    let layout = columns::spread(&fit, &cols, &[columns::text(0, symbol_w, WATCH_SYM_MAX)]);
     let sym_w = layout.width(0);
 
     let rows: Vec<Row> = input
@@ -285,6 +340,7 @@ fn draw_watch_table(
                                 .map_or_else(|| ".".into(), format::compact_qty),
                         )
                     },
+                    &|| trend_cell(app, item.instrument_token),
                 ],
             )
         })
@@ -301,7 +357,7 @@ fn draw_watch_table(
         table,
         &layout,
         TableRows {
-            selected,
+            selected: Some(selected),
             count: input.rows.len(),
             viewport,
         },
@@ -583,6 +639,93 @@ mod watch_flash_render_tests {
         (0..4)
             .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
             .collect()
+    }
+
+    /// The header and row of a one-row list after one LTP every 30 seconds.
+    fn trend_rows(width: u16, symbol: &str, prices: &[f64]) -> Vec<String> {
+        let mut app = test_app();
+        app.watch.test_push(WatchItem {
+            exchange: "NSE".into(),
+            tradingsymbol: symbol.into(),
+            instrument_token: 408_065,
+            segment: "NSE".into(),
+            ..WatchItem::default()
+        });
+        for (epoch, price) in (0..).step_by(30).zip(prices) {
+            app.on_event(AppEvent::Ws(TickerEvent::Ticks(vec![tick(*price)])));
+            app.price_trails.sample(epoch, &app.ticks, |_| true);
+        }
+        let mut terminal = Terminal::new(TestBackend::new(width, 4)).unwrap();
+        terminal
+            .draw(|frame| draw_watch(frame, frame.area(), &app))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        (1..3)
+            .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
+            .collect()
+    }
+
+    fn bars(row: &str) -> String {
+        row.chars()
+            .filter(|glyph| ('▁'..='█').contains(glyph))
+            .collect()
+    }
+
+    #[test]
+    fn the_trend_is_blank_until_four_samples_are_in() {
+        for prices in [&[][..], &[100.0], &[100.0, 101.0, 102.0]] {
+            let rows = trend_rows(120, "INFY", prices);
+            assert!(rows[0].contains("TREND"), "{rows:?}");
+            assert_eq!(bars(&rows[1]), "", "{prices:?}");
+        }
+        let rows = trend_rows(120, "INFY", &[100.0, 107.0, 103.0, 100.0]);
+        assert!(
+            rows[1].contains("      ▁█▄▁"),
+            "newest on the right: {rows:?}"
+        );
+    }
+
+    #[test]
+    fn a_full_trend_draws_the_last_ten_samples_to_their_own_scale() {
+        let prices: Vec<f64> = [500.0, 900.0]
+            .into_iter()
+            .chain([
+                100.0, 101.0, 102.0, 103.0, 104.0, 105.0, 106.0, 107.0, 100.0, 107.0,
+            ])
+            .collect();
+        let rows = trend_rows(120, "INFY", &prices);
+        assert_eq!(bars(&rows[1]), "▁▂▃▄▅▆▇█▁█");
+
+        let rows = trend_rows(120, "INFY", &[250.0; 10]);
+        assert_eq!(bars(&rows[1]), "▄▄▄▄▄▄▄▄▄▄", "an unchanged price is level");
+    }
+
+    #[test]
+    fn a_flicker_of_one_paisa_is_drawn_level_and_a_real_move_is_not() {
+        let trend = |prices: &[f64]| bars(&trend_rows(120, "INFY", prices)[1]);
+        assert_eq!(trend(&[100.0, 100.01, 100.0, 100.01]), "▄▄▄▄");
+        assert_eq!(trend(&[100.0, 100.1, 100.0, 100.1]), "▂▆▂▆");
+        assert_eq!(trend(&[100.0, 103.0, 100.0, 103.0]), "▁█▁█");
+    }
+
+    #[test]
+    fn the_trend_is_the_first_column_a_narrow_pane_hides() {
+        let prices = [100.0, 101.0, 102.0, 103.0, 104.0];
+        for (width, shown) in [(60, false), (80, false), (89, false), (90, true)] {
+            let rows = trend_rows(width, "INFY", &prices);
+            assert_eq!(rows[0].contains("TREND"), shown, "{width}: {rows:?}");
+            assert_eq!(!bars(&rows[1]).is_empty(), shown, "{width}: {rows:?}");
+        }
+        let rows = trend_rows(89, "INFY", &prices);
+        assert!(
+            rows[0].contains("LOW") && rows[0].contains("VOL"),
+            "{rows:?}"
+        );
+
+        let long = "NIFTY25DEC26000CE";
+        let rows = trend_rows(90, long, &prices);
+        assert!(!rows[0].contains("TREND"), "{rows:?}");
+        assert!(rows[1].contains("NSE:NIFTY25DEC26000CE"), "{rows:?}");
     }
 
     #[test]

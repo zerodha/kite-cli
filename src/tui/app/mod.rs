@@ -39,6 +39,7 @@ use crate::tui::notes::Pad;
 use crate::tui::pane_state::{self, ChartPane};
 #[cfg(test)]
 use crate::tui::pane_state::{ChartBinding, ChartId};
+use crate::tui::price_trail::PriceTrails;
 use crate::tui::settings;
 use crate::tui::split::{Split, SplitRatios};
 #[cfg(test)]
@@ -86,7 +87,7 @@ pub use panes::alerts::AlertsSort;
 pub use panes::gtt::GttSort;
 pub use panes::holdings::HoldingsSort;
 pub use panes::mf::MfSort;
-pub use panes::orders::OrdersSort;
+pub use panes::orders::{OrdersSort, lists_only_open_orders};
 pub use panes::positions::PositionsSort;
 pub use panes::{Book, SortTarget};
 
@@ -230,6 +231,7 @@ pub struct App {
     pub ticks: HashMap<u32, Tick>,
     stale_ltps: HashSet<u32>,
     flash: HashMap<u32, (Instant, i8)>,
+    pub price_trails: PriceTrails,
 
     pub watch: marketwatch::State,
 

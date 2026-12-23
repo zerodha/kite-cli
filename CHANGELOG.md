@@ -7,12 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- The TUI Watch pane has a `TREND` column, a sparkline of the last 5 minutes of LTP received in the session. It is the first column hidden in a narrow pane.
 - The TUI option chain marks strikes where you hold an open position: `+P` for long and `-P` for short, on the call or put side of the strike.
 - The Option Chain workspace charts the selected call or put below the spot chart. `c` switches between the chain and that chart, which helps on small terminals that show one pane at a time.
 - Group positions by underlying, or by underlying and expiry, with a P&L and day's P&L total for each group. Press `u` on the TUI Positions pane, or pass `--group-by` to `kite portfolio positions`.
 
 ### Changed
 
+- The Orders pane in the TUI Trading workspace lists only open and pending orders, under the title `Open orders`. The Orders workspace still lists all of today's orders.
+- The focused TUI pane has the same accent border in every workspace. Positions, Holdings, MF, Orders, GTT, Alerts and Auctions only had the `>` marker.
 - `kite upgrade` refuses a `kite.exe` that winget installed and tells you to run `winget upgrade Zerodha.KiteCLI`, so winget keeps track of the installed version.
 - The TUI reviews of new and modified orders read their values from the request they send. A modify marks what it leaves alone, such as `Product  CNC (unchanged)`.
 - `kite orders place` refuses cover orders that Kite would reject: an entry other than MARKET or LIMIT, a missing trigger price, or a trigger on the wrong side of the limit price. The TUI already did.

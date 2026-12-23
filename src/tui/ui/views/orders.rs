@@ -1,10 +1,10 @@
-use super::book_state::loaded;
+use super::book_state::{loaded, state_body};
 use super::headers::{orders_header_sort, orders_sort_targets};
 use super::inline_chart::{chart_split, draw_chart_panel};
 use super::table::{
     TableRows, record_header_hits, right, selectable_table, sorted_title, symbol_cell, symbol_cells,
 };
-use crate::tui::app::{App, OrdersSort};
+use crate::tui::app::{App, OrdersSort, lists_only_open_orders};
 use crate::tui::data::Order;
 
 use crate::tui::format;
@@ -138,34 +138,71 @@ pub fn draw_orders_pane(
     chart: &InlineChartInput<'_>,
     hits: &PaneHits<'_>,
 ) {
+    let name = hits.owner().title();
     let Some(orders) = loaded(
         frame,
         area,
-        "Orders",
+        name,
         app.orders.as_deref(),
         "No orders today",
+        list.focus,
     ) else {
         return;
     };
 
     let split = chart_split(area, &app.splits, chart.open);
-    let (content_area, chart_area) = (split.table, split.chart);
+    if list.display.is_empty() {
+        state_body(
+            frame,
+            split.table,
+            list.panel(name),
+            ui::MessageTone::Normal,
+            "No open orders",
+            None,
+            Some("5 All of today's orders"),
+        );
+    } else {
+        draw_orders_table(frame, split.table, app, orders, list, hits);
+    }
+    if let Some(chart_area) = split.chart {
+        draw_chart_panel(
+            frame,
+            chart_area,
+            app,
+            chart.target,
+            chart.chart,
+            list.focus && split.chart_only(),
+            hits,
+        );
+    }
+    split.push_divider(app, area);
+}
+
+fn draw_orders_table(
+    frame: &mut Frame,
+    content_area: Rect,
+    app: &App,
+    orders: &[Order],
+    list: &BookList<'_, OrdersSort>,
+    hits: &PaneHits<'_>,
+) {
+    let listed = || list.display.iter().map(|&natural| &orders[natural]);
     let targets = orders_sort_targets();
     let mut cols = columns::sort_floors(&ORD_COLS, &ORD_LABELS, &targets.map(|(idx, _)| idx));
     columns::floor_to_cells(
         &mut cols,
         ORD_QTY,
-        orders.iter().map(|order| quantity_pair(order).len()),
+        listed().map(|order| quantity_pair(order).len()),
     );
     columns::floor_to_cells(
         &mut cols,
         ORD_PRICE,
-        orders.iter().map(|order| order_price(order).len()),
+        listed().map(|order| order_price(order).len()),
     );
     columns::floor_to_cells(
         &mut cols,
         ORD_TRIGGER,
-        orders.iter().map(|order| order_trigger(order).len()),
+        listed().map(|order| order_trigger(order).len()),
     );
     let fit = columns::fit_columns(table_budget(content_area.width), 1, &cols);
     let layout = columns::spread(
@@ -174,27 +211,29 @@ pub fn draw_orders_pane(
         &[columns::text(
             2,
             columns::widest(
-                orders
-                    .iter()
-                    .map(|order| symbol_cells(&order.exchange, &order.tradingsymbol)),
+                listed().map(|order| symbol_cells(&order.exchange, &order.tradingsymbol)),
             ),
             ORD_SYM_MAX,
         )],
     );
     let sym_w = layout.width(2);
-    let display = list.display;
-    let rows: Vec<Row> = display
-        .iter()
-        .map(|&i| order_row(app, &orders[i], &fit, sym_w, hits))
+    let rows: Vec<Row> = listed()
+        .map(|order| order_row(app, order, &fit, sym_w, hits))
         .collect();
 
     let (header, marked) =
         columns::fit_header_sorted(&fit, &layout, &ORD_LABELS, orders_header_sort(list.sort));
-    let title = sorted_title("Orders", list.sort.label(), marked);
+    let name = hits.owner().title();
+    let title = if lists_only_open_orders(hits.owner()) {
+        format!("{name} ({})", list.display.len())
+    } else {
+        name.to_string()
+    };
+    let title = sorted_title(&title, list.sort.label(), marked);
     let table = Table::new(rows, fit_constraints(&fit, &layout))
         .header(header)
         .column_spacing(layout.spacing)
-        .block(ui::panel(list.title(&title)));
+        .block(list.panel(&title));
 
     record_header_hits(hits, content_area, &fit, &layout, &cols, &targets);
     selectable_table(
@@ -203,16 +242,14 @@ pub fn draw_orders_pane(
         table,
         &layout,
         TableRows {
+            // Nothing is highlighted once the selected order leaves the list,
+            // because the order keys act on no row until one is chosen.
             selected: list.selected,
-            count: orders.len(),
+            count: list.display.len(),
             viewport: Some(list.viewport),
         },
         hits,
     );
-    if let Some(chart_area) = chart_area {
-        draw_chart_panel(frame, chart_area, app, chart.target, chart.chart, hits);
-    }
-    split.push_divider(app, area);
 }
 
 #[cfg(test)]

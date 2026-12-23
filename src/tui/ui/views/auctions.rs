@@ -1,4 +1,4 @@
-use super::book_state::{loaded, state_panel};
+use super::book_state::{loaded, state_body};
 use super::table::{TableRows, right, right_styled, selectable_table, symbol_cell, symbol_cells};
 use crate::tui::app::App;
 use crate::tui::format;
@@ -88,13 +88,15 @@ pub fn draw_auctions(
     hits: &PaneHits<'_>,
 ) {
     let PlainList {
-        selected, viewport, ..
+        selected,
+        focused,
+        viewport,
     } = *list;
     if let Some(error) = app.bids.auctions_error.as_deref() {
-        state_panel(
+        state_body(
             frame,
             area,
-            " Auction ",
+            ui::focus_panel("Auction", focused),
             ui::MessageTone::Error,
             "Auction holdings unavailable",
             Some(error),
@@ -108,6 +110,7 @@ pub fn draw_auctions(
         "Auction",
         app.auctions.as_deref(),
         "No exchange auction holdings",
+        focused,
     ) else {
         return;
     };
@@ -134,14 +137,14 @@ pub fn draw_auctions(
     let table = Table::new(rows, fit_constraints(&fit, &layout))
         .header(fit_header(&fit, &AUCTION_LABELS))
         .column_spacing(layout.spacing)
-        .block(ui::panel(" Auction holdings · s:sell "));
+        .block(ui::focus_panel("Auction holdings · s:sell", focused));
     selectable_table(
         frame,
         area,
         table,
         &layout,
         TableRows {
-            selected,
+            selected: Some(selected),
             count: auctions.len(),
             viewport,
         },

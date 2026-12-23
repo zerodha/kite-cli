@@ -361,6 +361,13 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 ],
             ),
             group(
+                "Reading it",
+                vec![b(
+                    "TREND",
+                    "the LTP over the last 5 minutes, one bar per 30 seconds; blank until 4 bars are in and while the market is closed; hidden first in a narrow pane or beside a long symbol, z makes room",
+                )],
+            ),
+            group(
                 "Trading",
                 vec![
                     b("b / s", "buy / sell the selected instrument"),
@@ -372,7 +379,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 "Links",
                 vec![b(
                     "chart and depth",
-                    "the two panes beside this list follow the row selected here, and nothing else: moving a row in Orders retargets neither",
+                    "the two panes beside this list follow the row selected here, and nothing else: moving a row in Open orders retargets neither",
                 )],
             ),
             seam_group(),
@@ -433,7 +440,7 @@ fn this_pane_group() -> HelpGroup {
         "This pane",
         vec![b(
             "own state",
-            "a pane keeps its own cursor, sort and scroll: Trading's order book and the Orders workspace's are two tables, and sorting one leaves the other alone",
+            "a pane keeps its own cursor, sort and scroll: Trading lists only open and pending orders, the Orders workspace lists all of today's, and sorting one leaves the other alone",
         )],
     )
 }

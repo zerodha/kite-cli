@@ -9,7 +9,6 @@ use crate::tui::app::{App, HoldingsSort};
 use crate::tui::data::BookTotals;
 
 use crate::tui::format;
-use crate::tui::ui;
 use crate::tui::ui::columns::{self, FitCol, col, fit_constraints, fit_row, table_budget};
 use crate::tui::ui::pane::{BookList, InlineChartInput, PaneHits};
 use ratatui::Frame;
@@ -65,7 +64,13 @@ pub fn draw_holdings_pane(
     hits: &PaneHits<'_>,
 ) {
     if let (None, Some(error)) = (&app.holdings, &app.holdings_error) {
-        book_state(frame, area, "Holdings", BookState::Failed(error));
+        book_state(
+            frame,
+            area,
+            "Holdings",
+            BookState::Failed(error),
+            list.focus,
+        );
         return;
     }
     let Some(holdings) = loaded(
@@ -74,6 +79,7 @@ pub fn draw_holdings_pane(
         "Holdings",
         app.holdings.as_deref(),
         "No holdings",
+        list.focus,
     ) else {
         return;
     };
@@ -122,9 +128,9 @@ pub fn draw_holdings_pane(
         &HOLDINGS_LABELS,
         holdings_header_sort(list.sort),
     );
-    let panel_title = list.title(&sorted_title("Holdings", list.sort.label(), marked));
-    let strip = totals_strip(content_area.width, &panel_title, &totals);
-    let mut block = ui::panel(panel_title);
+    let title = sorted_title("Holdings", list.sort.label(), marked);
+    let strip = totals_strip(content_area.width, &list.title(&title), &totals);
+    let mut block = list.panel(&title);
     if let Some(strip) = strip {
         block = block.title(strip);
     }
@@ -147,7 +153,15 @@ pub fn draw_holdings_pane(
         hits,
     );
     if let Some(chart_area) = chart_area {
-        draw_chart_panel(frame, chart_area, app, chart.target, chart.chart, hits);
+        draw_chart_panel(
+            frame,
+            chart_area,
+            app,
+            chart.target,
+            chart.chart,
+            list.focus && split.chart_only(),
+            hits,
+        );
     }
     split.push_divider(app, area);
 }

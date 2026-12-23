@@ -6,7 +6,6 @@ use super::table::{
 use crate::tui::app::{App, GttSort};
 use crate::tui::data::Gtt;
 use crate::tui::format;
-use crate::tui::ui;
 use crate::tui::ui::columns::{self, FitCol, col, fit_constraints, fit_row, table_budget};
 use crate::tui::ui::pane::{BookList, PaneHits};
 use ratatui::Frame;
@@ -94,7 +93,14 @@ pub fn draw_gtts_pane(
     list: &BookList<'_, GttSort>,
     hits: &PaneHits<'_>,
 ) {
-    let Some(gtts) = loaded(frame, area, "GTT", app.gtts.as_deref(), "No GTT triggers") else {
+    let Some(gtts) = loaded(
+        frame,
+        area,
+        "GTT",
+        app.gtts.as_deref(),
+        "No GTT triggers",
+        list.focus,
+    ) else {
         return;
     };
 
@@ -174,7 +180,7 @@ pub fn draw_gtts_pane(
     let table = Table::new(rows, fit_constraints(&fit, &layout))
         .header(header)
         .column_spacing(layout.spacing)
-        .block(ui::panel(list.title(&title)));
+        .block(list.panel(&title));
 
     record_header_hits(hits, area, &fit, &layout, &cols, &targets);
     selectable_table(

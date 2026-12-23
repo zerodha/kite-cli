@@ -8,7 +8,6 @@ use super::table::{
 use crate::tui::app::{App, PositionsSort};
 use crate::tui::data::{Position, position_has_pnl, position_live_day_pnl, position_live_pnl};
 use crate::tui::format;
-use crate::tui::ui;
 use crate::tui::ui::columns::{self, FitCol, col, fit_constraints, fit_row, table_budget};
 use crate::tui::ui::pane::{BookList, InlineChartInput, PaneHits};
 use ratatui::Frame;
@@ -348,6 +347,7 @@ pub fn draw_positions_pane(
             .as_ref()
             .map(|positions| positions.net.as_slice()),
         "No positions today",
+        list.focus,
     ) else {
         return;
     };
@@ -377,18 +377,18 @@ pub fn draw_positions_pane(
         )],
     );
     let (rows, groups) = grouped_rows(app, positions, list.display, &fit, &layout);
-    let selected = groups
-        .iter()
-        .find(|group| list.selected < group.list + group.len)
-        .map_or(0, |group| {
-            let row = group.drawn + list.selected - group.list;
-            if list.selected == group.list {
-                // Scrolling up to a group's first position shows its header.
-                let top = list.viewport.get().min(row - group.headed);
-                list.viewport.set(top);
-            }
-            row
-        });
+    let selected = list.selected.and_then(|selected| {
+        let group = groups
+            .iter()
+            .find(|group| selected < group.list + group.len)?;
+        let row = group.drawn + selected - group.list;
+        if selected == group.list {
+            // Scrolling up to a group's first position shows its header.
+            let top = list.viewport.get().min(row - group.headed);
+            list.viewport.set(top);
+        }
+        Some(row)
+    });
 
     let count = rows.len();
     let (header, marked) =
@@ -401,7 +401,7 @@ pub fn draw_positions_pane(
     let table = Table::new(rows, fit_constraints(&fit, &layout))
         .header(header)
         .column_spacing(layout.spacing)
-        .block(ui::panel(list.title(&title)));
+        .block(list.panel(&title));
 
     record_header_hits(hits, table_area, &fit, &layout, &cols, &targets);
     let drawn = draw_table(
@@ -419,7 +419,15 @@ pub fn draw_positions_pane(
         push_group_hits(hits, rect, offset, &groups);
     }
     if let Some(chart_area) = chart_area {
-        draw_chart_panel(frame, chart_area, app, chart.target, chart.chart, hits);
+        draw_chart_panel(
+            frame,
+            chart_area,
+            app,
+            chart.target,
+            chart.chart,
+            list.focus && split.chart_only(),
+            hits,
+        );
     }
     split.push_divider(app, area);
 }

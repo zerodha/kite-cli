@@ -3,26 +3,6 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::widgets::Block;
 
-pub(super) fn state_panel(
-    frame: &mut Frame,
-    area: Rect,
-    title: &str,
-    tone: ui::MessageTone,
-    headline: &str,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) {
-    state_body(
-        frame,
-        area,
-        ui::panel(title.to_string()),
-        tone,
-        headline,
-        detail,
-        hint,
-    );
-}
-
 pub(super) fn state_body(
     frame: &mut Frame,
     area: Rect,
@@ -70,25 +50,13 @@ fn book_state_parts<'a>(
     }
 }
 
-pub(super) fn book_state(frame: &mut Frame, area: Rect, title: &str, state: BookState<'_>) {
-    let (tone, headline, detail, hint) = book_state_parts(title, state);
-    state_panel(
-        frame,
-        area,
-        &format!(" {title} "),
-        tone,
-        &headline,
-        detail,
-        hint,
-    );
-}
-
 pub(super) fn loaded<'a, T>(
     frame: &mut Frame,
     area: Rect,
     title: &str,
     rows: Option<&'a [T]>,
     empty: &str,
+    focused: bool,
 ) -> Option<&'a [T]> {
     match rows {
         Some(rows) if !rows.is_empty() => Some(rows),
@@ -102,13 +70,14 @@ pub(super) fn loaded<'a, T>(
                 } else {
                     BookState::Unknown
                 },
+                focused,
             );
             None
         }
     }
 }
 
-pub(super) fn focus_book_state(
+pub(super) fn book_state(
     frame: &mut Frame,
     area: Rect,
     title: &str,
@@ -176,13 +145,14 @@ mod view_state_tests {
                     frame.area(),
                     "Orders",
                     BookState::Empty("No orders today"),
+                    false,
                 );
             })
             .unwrap();
         let buffer = terminal.backend().buffer().clone();
 
         assert!(
-            row(&buffer, 0).starts_with("┌ Orders "),
+            row(&buffer, 0).starts_with("┌   Orders "),
             "{:?}",
             row(&buffer, 0)
         );
@@ -300,6 +270,7 @@ mod view_tone_tests {
             app,
             app.selected_chart_target().as_ref(),
             &app.chart_pane,
+            false,
             &PaneHits::new(&app.hit, PaneId::PortfolioPositions),
         );
     }

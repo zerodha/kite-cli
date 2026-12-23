@@ -169,7 +169,10 @@ mod tests {
                     "{width}x{height} lost {lead}:\n{text}"
                 );
             }
-            assert!(text.contains("Watch · Chart · Depth · Orders"), "{text}");
+            assert!(
+                text.contains("Watch · Chart · Depth · Open orders"),
+                "{text}"
+            );
             assert!(text.contains("Orders · GTT · Alerts"), "{text}");
             assert!(text.contains("Positions · MF · Holdings · Funds"), "{text}");
             assert!(

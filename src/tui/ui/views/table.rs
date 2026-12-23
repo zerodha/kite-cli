@@ -9,7 +9,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Cell, Table, TableState};
+use ratatui::widgets::{Cell, HighlightSpacing, Table, TableState};
 
 pub(super) fn titles_fit(width: u16, title: &str, totals: &[Span]) -> bool {
     let title_w = format::display_width(title);
@@ -99,11 +99,12 @@ pub(super) fn draw_table(
 ) -> Option<(Rect, usize)> {
     let mut state = TableState::default().with_offset(rows.offset());
     if rows.count > 0 {
-        state.select(Some(rows.selected.min(rows.count - 1)));
+        state.select(rows.selected.map(|row| row.min(rows.count - 1)));
     }
     frame.render_stateful_widget(
         table
             .row_highlight_style(format::selection_style())
+            .highlight_spacing(HighlightSpacing::Always)
             .highlight_symbol(layout.highlight_symbol()),
         area,
         &mut state,
@@ -121,7 +122,7 @@ pub(super) fn draw_table(
 
 #[derive(Clone, Copy)]
 pub(super) struct TableRows<'a> {
-    pub(super) selected: usize,
+    pub(super) selected: Option<usize>,
     pub(super) count: usize,
     pub(super) viewport: Option<&'a std::cell::Cell<usize>>,
 }
@@ -1063,7 +1064,7 @@ mod slack_layout_render_tests {
             &app,
             draw_watch,
             [
-                "   SYMBOL                             LTP       CHG%          CHG         HIGH          LOW        VOL",
+                "   SYMBOL                             LTP       CHG%          CHG         HIGH          LOW        VOL   TREND",
                 " ▶ NSE:INFY                             .          .            .            .            .          .",
                 "   INDICES:NIFTY NEXT 50                .          .            .            .            .          .",
             ],
@@ -1073,7 +1074,7 @@ mod slack_layout_render_tests {
             &app,
             draw_watch,
             [
-                "   SYMBOL                             LTP       CHG%          CHG         HIGH          LOW        VOL",
+                "   SYMBOL                             LTP       CHG%          CHG         HIGH          LOW        VOL   TREND",
                 " ▶ NSE:INFY                             .          .            .            .            .          .",
                 "   INDICES:NIFTY NEXT 50                .          .            .            .            .          .",
             ],

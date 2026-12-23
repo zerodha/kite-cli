@@ -92,7 +92,7 @@ fn position_panel_row(
             },
             &|| {
                 right_styled(
-                    pnl_pct.map_or_else(|| ".".into(), format::percent),
+                    pnl_pct.map_or_else(|| ".".into(), format::fit_percent),
                     pnl_pct.map(format::change_style).unwrap_or_default(),
                 )
             },
@@ -264,7 +264,7 @@ fn holding_row(
             },
             &|| {
                 right_styled(
-                    pnl_pct.map_or_else(|| ".".into(), format::percent),
+                    pnl_pct.map_or_else(|| ".".into(), format::fit_percent),
                     pnl_pct.map(format::change_style).unwrap_or_default(),
                 )
             },
@@ -604,6 +604,40 @@ mod tests {
         assert_eq!(cells("LONG").last().map(String::as_str), Some("+5.00%"));
         assert_eq!(cells("SHORT").last().map(String::as_str), Some("-5.00%"));
         assert_eq!(cells("CLOSED").last().map(String::as_str), Some("."));
+    }
+
+    #[test]
+    fn overview_books_keep_large_pnl_percents_whole() {
+        let mut app = test_app();
+        app.positions = Some({
+            let mut book = crate::tui::data::test_models::positions();
+            book.net = [("LONG", 10), ("SHORT", -10)]
+                .map(|(symbol, quantity)| {
+                    let mut row = position(symbol);
+                    row.quantity = quantity;
+                    row.average_price = 0.10;
+                    row.last_price = 12.45;
+                    row
+                })
+                .into();
+            book
+        });
+        let mut holding = pledged_holding("BIG", 10, 0);
+        holding.average_price = 0.10;
+        holding.last_price = 12.45;
+        app.holdings = Some(vec![holding]);
+
+        let positions = panel_rows(&app, 100, 8, draw_positions_panel);
+        let holdings = panel_rows(&app, 100, 8, draw_holdings_panel);
+        for (rows, symbol, expected) in [
+            (&positions, "LONG", "+12350%"),
+            (&positions, "SHORT", "-12350%"),
+            (&holdings, "BIG", "+12350%"),
+        ] {
+            let row = rows.iter().find(|row| row.contains(symbol)).unwrap();
+            let last = row.trim_matches('│').split_whitespace().last();
+            assert_eq!(last, Some(expected), "{row:?}");
+        }
     }
 
     fn reported_holding() -> Holding {

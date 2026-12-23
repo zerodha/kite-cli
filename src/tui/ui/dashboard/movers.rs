@@ -158,7 +158,11 @@ fn mover_row(arrow: &str, row: &ScreenerRow, fit: &ColumnFit, symbol_w: usize) -
     if fit.shows(2) {
         spans.push(Span::styled(
             format::pad_or_clip_right(
-                &format::percent(row.change_percent),
+                &format::fit_cell(
+                    &format::percent(row.change_percent),
+                    &format::fit_percent(row.change_percent),
+                    usize::from(MOVERS_PCT_W),
+                ),
                 usize::from(MOVERS_PCT_W),
             ),
             style,
@@ -362,6 +366,17 @@ mod tests {
             data.trim_end().ends_with("0│"),
             "zero volume must be shown: {data:?}"
         );
+    }
+
+    #[test]
+    fn movers_panel_keeps_a_five_digit_percent_whole() {
+        let mut app = test_app();
+        app.movers = Some(Movers {
+            gainers: vec![screener_row("RELISTED", 12.45, 12_350.0, 100.0)],
+            losers: Vec::new(),
+        });
+        let data = &movers_panel_rows(&app)[2];
+        assert!(data.contains(" +12350% "), "{data:?}");
     }
 
     #[test]

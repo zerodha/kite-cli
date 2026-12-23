@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite orders place --variety iceberg` refuses an order with fewer lots than legs. It used to send each leg at one lot, more than the order's quantity in total.
 - The TUI no longer refuses to modify an order because its own ticket does not offer that order's product.
 - The TUI keeps large moves whole in the Watch, Positions and Holdings percentage columns. Values such as +12,350% used to lose their sign and leading digits.
+- The TUI also keeps large percentages whole in the Overview Positions, Holdings and Movers panels and in the MF table. Moves of 10,000% or more used to lose their sign or their last digits.
 
 ## [0.2.8] - 2026-12-22
 

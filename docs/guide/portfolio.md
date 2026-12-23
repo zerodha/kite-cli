@@ -131,7 +131,7 @@ Total                                                        -2,295.00
 ```
 
 - Each group shows its position count, with its total P&L and day's P&L.
-- Groups are named as on Kite Web. Shares are in `Equity`, and index contracts are under the index, such as `NIFTY 50`. `NIFTY 50 - 17 Jul` is a weekly expiry and `NIFTY 50 - Jul` a monthly one. A monthly expiry in another year adds the year, as in `Jul 25`.
+- Group names are modelled on Kite Web's. Shares are in `Equity`, and index contracts are under the index, such as `NIFTY 50`. `NIFTY 50 - 17 Jul` is a weekly expiry and `NIFTY 50 - Jul` a monthly one. A monthly expiry in another year adds the year, as in `Jul 25`.
 - `Others` holds contracts that are not in the current instrument list.
 - Grouping uses the [instrument cache](market-data.md) and downloads it when it is out of date. If that fails, the positions print ungrouped with a warning.
 - `--json` output is the same with or without `--group-by`.

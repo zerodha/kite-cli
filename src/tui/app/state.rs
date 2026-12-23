@@ -88,7 +88,7 @@ impl App {
             movers_failed: None,
             positions: None,
             positions_grouping: settings.positions_grouping(),
-            position_groups: Vec::new(),
+            position_groups: crate::positions::PositionGroups::default(),
             holdings: None,
             holdings_error: None,
             auctions: None,

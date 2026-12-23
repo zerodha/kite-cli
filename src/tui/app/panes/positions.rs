@@ -1,6 +1,6 @@
 use super::super::{App, Modal, Side, ToastLevel, cmp_desc};
 use super::Book;
-use crate::positions::{PositionGroup, PositionGrouping};
+use crate::positions::{PositionGroup, PositionGrouping, PositionGroups};
 use crate::tui::app::modals::products::allowed_products;
 use crate::tui::data::{Position, position_live_pnl};
 use crate::tui::pane_state::{self, PositionKey};
@@ -8,7 +8,6 @@ use crate::tui::settings;
 use crate::tui::ticket::PositionConversionState;
 use crate::tui::workspace::PaneId;
 use crossterm::event::{KeyCode, KeyEvent};
-use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PositionsSort {
@@ -96,38 +95,38 @@ pub fn positions_order(
 /// The P&L sort ranks groups by their total and the symbol sort by name. The
 /// other sorts rank a group by its first position. `Others` is always last.
 fn grouped_order(
-    order: &[usize],
-    groups: &[PositionGroup],
+    mut order: Vec<usize>,
+    groups: &PositionGroups,
     pnl: impl Fn(usize) -> f64,
     mode: PositionsSort,
 ) -> Vec<usize> {
-    struct Block<'a> {
-        group: &'a PositionGroup,
-        pnl: f64,
-        rows: Vec<usize>,
-    }
-    let mut blocks: Vec<Block> = Vec::new();
-    let mut block_of: HashMap<&PositionGroup, usize> = HashMap::new();
-    for &row in order {
-        let group = &groups[row];
-        let at = *block_of.entry(group).or_insert_with(|| {
-            blocks.push(Block {
-                group,
-                pnl: 0.0,
-                rows: Vec::new(),
-            });
-            blocks.len() - 1
-        });
-        blocks[at].pnl += pnl(row);
-        blocks[at].rows.push(row);
-    }
+    let of = |row: usize| groups.of(row).expect("every position has a group");
+    let mut ranked: Vec<usize> = (0..groups.len()).collect();
     match mode {
-        PositionsSort::Pnl => blocks.sort_by(|a, b| cmp_desc(a.pnl, b.pnl)),
-        PositionsSort::Symbol => blocks.sort_by_key(|block| block.group),
-        PositionsSort::Qty | PositionsSort::ChgPct => {}
+        PositionsSort::Pnl => {
+            let mut totals = vec![0.0; groups.len()];
+            for &row in &order {
+                totals[of(row)] += pnl(row);
+            }
+            ranked.sort_by(|&a, &b| cmp_desc(totals[a], totals[b]));
+        }
+        PositionsSort::Symbol => {}
+        PositionsSort::Qty | PositionsSort::ChgPct => {
+            let mut first = vec![usize::MAX; groups.len()];
+            for (at, &row) in order.iter().enumerate() {
+                let group = of(row);
+                first[group] = first[group].min(at);
+            }
+            ranked.sort_by_key(|&group| first[group]);
+        }
     }
-    blocks.sort_by_key(|block| block.group.is_others());
-    blocks.into_iter().flat_map(|block| block.rows).collect()
+    ranked.sort_by_key(|&group| groups.is_others(group));
+    let mut rank = vec![0; groups.len()];
+    for (at, group) in ranked.into_iter().enumerate() {
+        rank[group] = at;
+    }
+    order.sort_by_key(|&row| rank[of(row)]);
+    order
 }
 
 impl App {
@@ -135,12 +134,14 @@ impl App {
     /// grouping changed. The cursor stays on its position.
     pub(in crate::tui::app) fn regroup_positions(&mut self) {
         self.position_groups = match (self.positions_grouping, self.instruments.as_deref()) {
-            (Some(grouping), Some(store)) => self
-                .positions_net()
-                .iter()
-                .map(|row| PositionGroup::of(store.by_token(row.instrument_token), grouping))
-                .collect(),
-            _ => Vec::new(),
+            (Some(grouping), Some(store)) => PositionGroups::new(
+                &self
+                    .positions_net()
+                    .iter()
+                    .map(|row| PositionGroup::of(store.by_token(row.instrument_token), grouping))
+                    .collect::<Vec<_>>(),
+            ),
+            _ => PositionGroups::default(),
         };
         self.positions_gen += 1;
         self.reconcile_book(Book::Positions);
@@ -162,12 +163,6 @@ impl App {
                 format!("grouping applied but not saved: {err}"),
             );
         }
-    }
-
-    /// The group of `positions.net[natural]`, or `None` while the table is not
-    /// grouped.
-    pub fn position_group(&self, natural: usize) -> Option<&PositionGroup> {
-        self.position_groups.get(natural)
     }
 
     pub fn positions_grouping_label(&self) -> Option<&'static str> {
@@ -283,7 +278,7 @@ impl App {
                 let position = &net[row];
                 position_live_pnl(position, self.live_ltp(position.instrument_token))
             };
-            grouped_order(&order, &self.position_groups, pnl, sort)
+            grouped_order(order, &self.position_groups, pnl, sort)
         };
         match instance.sort() {
             PositionsSort::Symbol | PositionsSort::Qty => {
@@ -337,7 +332,7 @@ pub(in crate::tui::app) mod tests {
     use crate::tui::pane_state::PositionsPane;
     use crate::tui::workspace::PaneId;
     use crate::tui::workspace::Preset;
-    use kiteconnect::ticker::Tick;
+    use kiteconnect::ticker::{Tick, TickerEvent};
     use std::sync::Arc;
 
     fn no_live(_token: u32) -> Option<f64> {
@@ -765,6 +760,24 @@ pub(in crate::tui::app) mod tests {
         for key in ['x', 'b', 's', 'c', 'a'] {
             app.on_key(char_key(key));
             assert!(app.modals.is_empty(), "{key} acted on a neighbour");
+        }
+    }
+
+    #[test]
+    fn a_tick_that_moves_a_group_leaves_the_highlight_on_its_position() {
+        for (selected, row_before, row_after) in [("INFY", 4, 0), ("NIFTY25JULFUT", 1, 2)] {
+            let mut app = grouped_app();
+            app.set_selection(row_before);
+            assert_actions_target(&mut app, selected, "before the tick");
+
+            // Equity goes from +40 to +1,940, past CRUDEOIL and NIFTY 50.
+            app.on_ws(TickerEvent::Ticks(vec![ltp_tick(6, 300.0)]));
+            assert_eq!(
+                drawn_symbols(&app)[..3],
+                ["INFY", "CRUDEOIL25JULFUT", "NIFTY25JULFUT"]
+            );
+            assert_eq!(app.pane_row(PaneId::PortfolioPositions), row_after);
+            assert_actions_target(&mut app, selected, "after the tick");
         }
     }
 

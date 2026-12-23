@@ -10,3 +10,18 @@ pub use chain::{OptionChain, OptionLeg, OptionRow};
 pub use store::{Instrument, InstrumentStore};
 
 const IST_OFFSET_SECS: u64 = 19_800;
+
+/// The index behind an index contract, by the contract's `name`. Kite Web uses
+/// the same names.
+pub(crate) fn index_symbol(underlying: &str) -> Option<&'static str> {
+    Some(match underlying {
+        "NIFTY" => "NIFTY 50",
+        "BANKNIFTY" => "NIFTY BANK",
+        "FINNIFTY" => "NIFTY FIN SERVICE",
+        "MIDCPNIFTY" => "NIFTY MID SELECT",
+        "NIFTYNXT50" => "NIFTY NEXT 50",
+        "NIFTYFPI" => "NIFTY FPI 150",
+        "FOCIT" => "BSE FOCUSED IT",
+        _ => return None,
+    })
+}

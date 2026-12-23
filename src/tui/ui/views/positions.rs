@@ -5,7 +5,6 @@ use super::table::{
     TableRows, draw_table, record_header_hits, right, right_styled, sorted_title, symbol_cell,
     symbol_cells,
 };
-use crate::positions::PositionGroup;
 use crate::tui::app::{App, PositionsSort};
 use crate::tui::data::{Position, position_has_pnl, position_live_day_pnl, position_live_pnl};
 use crate::tui::format;
@@ -213,13 +212,15 @@ fn money_cell(amount: Option<f64>, style: Style) -> Cell<'static> {
 /// sit under the columns they add up.
 fn group_row(
     app: &App,
-    group: &PositionGroup,
-    members: &[&Position],
+    label: &str,
+    positions: &[Position],
+    members: &[usize],
     fit: &columns::ColumnFit,
     layout: &columns::TableLayout,
 ) -> Row<'static> {
     let totals = members
         .iter()
+        .map(|&i| &positions[i])
         .filter(|position| position_has_pnl(position))
         .map(|position| {
             let ltp = app.live_ltp(position.instrument_token);
@@ -237,11 +238,12 @@ fn group_row(
     let span = u16::try_from(spanned.len()).unwrap_or(u16::MAX);
     let width = spanned.iter().sum::<u16>() + layout.spacing * span.saturating_sub(1);
     let count = format!(" ({})", members.len());
-    let mut label = group.label();
     let room = usize::from(width).saturating_sub(count.len());
-    if format::display_width(&label) > room {
-        label = format::pad_or_clip(&label, room);
-    }
+    let label = if format::display_width(label) > room {
+        format::pad_or_clip(label, room)
+    } else {
+        label.to_owned()
+    };
     let mut cells = vec![
         Cell::from(Line::from(vec![
             Span::styled(label, format::bold()),
@@ -285,11 +287,12 @@ fn grouped_rows(
     let mut rows = Vec::with_capacity(display.len());
     let mut groups = Vec::new();
     let mut list = 0;
-    for members in display.chunk_by(|&a, &b| app.position_group(a) == app.position_group(b)) {
-        let group = app.position_group(members[0]);
+    let position_groups = &app.position_groups;
+    for members in display.chunk_by(|&a, &b| position_groups.of(a) == position_groups.of(b)) {
+        let group = position_groups.of(members[0]);
         if let Some(group) = group {
-            let members: Vec<&Position> = members.iter().map(|&i| &positions[i]).collect();
-            rows.push(group_row(app, group, &members, fit, layout));
+            let label = position_groups.label(group);
+            rows.push(group_row(app, label, positions, members, fit, layout));
         }
         groups.push(GroupRows {
             list,

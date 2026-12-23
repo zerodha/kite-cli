@@ -1,6 +1,6 @@
 use crate::app::errors::{MissingSession, error_type, format_error};
 use crate::instruments::InstrumentStore;
-use crate::positions::{PositionGroup, PositionGrouping};
+use crate::positions::{PositionGroup, PositionGrouping, current_year};
 use crate::tui::format;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -925,8 +925,8 @@ fn position_has_pnl(row: &Value) -> bool {
 }
 
 /// Total P&L and day's P&L, or `None` when no row has a P&L.
-fn position_totals(rows: &[&Value]) -> Option<(f64, f64)> {
-    rows.iter()
+fn position_totals<'a>(rows: impl IntoIterator<Item = &'a Value>) -> Option<(f64, f64)> {
+    rows.into_iter()
         .filter(|row| position_has_pnl(row))
         .map(|row| (f(row, "pnl"), f(row, "m2m")))
         .reduce(|(pnl, day), (row_pnl, row_day)| (pnl + row_pnl, day + row_day))
@@ -946,6 +946,7 @@ pub(crate) fn positions(
             PositionGroup::of(instrument, grouping)
         })
     };
+    let year = current_year();
     let mut emitted = false;
     for (key, title) in [("net", "Net positions"), ("day", "Day positions")] {
         let Some(rows) = value[key].as_array().filter(|rows| !rows.is_empty()) else {
@@ -983,11 +984,11 @@ pub(crate) fn positions(
         }
         for (group, rows) in &groups {
             if let Some(group) = group {
-                let (pnl, day) = position_totals(rows).map_or_else(
+                let (pnl, day) = position_totals(rows.iter().copied()).map_or_else(
                     || ("N/A".into(), "N/A".into()),
                     |(pnl, day)| (change(pnl), change(day)),
                 );
-                let label = format!("{} ({})", group.label(), rows.len());
+                let label = format!("{} ({})", group.label(year), rows.len());
                 table.row(summary(
                     "".into(),
                     Cell::from(label).tone(Tone::Bold),
@@ -1021,7 +1022,7 @@ pub(crate) fn positions(
                 }
             }
         }
-        let (pnl, day) = position_totals(&rows.iter().collect::<Vec<_>>()).unwrap_or_default();
+        let (pnl, day) = position_totals(rows).unwrap_or_default();
         table.total(summary("Total".into(), "".into(), change(pnl), change(day)));
         doc.table(table);
     }

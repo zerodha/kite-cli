@@ -5,33 +5,34 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-23
+
 ### Added
 
-- The TUI Watch pane has a `TREND` column, a sparkline of the last 5 minutes of LTP received in the session. It is the first column hidden in a narrow pane.
+- Group positions by underlying, or by underlying and expiry, with a P&L and day's P&L total for each group. Press `u` on the TUI Positions pane, or pass `--group-by` to `kite portfolio positions`.
 - The TUI option chain marks strikes where you hold an open position: `+P` for long and `-P` for short, on the call or put side of the strike.
 - The Option Chain workspace charts the selected call or put below the spot chart. `c` switches between the chain and that chart, which helps on small terminals that show one pane at a time.
-- Group positions by underlying, or by underlying and expiry, with a P&L and day's P&L total for each group. Press `u` on the TUI Positions pane, or pass `--group-by` to `kite portfolio positions`.
+- The TUI Watch pane has a `TREND` column, a sparkline of the last 5 minutes of LTP received in the session. It needs a pane about 90 columns wide; press `z` to zoom.
 
 ### Changed
 
 - The Orders pane in the TUI Trading workspace lists only open and pending orders, under the title `Open orders`. The Orders workspace still lists all of today's orders.
+- Tickets opened from the TUI Option Chain start with the product you last sent for futures and options, or your `default_product`, as Watch tickets do. They always started with NRML.
+- Sign-in names the 2FA methods as Kite web does, such as `Mobile App Code` instead of `app_code`, and says to open the Kite mobile app for that code. In `kite auth login` you still type the short name, which is listed next to each method.
 - The focused TUI pane has the same accent border in every workspace. Positions, Holdings, MF, Orders, GTT, Alerts and Auctions only had the `>` marker.
-- `kite upgrade` refuses a `kite.exe` that winget installed and tells you to run `winget upgrade Zerodha.KiteCLI`, so winget keeps track of the installed version.
 - The TUI reviews of new and modified orders read their values from the request they send. A modify marks what it leaves alone, such as `Product  CNC (unchanged)`.
 - `kite orders place` refuses cover orders that Kite would reject: an entry other than MARKET or LIMIT, a missing trigger price, or a trigger on the wrong side of the limit price. The TUI already did.
-- Sign-in names the 2FA methods as Kite web does, such as `Mobile App Code` instead of `app_code`, and says to open the Kite mobile app for that code. In `kite auth login` you still type the short name, which is listed next to each method.
 
 ### Fixed
 
-- Tickets opened from the TUI Option Chain start with the product you last sent for futures and options, or your `default_product`, as Watch tickets do. They always started with NRML. With `remember_fno_quantity` on, a quantity typed in the command palette, such as `buy SYMBOL 130`, is now remembered once sent.
+- Switching the side of an OCO GTT in the TUI swaps each leg's quantity along with its trigger and price. Previously only the triggers and prices swapped, so uneven leg quantities moved to the opposite leg.
 - The TUI now uses the latest price when you confirm a GTT. If the price at confirmation is at a trigger or on the opposite side from the reviewed price, the ticket reopens without sending the request. After a reconnect, the TUI waits for a new price for that instrument.
 - The TUI review of a GTT shows the last price and, for a single trigger, whether it fires on a rise or a fall. A trailing stop loss also shows how far the trigger trails. A trigger equal to the last price is refused before review.
-- Switching the side of an OCO GTT in the TUI swaps each leg's quantity along with its trigger and price. Previously only the triggers and prices swapped, so uneven leg quantities moved to the opposite leg.
-- `kite upgrade`, `scripts/install.sh`, and `scripts/install-rlsr.sh` enforce HTTPS-only downloads and redirects (TLS 1.2+ in `curl`), and `scripts/install.sh` stages the extracted binary with `mktemp` instead of a predictable PID-based filename with a symlink-following `cp` fallback.
 - `kite orders place --variety iceberg` refuses an order with fewer lots than legs. It used to send each leg at one lot, more than the order's quantity in total.
 - The TUI no longer refuses to modify an order because its own ticket does not offer that order's product.
-- The TUI keeps large moves whole in the Watch, Positions and Holdings percentage columns. Values such as +12,350% used to lose their sign and leading digits.
-- The TUI also keeps large percentages whole in the Overview Positions, Holdings and Movers panels and in the MF table. Moves of 10,000% or more used to lose their sign or their last digits.
+- With `remember_fno_quantity` on, a quantity typed in the TUI command palette, such as `buy SYMBOL 130`, is remembered once sent.
+- The TUI keeps large percentages whole in Watch, Positions, Holdings, MF and the Overview panels. Values such as +12,350% used to lose their sign or some digits.
+- `kite upgrade` and the macOS and Linux installer refuse downloads that redirect to plain HTTP. The installer also no longer uses a predictable temporary file name.
 
 ## [0.2.8] - 2026-12-22
 

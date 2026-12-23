@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 const USE_PACKAGE_MANAGER: &str = "upgrade it with the package manager that installed it, or reinstall with the official installer";
+const WINGET_PACKAGE: &str = "Zerodha.KiteCLI";
 
 pub async fn upgrade(rt: &Runtime, args: &UpgradeArgs) -> Result<Output> {
     let installed = Version::installed()?;
@@ -101,6 +102,12 @@ fn install_dir(exe: &Path, invoked: Option<&Path>) -> Result<PathBuf> {
                 path.display()
             );
         }
+        if installed_by_winget(path) {
+            bail!(
+                "{} is installed by winget; upgrade it with `winget upgrade {WINGET_PACKAGE}`",
+                path.display()
+            );
+        }
         if path
             .symlink_metadata()
             .is_ok_and(|meta| meta.file_type().is_symlink())
@@ -134,6 +141,19 @@ fn install_dir(exe: &Path, invoked: Option<&Path>) -> Result<PathBuf> {
     }
     let _ = std::fs::remove_file(&probe);
     Ok(dir.to_path_buf())
+}
+
+/// winget keeps portable packages under `WinGet\Packages` and links their
+/// commands from `WinGet\Links`, in both the user and machine scope.
+fn installed_by_winget(path: &Path) -> bool {
+    let names: Vec<_> = path
+        .components()
+        .filter_map(|part| part.as_os_str().to_str())
+        .collect();
+    names.windows(2).any(|pair| {
+        pair[0].eq_ignore_ascii_case("WinGet")
+            && (pair[1].eq_ignore_ascii_case("Packages") || pair[1].eq_ignore_ascii_case("Links"))
+    })
 }
 
 /// Windows refuses to overwrite a running executable, and install.ps1 replaces
@@ -199,6 +219,31 @@ mod tests {
                 .starts_with("/nix/store/abc/bin/kite is installed from the Nix store")
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn winget_binaries_are_refused() {
+        for path in [
+            "/Users/a/AppData/Local/Microsoft/WinGet/Packages/Zerodha.KiteCLI_Microsoft.Winget.Source_8wekyb3d8bbwe/kite.exe",
+            "/Users/a/AppData/Local/Microsoft/WinGet/Links/kite.exe",
+            "/Program Files/winget/packages/Zerodha.KiteCLI_Microsoft.Winget.Source_8wekyb3d8bbwe/kite.exe",
+        ] {
+            let error = install_dir(Path::new(path), None).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "{path} is installed by winget; upgrade it with `winget upgrade Zerodha.KiteCLI`"
+                )
+            );
+        }
+        let dir = scratch("winget-invoked");
+        let exe = dir.join("kite");
+        std::fs::write(&exe, "").unwrap();
+        let invoked = Path::new("/Users/a/AppData/Local/Microsoft/WinGet/Links/kite.exe");
+        let error = install_dir(&exe, Some(invoked)).unwrap_err();
+        assert!(error.to_string().contains("installed by winget"), "{error}");
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(!installed_by_winget(Path::new("/home/a/winget/kite")));
     }
 
     #[cfg(unix)]

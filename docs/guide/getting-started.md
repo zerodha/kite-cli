@@ -33,8 +33,8 @@ kite auth login
 
 1. **User ID** — Enter your Kite user ID (or pass it directly as `kite auth login AB1234`).
 2. **Password** — Enter your password (masked as you type).
-3. **Verification method** — Select a 2FA method if your account offers more than one.
-4. **Two-factor code** — Enter your TOTP or OTP code (for SMS verification, `kite` requests the OTP before prompting you).
+3. **Verification method** — If your account offers more than one 2FA method, type the one to use: `app_code` (Mobile App Code), `sms` (SMS / email OTP), `totp` (External TOTP) or `pin` (PIN). `kite` lists only the methods Kite offers for your account.
+4. **Two-factor code** — Enter the code for that method. For `app_code`, open the Kite mobile app on your phone to get the code. For `sms`, `kite` requests the OTP before prompting you.
 
 Press `Enter` at any prompt to accept a default value shown in brackets.
 

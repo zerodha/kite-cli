@@ -174,8 +174,8 @@ mod width_render_tests {
 
     use super::super::{
         GTT_COLS, GTT_LABELS, HOLDINGS_COLS, HOLDINGS_LABELS, MF_COLS, MF_LABELS, ORD_COLS,
-        ORD_LABELS, POS_COLS, POS_LABELS, WATCH_COLS, WATCH_LABELS, draw_holdings, draw_positions,
-        draw_watch, holdings_sort_targets, table_budget,
+        ORD_LABELS, POS_COLS, POS_LABELS, WATCH_COLS, WATCH_LABELS, draw_holdings, draw_mf,
+        draw_positions, draw_watch, holdings_sort_targets, table_budget,
     };
     use crate::tui::app::App;
     use crate::tui::data::Holding;
@@ -308,6 +308,24 @@ mod width_render_tests {
             check("NFO:POS", draw_positions, "+99900%");
             check("NSE:BIG", draw_holdings, "+1000%");
         }
+    }
+
+    #[test]
+    fn mf_percent_columns_keep_five_digit_values_whole() {
+        let mut app = test_app();
+        let mut fund = crate::tui::data::test_models::mf();
+        fund.tradingsymbol = "OLDFUND".into();
+        fund.quantity = 1.0;
+        fund.average_price = 10.0;
+        fund.last_price = 4_010.0;
+        fund.close_price = Some(100.0);
+        fund.day_change_percentage = Some(-12_350.0);
+        app.mf_holdings = Some(vec![fund]);
+
+        let rows = rows_at(140, &app, draw_mf);
+        let row = rows.iter().find(|row| row.contains("OLDFUND")).unwrap();
+        assert!(row.contains(" +40000% "), "{row:?}");
+        assert!(row.contains(" -12350%"), "{row:?}");
     }
 
     #[test]

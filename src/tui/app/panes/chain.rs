@@ -182,7 +182,7 @@ impl App {
             leg.tradingsymbol,
             leg.instrument_token,
             0,
-            Some("NRML"),
+            None,
         );
     }
 

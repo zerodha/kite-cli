@@ -5,8 +5,8 @@ use crate::tui::marketwatch;
 use crate::tui::settings::PollIntervals;
 use kiteconnect::error::api_error_has_hint;
 use kiteconnect::{
-    AlertParams, AlertRhsType, AlertStatus, AlertType, Body, KiteConnect, OrderParams, Request,
-    Variety,
+    AlertParams, AlertRhsType, AlertStatus, AlertType, Body, GttParams, KiteConnect, OrderParams,
+    Request, Variety,
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -557,14 +557,10 @@ pub fn spawn_order_history(
     });
 }
 
-pub fn spawn_place_gtt(
-    client: KiteConnect,
-    tx: mpsc::Sender<AppEvent>,
-    form: Vec<(String, String)>,
-) {
+pub fn spawn_place_gtt(client: KiteConnect, tx: mpsc::Sender<AppEvent>, params: GttParams) {
     tokio::spawn(async move {
         let result = client
-            .call(Request::post("/gtt/triggers").form(form))
+            .place_gtt(params)
             .raw()
             .await
             .map_err(api_write_err)
@@ -579,11 +575,11 @@ pub fn spawn_modify_gtt(
     client: KiteConnect,
     tx: mpsc::Sender<AppEvent>,
     trigger_id: i64,
-    form: Vec<(String, String)>,
+    params: GttParams,
 ) {
     tokio::spawn(async move {
         let result = client
-            .call(Request::put(format!("/gtt/triggers/{trigger_id}")).form(form))
+            .modify_gtt(trigger_id, params)
             .raw()
             .await
             .map_err(api_write_err)
@@ -823,7 +819,7 @@ pub fn spawn_cancel_orders(
 
 #[cfg(test)]
 mod tests {
-    use super::test_models::{alerts_get_fixture, alerts_history_fixture};
+    use super::test_models::{alerts_get_fixture, alerts_history_fixture, gtt_params};
     use super::{
         Alert, AlertTrigger, Arc, AtomicU64, DataEvent, Duration, KiteConnect, MfHolding,
         PollIntervals, api_err, fund_display_name, mf_totals, place_with_amo_fallback,
@@ -1704,13 +1700,6 @@ mod tests {
 
     #[tokio::test]
     async fn gtt_writes_report_ids_without_json_quotes() {
-        let form = || {
-            vec![
-                ("type".to_string(), "single".to_string()),
-                ("condition".to_string(), "{}".to_string()),
-                ("orders".to_string(), "[]".to_string()),
-            ]
-        };
         for (data, expected) in [
             (json!({ "trigger_id": 123 }), "123"),
             (json!({ "trigger_id": "123" }), "123"),
@@ -1719,7 +1708,7 @@ mod tests {
             let server = MockServer::start_async().await;
             let post = reply(&server, POST, "/gtt/triggers", data.clone()).await;
             let (tx, mut rx) = mpsc::channel(1);
-            super::spawn_place_gtt(connect_client(&server), tx, form());
+            super::spawn_place_gtt(connect_client(&server), tx, gtt_params());
             match next_event(&mut rx).await {
                 DataEvent::GttPlaced(Ok(id)) => assert_eq!(id, expected, "{data}"),
                 other => panic!("{data}: unexpected {other:?}"),
@@ -1732,7 +1721,7 @@ mod tests {
             let put = reply(&server, PUT, "/gtt/triggers/42", data.clone()).await;
             let delete = reply(&server, DELETE, "/gtt/triggers/42", data.clone()).await;
             let (tx, mut rx) = mpsc::channel(2);
-            super::spawn_modify_gtt(connect_client(&server), tx.clone(), 42, form());
+            super::spawn_modify_gtt(connect_client(&server), tx.clone(), 42, gtt_params());
             match next_event(&mut rx).await {
                 DataEvent::GttModified(Ok(id)) => assert_eq!(id, expected, "{data}"),
                 other => panic!("{data}: unexpected {other:?}"),

@@ -1,7 +1,7 @@
 use super::{
     ConversionField, ModifyTarget, PendingAction, PositionConversionState, TicketField, TicketKind,
     TicketState, build_confirm, build_position_conversion_confirm, conversion_target, edit_numeric,
-    edit_signed_numeric, gtt_default_trigger_percent, gtt_seed_trigger,
+    edit_signed_numeric, gtt_default_trigger_percent, gtt_seed_trigger, gtt_wire_form,
     position_conversion_choices, step_legs, step_price, step_qty, step_signed_number, wire_form,
 };
 use crate::tui::app::Side;
@@ -539,24 +539,14 @@ fn gtt_ticket() -> TicketState {
 #[test]
 fn gtt_builds_wire_format_form() {
     let confirm = build_confirm(&gtt_ticket(), Some(1523.40), 0).unwrap();
-    let super::PendingAction::PlaceGtt { form } = confirm.action else {
-        panic!("expected place-GTT action")
-    };
-    let get = |key: &str| {
-        form.iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
-            .unwrap()
-    };
-    assert_eq!(get("type"), "single");
-
-    let condition: serde_json::Value = serde_json::from_str(get("condition")).unwrap();
+    assert!(matches!(confirm.action, PendingAction::PlaceGtt { .. }));
+    let (kind, condition, orders) = gtt_wire_form(&confirm.action);
+    assert_eq!(kind, "single");
     assert_eq!(condition["exchange"], "NSE");
     assert_eq!(condition["tradingsymbol"], "INFY");
     assert_eq!(condition["trigger_values"][0], 1500.0);
     assert_eq!(condition["last_price"], 1523.40);
 
-    let orders: serde_json::Value = serde_json::from_str(get("orders")).unwrap();
     assert_eq!(orders[0]["transaction_type"], "BUY");
     assert_eq!(orders[0]["quantity"], 10);
     assert_eq!(orders[0]["order_type"], "LIMIT");
@@ -571,12 +561,9 @@ fn gtt_trailing_single_builds_kite_web_wire_format() {
     state.gtt_trailing = true;
     state.trailing_points = "2.00".to_string();
     let confirm = build_confirm(&state, Some(1523.40), 0).unwrap();
-    let form = match confirm.action {
-        PendingAction::PlaceGtt { form } => form,
-        other => panic!("expected place-GTT action, got {other:?}"),
-    };
-    assert_eq!(form[0].1, "trailing-single");
-    let condition: serde_json::Value = serde_json::from_str(&form[1].1).unwrap();
+    assert!(matches!(confirm.action, PendingAction::PlaceGtt { .. }));
+    let (kind, condition, _) = gtt_wire_form(&confirm.action);
+    assert_eq!(kind, "trailing-single");
     assert_eq!(condition["trailing_points"], serde_json::json!([2.0]));
 }
 
@@ -610,17 +597,8 @@ fn gtt_rejects_intraday_product_and_emits_delivery() {
     assert!(err.contains("MIS"), "unexpected error: {err}");
     state.product = 0; // CNC
     let confirm = build_confirm(&state, Some(1523.40), 0).unwrap();
-    let form = match confirm.action {
-        PendingAction::PlaceGtt { form } => form,
-        other => panic!("expected place-GTT action, got {other:?}"),
-    };
-    let orders: serde_json::Value = serde_json::from_str(
-        form.iter()
-            .find(|(k, _)| k == "orders")
-            .map(|(_, v)| v.as_str())
-            .unwrap(),
-    )
-    .unwrap();
+    assert!(matches!(confirm.action, PendingAction::PlaceGtt { .. }));
+    let (_, _, orders) = gtt_wire_form(&confirm.action);
     assert_eq!(orders[0]["product"], "CNC");
 }
 
@@ -675,7 +653,7 @@ fn build_confirm_stamps_preview_seq_only_for_place() {
 #[test]
 fn a_gtt_is_refused_without_a_live_price() {
     for state in [gtt_ticket(), oco_ticket()] {
-        for ltp in [None, Some(0.0)] {
+        for ltp in [None, Some(0.0), Some(f64::NAN), Some(f64::INFINITY)] {
             let issue = build_confirm(&state, ltp, 0).unwrap_err();
             assert_eq!(
                 issue.message,
@@ -802,25 +780,14 @@ fn gtt_oco_builds_two_leg_form() {
     };
     assert_eq!(line("Stop loss"), "trg 1550 @ 1551 qty 10");
     assert_eq!(line("Target"), "trg 1500 @ 1499 qty 5");
-    let form = match confirm.action {
-        PendingAction::PlaceGtt { form } => form,
-        other => panic!("expected place-GTT action, got {other:?}"),
-    };
-    let get = |key: &str| {
-        form.iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
-            .unwrap()
-    };
-    assert_eq!(get("type"), "two-leg");
-
-    let condition: serde_json::Value = serde_json::from_str(get("condition")).unwrap();
+    assert!(matches!(confirm.action, PendingAction::PlaceGtt { .. }));
+    let (kind, condition, orders) = gtt_wire_form(&confirm.action);
+    assert_eq!(kind, "two-leg");
     let triggers = condition["trigger_values"].as_array().unwrap();
     assert_eq!(triggers.len(), 2);
     assert_eq!(triggers[0], 1500.0);
     assert_eq!(triggers[1], 1550.0);
 
-    let orders: serde_json::Value = serde_json::from_str(get("orders")).unwrap();
     let legs = orders.as_array().unwrap();
     assert_eq!(legs.len(), 2);
     assert_eq!(legs[0]["price"], 1499.0);
@@ -842,12 +809,101 @@ fn gtt_trailing_oco_uses_trailing_two_leg_type() {
     state.gtt_trailing = true;
     state.trailing_points = "2.00".to_string();
     let confirm = build_confirm(&state, Some(1523.40), 0).unwrap();
-    let PendingAction::PlaceGtt { form } = confirm.action else {
-        panic!("expected place GTT action");
-    };
-    assert_eq!(form[0].1, "trailing-two-leg");
-    let condition: serde_json::Value = serde_json::from_str(&form[1].1).unwrap();
+    assert!(matches!(confirm.action, PendingAction::PlaceGtt { .. }));
+    let (kind, condition, _) = gtt_wire_form(&confirm.action);
+    assert_eq!(kind, "trailing-two-leg");
     assert_eq!(condition["trailing_points"], serde_json::json!([2.0]));
+}
+
+#[test]
+fn a_gtt_review_states_the_price_and_the_move_that_fires_it() {
+    let last_rows = |state: &TicketState, ltp| {
+        let lines = build_confirm(state, Some(ltp), 0).unwrap().lines;
+        lines[lines.len() - 2..]
+            .iter()
+            .map(|(label, value)| format!("{label} {value}"))
+            .collect::<Vec<_>>()
+    };
+    let mut state = gtt_ticket();
+    state.side = Side::Sell;
+    state.trailing_points = "2.00".to_string();
+    for modify in [None, Some(42)] {
+        state.kind = TicketKind::Gtt { modify };
+        for (trailing, ltp, rows) in [
+            (false, 1523.4, ["LTP 1523.4", "Fires on a fall to 1500"]),
+            (false, 1480.0, ["LTP 1480", "Fires on a rise to 1500"]),
+            (
+                true,
+                1523.4,
+                ["LTP 1523.4", "Fires on a fall to 1500, trails up by 2"],
+            ),
+            (
+                true,
+                1480.0,
+                ["LTP 1480", "Note: trigger 1500 is above the LTP"],
+            ),
+        ] {
+            state.gtt_trailing = trailing;
+            assert_eq!(last_rows(&state, ltp), rows);
+        }
+    }
+    assert_eq!(
+        last_rows(&oco_ticket(), 1523.4),
+        ["Target trg 1500 @ 1499 qty 5", "LTP 1523.4"]
+    );
+}
+
+#[test]
+fn a_gtt_trigger_at_the_last_price_is_refused_on_its_own_field() {
+    for (state, ltp, field, message) in [
+        (
+            gtt_ticket(),
+            1500.0,
+            TicketField::Trigger,
+            "trigger cannot equal the LTP (1500)",
+        ),
+        (
+            oco_ticket(),
+            1550.0,
+            TicketField::Trigger,
+            "trigger cannot equal the LTP (1550)",
+        ),
+        (
+            oco_ticket(),
+            1500.0,
+            TicketField::TargetTrigger,
+            "trigger cannot equal the LTP (1500)",
+        ),
+    ] {
+        let issue = build_confirm(&state, Some(ltp), 0).unwrap_err();
+        assert_eq!(
+            (issue.field, issue.message.as_str()),
+            (Some(field), message)
+        );
+    }
+}
+
+#[test]
+fn a_gtt_refresh_keeps_both_legs_and_refuses_either_boundary() {
+    for (side, trailing) in [(Side::Buy, false), (Side::Sell, false), (Side::Sell, true)] {
+        let mut state = oco_ticket();
+        if side == Side::Sell {
+            state.select(TicketField::Side, ControlIntent::Option(1), NO_SEED);
+        }
+        state.gtt_trailing = trailing;
+        state.trailing_points = "2.00".to_string();
+        let mut review = build_confirm(&state, Some(1523.40), 0).unwrap();
+        let (kind, mut condition, orders) = gtt_wire_form(&review.action);
+        let PendingAction::PlaceGtt { params } = &mut review.action else {
+            panic!("expected a new GTT");
+        };
+        for latest in [1499.0, 1500.0, 1550.0, 1551.0] {
+            assert!(super::refresh_gtt_price(&state, params, Some(latest)).is_err());
+        }
+        super::refresh_gtt_price(&state, params, Some(1525.0)).unwrap();
+        condition["last_price"] = serde_json::json!(1525.0);
+        assert_eq!(gtt_wire_form(&review.action), (kind, condition, orders));
+    }
 }
 
 #[test]
@@ -1230,7 +1286,7 @@ fn gtt_trigger_below_the_floor_quotes_kites_message() {
         "Trigger cannot be created with trigger price less than 0.05"
     );
     state.trigger = "0.05".to_string();
-    assert!(build_confirm(&state, Some(0.05), 0).is_ok());
+    assert!(build_confirm(&state, Some(0.10), 0).is_ok());
 
     state.gtt_oco = true;
     state.qty2 = state.qty.clone();
@@ -1643,14 +1699,50 @@ fn switching_an_oco_side_moves_the_legs_with_it() {
     state.select(TicketField::Side, ControlIntent::Option(1), NO_SEED);
     assert_eq!(state.side, Side::Sell);
     assert_eq!(
-        (state.trigger.as_str(), state.price.as_str()),
-        ("1500.00", "1499.00")
+        (
+            state.trigger.as_str(),
+            state.price.as_str(),
+            state.qty.as_str()
+        ),
+        ("1500.00", "1499.00", "5")
     );
     assert_eq!(
-        (state.trigger2.as_str(), state.price2.as_str()),
-        ("1550.00", "1551.00")
+        (
+            state.trigger2.as_str(),
+            state.price2.as_str(),
+            state.qty2.as_str()
+        ),
+        ("1550.00", "1551.00", "10")
     );
-    assert!(build_confirm(&state, Some(1523.40), 0).is_ok());
+    let confirm = build_confirm(&state, Some(1523.40), 0).unwrap();
+    assert!(matches!(confirm.action, PendingAction::PlaceGtt { .. }));
+    let (_, _, orders) = gtt_wire_form(&confirm.action);
+    assert_eq!(
+        (orders[0]["price"].as_f64(), orders[0]["quantity"].as_u64()),
+        (Some(1499.0), Some(5))
+    );
+    assert_eq!(
+        (orders[1]["price"].as_f64(), orders[1]["quantity"].as_u64()),
+        (Some(1551.0), Some(10))
+    );
+    state.select(TicketField::Side, ControlIntent::Option(0), NO_SEED);
+    assert_eq!(state.side, Side::Buy);
+    assert_eq!(
+        (
+            state.trigger.as_str(),
+            state.price.as_str(),
+            state.qty.as_str()
+        ),
+        ("1550.00", "1551.00", "10")
+    );
+    assert_eq!(
+        (
+            state.trigger2.as_str(),
+            state.price2.as_str(),
+            state.qty2.as_str()
+        ),
+        ("1500.00", "1499.00", "5")
+    );
 }
 
 #[test]

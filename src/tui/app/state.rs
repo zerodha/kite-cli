@@ -70,6 +70,7 @@ impl App {
             ws_fatal: None,
             started_at: Instant::now(),
             ticks: HashMap::new(),
+            stale_ltps: HashSet::new(),
             flash: HashMap::new(),
             watch,
             notes,

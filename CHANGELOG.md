@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The TUI reviews of new and modified orders read their values from the request they send. A modify marks what it leaves alone, such as `Product  CNC (unchanged)`.
 - `kite orders place` refuses cover orders that Kite would reject: an entry other than MARKET or LIMIT, a missing trigger price, or a trigger on the wrong side of the limit price. The TUI already did.
+- Sign-in names the 2FA methods as Kite web does, such as `Mobile App Code` instead of `app_code`, and says to open the Kite mobile app for that code. In `kite auth login` you still type the short name, which is listed next to each method.
 
 ### Fixed
 

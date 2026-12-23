@@ -185,10 +185,16 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     needs: publish
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Submit the release to winget-pkgs
+        id: submit
+        # The release is already published, so a failure here only warns.
+        continue-on-error: true
+        timeout-minutes: 10
         env:
-          # Classic PAT with public_repo scope from an account that has a fork of microsoft/winget-pkgs.
+          # Add only after the first submission merges. Classic PAT with public_repo scope from a
+          # dedicated bot account in no organisation; see packaging/winget/README.md.
           GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
           TAG: ${{ github.ref_name }}
           KOMAC_VERSION: 2.17.2
@@ -209,3 +215,6 @@ jobs:
             --urls "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/kite-$version-x86_64-pc-windows-msvc.zip" \
             --release-notes-url "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" \
             --submit
+      - name: Warn when the submission failed
+        if: steps.submit.outcome != 'success'
+        run: echo "::warning::$GITHUB_REF_NAME is published but was not submitted to winget. See packaging/winget/README.md."

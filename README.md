@@ -33,12 +33,6 @@ Install on **Windows x86_64** with PowerShell:
 irm https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/install.ps1 | iex
 ```
 
-Or install it with [winget](https://learn.microsoft.com/windows/package-manager/winget/):
-
-```powershell
-winget install Zerodha.KiteCLI
-```
-
 See [Installation](docs/INSTALL.md) for manual archive downloads, custom install paths (`KITE_INSTALL_DIR`), and verification details.
 
 ### Upgrading

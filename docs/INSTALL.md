@@ -16,12 +16,6 @@ irm https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/install.ps1 
 
 The Windows installer verifies the archive checksum, installs to a user-writable directory, and adds that directory to the user `PATH`. Open a new terminal after installation.
 
-You can also install it with [winget](https://learn.microsoft.com/windows/package-manager/winget/), which installs the Microsoft Visual C++ Redistributable if it is missing:
-
-```powershell
-winget install Zerodha.KiteCLI
-```
-
 ## Supported platforms
 
 | Operating system | Architectures | Notes |

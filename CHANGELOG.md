@@ -5,10 +5,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Added
-
-- Windows users can install `kite` with `winget install Zerodha.KiteCLI`. Each stable release is submitted to winget automatically.
-
 ### Changed
 
 - `kite upgrade` refuses a `kite.exe` that winget installed and tells you to run `winget upgrade Zerodha.KiteCLI`, so winget keeps track of the installed version.

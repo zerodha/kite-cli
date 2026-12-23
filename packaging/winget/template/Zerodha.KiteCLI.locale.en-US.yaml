@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
 
 PackageIdentifier: Zerodha.KiteCLI
-PackageVersion: 0.2.8
+PackageVersion: __VERSION__
 PackageLocale: en-US
 Publisher: Zerodha Technology Pvt. Ltd.
 PublisherUrl: https://zerodha.com
@@ -26,6 +26,6 @@ Tags:
 - trading
 - tui
 - zerodha
-ReleaseNotesUrl: https://github.com/zerodha/kite-cli/releases/tag/v0.2.8
+ReleaseNotesUrl: https://github.com/zerodha/kite-cli/releases/tag/v__VERSION__
 ManifestType: defaultLocale
 ManifestVersion: 1.10.0

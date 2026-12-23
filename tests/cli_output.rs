@@ -2468,6 +2468,20 @@ fn clearing_an_absent_cache_reports_no_deletion() {
 }
 
 #[test]
+fn resolving_a_symbol_on_a_conflicting_exchange_returns_no_matches() {
+    let setup = Setup::new();
+    cache_alert_instruments(&setup);
+    let result = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &["market", "resolve", "NSE:INFY", "--exchange", "BSE"],
+        true,
+    );
+    assert_eq!(result.status.code(), Some(1));
+    let value: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(value["matches"], json!([]));
+}
+
+#[test]
 fn resolving_no_instrument_fails_with_an_empty_match_list() {
     let setup = Setup::new();
     cache_alert_instruments(&setup);

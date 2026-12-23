@@ -19,6 +19,7 @@ recognise a winget install and could overwrite winget's copy.
    root. The checksum comes from the release's `checksums.txt`:
 
    ```bash
+   (
    set -euo pipefail
    version=X.Y.Z   # the release to submit, without the v
    out=dist/winget/manifests/z/Zerodha/KiteCLI/$version
@@ -31,6 +32,7 @@ recognise a winget install and could overwrite winget's copy.
      sed -e "s/__VERSION__/$version/g" -e "s/__SHA256__/$sha256/" \
        -e "s/__RELEASE_DATE__/$date/" "$file" > "$out/${file##*/}"
    done
+   )
    ```
 
 2. Fork `microsoft/winget-pkgs` from the bot account described below, and copy

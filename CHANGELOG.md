@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The TUI reviews of new and modified orders read their values from the request they send. A modify marks what it leaves alone, such as `Product  CNC (unchanged)`.
 - `kite orders place` refuses cover orders that Kite would reject: an entry other than MARKET or LIMIT, a missing trigger price, or a trigger on the wrong side of the limit price. The TUI already did.
+- Sign-in names the 2FA methods as Kite web does, such as `Mobile App Code` instead of `app_code`, and says to open the Kite mobile app for that code. In `kite auth login` you still type the short name, which is listed next to each method.
 
 ### Fixed
 
@@ -19,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite orders place --variety iceberg` refuses an order with fewer lots than legs. It used to send each leg at one lot, more than the order's quantity in total.
 - The TUI no longer refuses to modify an order because its own ticket does not offer that order's product.
 - The TUI keeps large moves whole in the Watch, Positions and Holdings percentage columns. Values such as +12,350% used to lose their sign and leading digits.
+- The TUI also keeps large percentages whole in the Overview Positions, Holdings and Movers panels and in the MF table. Moves of 10,000% or more used to lose their sign or their last digits.
 
 ## [0.2.8] - 2026-12-22
 

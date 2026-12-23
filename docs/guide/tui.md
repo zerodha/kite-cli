@@ -37,7 +37,7 @@ kite tui --token 408065   # Opens with a temporary watchlist of instrument token
 ## Start, sign in and quit
 
 - **Launch:** Running `kite` with no arguments in an interactive terminal opens the TUI. Under `--json` or without a TTY, it prints a usage hint and exits with code `2`.
-- **Sign in:** When no saved session exists, the TUI opens the sign-in screen first and prompts for your user ID, password, and two-factor authentication code. When Kite offers multiple 2FA methods (such as TOTP and SMS OTP), press `Tab` to switch methods. For SMS, the TUI requests Kite to dispatch the OTP.
+- **Sign in:** When no saved session exists, the TUI opens the sign-in screen first and prompts for your user ID, password, and two-factor authentication code. When Kite offers multiple 2FA methods (such as Mobile App Code and SMS / email OTP), press `Tab` to switch methods. For Mobile App Code, open the Kite mobile app on your phone to get the code. For SMS / email OTP, the TUI asks Kite to send the OTP.
 - **Session expiry:** When your access token expires, the TUI ends the active session and returns to the sign-in screen with your user ID pre-filled. Press `Ctrl-U` on that screen to sign in as a different user. After signing in, the TUI starts a fresh session; it does not renew tokens automatically in the background.
 - **Temporary token mode:** `kite tui --token 408065` (repeat `--token` for multiple instruments) displays those instruments in a temporary, in-memory watchlist. A `--token` session does not read or modify your account's watchlists and does not write to `notes.json`. Theme selections and pane divider positions are still saved to `tui.json`.
 - **Quit:** Press `q` or `Ctrl-C` to exit. Inside the notes editor and search or filter inputs, `q` types the letter `q`; `Ctrl-C` quits from anywhere.
@@ -97,7 +97,7 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 
 **Mouse support:** Click workspace tabs, table rows, column headers (to sort by that column), section labels, option-chain legs, modal list rows, form fields, or positions inside an open note (to place the cursor). Click any key hint in the bottom bar to trigger that shortcut. Drag pane borders to resize splits, and use the scroll wheel to scroll the list or panel under the pointer one row per notch.
 
-**Colours and column fitting:** Gains, buys, and bids render in green; losses, sells, and asks render in red. When a table column does not fit the available pane width, the TUI hides the entire column rather than truncating numbers. The 8-cell percentage columns in Watch, Positions and Holdings keep the sign: moves of 1,000% or more drop decimals; moves of 1,000,000% or more use `M` (for example, `+1.2M%`).
+**Colours and column fitting:** Gains, buys, and bids render in green; losses, sells, and asks render in red. When a table column does not fit the available pane width, the TUI hides the entire column rather than truncating numbers. In Watch, Positions, Holdings, Movers and MF, a percentage too wide for its column drops its decimals, and from 1,000,000% uses `M` (for example, `+1.2M%`).
 
 **Small terminals:** Below 120 columns or 30 rows, a workspace renders only its focused pane across the full body. The pane title indicates how many sibling panes are hidden, and `Tab` cycles through them.
 

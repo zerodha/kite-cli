@@ -65,6 +65,12 @@ pub fn fit_percent(value: f64) -> String {
     format!("{:+.1}M%", value / 1_000_000.0)
 }
 
+/// Keeps the decimals when they fit in `width` (at least 8 cells), else falls
+/// back to [`fit_percent`].
+pub fn percent_within(value: f64, width: u16) -> String {
+    fit_cell(&percent(value), &fit_percent(value), usize::from(width))
+}
+
 pub fn whole_price(value: f64) -> String {
     if value >= 0.0 && value.fract() == 0.0 {
         #[expect(

@@ -18,13 +18,14 @@ use ratatui::widgets::{Cell, Row, Table};
 
 fn pct_or_dash(pct: Option<f64>) -> (String, Style) {
     match pct {
-        Some(v) => (format::percent(v), format::change_style(v)),
+        Some(v) => (format::percent_within(v, MF_PCT_W), format::change_style(v)),
         None => (".".into(), Style::default()),
     }
 }
 
 const MF_NAME_MIN: u16 = 14;
 const MF_NAME_MAX: u16 = 48;
+const MF_PCT_W: u16 = 9;
 
 pub(super) const MF_COLS: [FitCol; 9] = [
     col(MF_NAME_MIN, 0), // FUND
@@ -34,8 +35,8 @@ pub(super) const MF_COLS: [FitCol; 9] = [
     col(13, 4),          // INVESTED
     col(13, 2),          // CUR.VAL
     col(12, 1),          // P&L
-    col(9, 3),           // RET%
-    col(9, 7),           // DAY%
+    col(MF_PCT_W, 3),    // RET%
+    col(MF_PCT_W, 7),    // DAY%
 ];
 
 pub(super) const MF_LABELS: [(&str, bool); 9] = [

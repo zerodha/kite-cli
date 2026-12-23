@@ -14,6 +14,7 @@ mod marketwatch;
 mod notes;
 mod palette;
 mod pane_state;
+mod price_trail;
 mod settings;
 mod split;
 mod subscriptions;

@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The TUI Watch pane has a `TREND` column, a sparkline of the last 5 minutes of LTP received in the session. It is the first column hidden in a narrow pane.
+
 ### Changed
 
 - The Orders pane in the TUI Trading workspace lists only open and pending orders, under the title `Open orders`. The Orders workspace still lists all of today's orders.

@@ -131,8 +131,9 @@ The default workspace at session start. It is strictly read-only.
 
 ### Trading: Watch, Chart, Depth, Orders
 
-**Watch** displays your active watchlist: symbol, LTP, day change (`%` and absolute), high, low, and volume. Prices flash green or red as ticks arrive.
+**Watch** displays your active watchlist: symbol, LTP, day change (`%` and absolute), high, low, volume, and trend. Prices flash green or red as ticks arrive.
 
+- **Trend:** `TREND` is a sparkline of the LTP over the last 5 minutes, one bar per 30 seconds, scaled between the lowest and highest price it shows. It uses only prices received since the TUI started, so it stays blank until it has 4 bars, and time without a live ticker is a gap. It is the first column hidden in a narrow pane; press `z` to zoom.
 - **Add and remove:** Press `/` to search and add an instrument (see [Instrument search](#instrument-search)). Press `d` to remove the selected row. Both actions are sent to your Kite account immediately without confirmation, and the row updates once Kite confirms the change.
 - **Manage lists and order:** Press `[` and `]` to switch between watchlists. Press `w` to open the command palette pre-filled with `wl ` to switch or create a list. Press `J` and `K` to move the selected row down or up within its group. See [Watchlists](#watchlists).
 - **Tickets and alerts:** Press `b` or `s` to open the order ticket, `g` for the GTT ticket, or `a` for the price-alert form on the selected instrument.

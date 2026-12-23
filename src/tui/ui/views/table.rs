@@ -1035,7 +1035,7 @@ mod slack_layout_render_tests {
             &app,
             draw_watch,
             [
-                "   SYMBOL                             LTP       CHG%          CHG         HIGH          LOW        VOL",
+                "   SYMBOL                             LTP       CHG%          CHG         HIGH          LOW        VOL   TREND",
                 " ▶ NSE:INFY                             .          .            .            .            .          .",
                 "   INDICES:NIFTY NEXT 50                .          .            .            .            .          .",
             ],
@@ -1045,7 +1045,7 @@ mod slack_layout_render_tests {
             &app,
             draw_watch,
             [
-                "   SYMBOL                             LTP       CHG%          CHG         HIGH          LOW        VOL",
+                "   SYMBOL                             LTP       CHG%          CHG         HIGH          LOW        VOL   TREND",
                 " ▶ NSE:INFY                             .          .            .            .            .          .",
                 "   INDICES:NIFTY NEXT 50                .          .            .            .            .          .",
             ],

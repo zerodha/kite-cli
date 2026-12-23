@@ -1,12 +1,13 @@
 mod results;
 mod websocket;
 
+use super::charts::now_epoch;
 use super::panes::chain::today_ist;
 use super::{App, Book, Modal, ToastLevel};
 use crate::tui::bids;
 use crate::tui::candles::SeriesKey;
 use crate::tui::data::{self, DataEvent, OrderReply};
-use crate::tui::event::AppEvent;
+use crate::tui::event::{AppEvent, WsState};
 use crate::tui::workspace::PaneId;
 
 impl App {
@@ -17,6 +18,11 @@ impl App {
             AppEvent::Shutdown => self.should_quit = true,
             AppEvent::Mouse(mouse) => self.on_mouse(mouse),
             AppEvent::Timer => {
+                self.price_trails.sample(
+                    now_epoch(),
+                    self.ws_state == WsState::Connected,
+                    &self.ticks,
+                );
                 self.tick_candles();
                 self.recenter_chain();
                 let today = today_ist();
@@ -363,6 +369,25 @@ mod tests {
             } else {
                 assert!(toasts.is_empty(), "{toasts:?}");
             }
+        }
+    }
+
+    #[test]
+    fn the_timer_samples_prices_only_while_the_ticker_is_connected() {
+        use super::super::test_support::ltp_tick;
+        use crate::tui::event::WsState;
+        for (state, sampled) in [
+            (WsState::Reconnecting, None),
+            (WsState::Connected, Some(1520.5)),
+        ] {
+            let mut app = test_app();
+            app.ws_state = state;
+            app.on_event(AppEvent::Ws(TickerEvent::Ticks(vec![ltp_tick(
+                408_065, 1520.5,
+            )])));
+            app.on_event(AppEvent::Timer);
+            let newest = app.price_trails.get(408_065).map(|trail| trail[9]);
+            assert_eq!(newest, sampled, "{state:?}");
         }
     }
 

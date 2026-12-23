@@ -40,6 +40,7 @@ use crate::tui::notes::Pad;
 use crate::tui::pane_state::{self, ChartPane};
 #[cfg(test)]
 use crate::tui::pane_state::{ChartBinding, ChartId};
+use crate::tui::price_trail::PriceTrails;
 use crate::tui::settings;
 use crate::tui::split::{Split, SplitRatios};
 #[cfg(test)]
@@ -231,6 +232,7 @@ pub struct App {
     pub ticks: HashMap<u32, Tick>,
     stale_ltps: HashSet<u32>,
     flash: HashMap<u32, (Instant, i8)>,
+    pub price_trails: PriceTrails,
 
     pub watch: marketwatch::State,
 

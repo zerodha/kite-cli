@@ -347,6 +347,13 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 ],
             ),
             group(
+                "Reading it",
+                vec![b(
+                    "TREND",
+                    "the LTP over the last 5 minutes, one bar per 30 seconds; blank until 4 bars are in; a narrow pane hides it first, z shows it",
+                )],
+            ),
+            group(
                 "Trading",
                 vec![
                     b("b / s", "buy / sell the selected instrument"),

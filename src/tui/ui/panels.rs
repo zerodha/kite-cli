@@ -24,7 +24,11 @@ pub fn focus_title(title: impl std::fmt::Display, focused: bool) -> String {
 }
 
 pub fn focus_panel(title: impl std::fmt::Display, focused: bool) -> Block<'static> {
-    let block = panel(focus_title(title, focused));
+    focus_border(panel(focus_title(title, focused)), focused)
+}
+
+/// The focused border alone, for a panel whose title already uses the marker.
+pub fn focus_border(block: Block<'static>, focused: bool) -> Block<'static> {
     if focused {
         block.border_style(Style::default().fg(format::accent()))
     } else {

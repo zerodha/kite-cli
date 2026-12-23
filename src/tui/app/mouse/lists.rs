@@ -11,7 +11,8 @@ impl App {
                 self.funds_scroll
                     .set(self.funds_scroll.get().saturating_add_signed(delta));
             }
-            PaneId::TradingChart | PaneId::TradingDepth | PaneId::DerivativesChart => {}
+            PaneId::TradingDepth => {}
+            _ if pane.is_chart() => {}
             _ => {
                 self.focus_pane(pane);
                 self.move_selection_in(pane, delta);

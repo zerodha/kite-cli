@@ -12,7 +12,7 @@ The official command-line interface and full-screen terminal workspace for [Zero
 - **Order execution & safety** — Place, modify, and cancel orders, GTT triggers, and price alerts (including alert-to-order baskets). Trading commands preview requests before submission unless `--confirm` is passed.
 - **Portfolio & funds** — Track holdings, net and day positions, real-time profit and loss, and available margins.
 - **Charts & technicals** — Read interactive candlestick charts with volume, multiple intervals, and built-in overlays and indicators (SMA, EMA, Bollinger Bands, RSI, MACD).
-- **Option chains** — Inspect live option chains with open interest, expiry selection, and a side-by-side chart of the underlying instrument.
+- **Option chains** — Inspect live option chains with open interest, expiry selection, marks on strikes you hold, and side-by-side charts of the underlying and the selected contract.
 - **IPOs & bids** — Browse open IPOs, government securities, auctions, and corporate actions, then open one on Kite Web to apply. Mutual fund holdings sit in Portfolio, and `kite mf` covers SIPs and fund orders.
 - **Six customizable workspaces** — Switch workspaces with `1`–`6`, resize or maximise panes, search instruments via the command palette, keep local trading notes, and choose from 22 built-in themes with live preview (`T`).
 - **Scriptable CLI** — Query quotes, historical candles, orders, and portfolio data from standard UNIX pipelines with structured `--json` output.

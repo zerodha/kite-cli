@@ -112,7 +112,7 @@ Each workspace consists of a fixed arrangement of panes. Every pane maintains it
 | `1` | **Overview** | Positions and Holdings snapshots, Indices, Movers |
 | `2` | **Trading** | Watch on the left; Chart above Depth and Orders on the right |
 | `3` | **Portfolio** | Positions above Mutual Funds (MF) on the left; Holdings above Funds on the right |
-| `4` | **Option Chain** | Option Chain on the left; underlying spot Chart on the right |
+| `4` | **Option Chain** | Option Chain on the left; underlying spot Chart above the selected contract's Leg chart on the right |
 | `5` | **Orders** | Orders on the left; GTT above Alerts on the right |
 | `6` | **IPO & Bids** | Bids |
 
@@ -185,7 +185,9 @@ Builds a call/put strike ladder for a single underlying and expiry using the cac
 - **Navigate strikes and expiries:** Press `[` and `]` to switch expiry dates. Press `h` and `l` to focus the Call (`CE`) or Put (`PE`) side. Press `j` and `k` to move across strikes.
 - **Trade or alert on a leg:** Press `b` or `s` to open an order ticket for the focused option contract at the selected strike. The ticket starts with the product and order type you [last sent](#order-ticket) for futures and options. Press `a` to set a price alert on that option leg.
 - **Live streaming:** While the Option Chain workspace is visible, the underlying spot and the expiry's call and put contracts stream in `full` mode (providing live LTP, volume, OI, and bid/ask). Subscriptions populate outward from the at-the-money (ATM) strike up to Kite's 3,000-instrument WebSocket limit.
-- **ATM centring and chart:** Whenever the ladder is rebuilt (on underlying or expiry change), the selection centres on the ATM strike. The **Chart** pane beside the chain always plots the underlying spot price, not the focused option leg.
+- **Open positions:** A strike shows `+P` when you are long and `-P` when you are short, to the left of the strike for the call and to the right for the put. Quantities held under several products are added up; if they cancel out while still open, the strike shows a plain `P`. Closed positions are not marked. The marks update whenever positions refresh.
+- **ATM centring:** Whenever the ladder is rebuilt (on underlying or expiry change), the selection centres on the ATM strike.
+- **Charts:** The upper **Chart** pane plots the underlying spot. The **Leg chart** below it plots the contract at the selected strike and side, and names it in the title. Its candles load once the selection rests, so moving quickly through strikes does not send a request for each one. Nothing loads while the leg chart is hidden. Press `c` to go to the leg chart and `c` again to return to the chain. On a small terminal, which shows one pane at a time, or with either pane zoomed, this swaps the two.
 
 ### Orders: Orders, GTT, Alerts
 
@@ -334,7 +336,7 @@ An Alert-to-Order (ATO) alert executes a basket of up to 20 orders on Kite's ser
 
 ## Chart
 
-The **Trading** and **Option Chain** workspaces include a dedicated **Chart** pane. On the **Orders** and **Holdings** panes, pressing `c` opens an inline candlestick chart for the selected row's instrument across the workspace; press `c` or `Esc` (or switch workspaces) to close it. On **Positions**, `c` is bound to product conversion, so press `Enter` instead.
+The **Trading** workspace includes a dedicated **Chart** pane, and **Option Chain** has two: the underlying spot and the selected contract. On the **Orders** and **Holdings** panes, pressing `c` opens an inline candlestick chart for the selected row's instrument across the workspace; press `c` or `Esc` (or switch workspaces) to close it. On **Positions**, `c` is bound to product conversion, so press `Enter` instead.
 
 To chart an instrument that is not in a watchlist, press `/` on the Trading **Chart** pane, or run `Ctrl-K` → **Chart any instrument…** from anywhere, and pick it from the search. The Trading chart shows it until you move the watch cursor, which makes the chart follow the watchlist again.
 
@@ -497,6 +499,7 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 | `/` | Option Chain | Search for a stock underlying |
 | `[` / `]` | Option Chain | Previous / next expiry |
 | `h` / `l` | Option Chain | Focus Call (`CE`) / Put (`PE`) side |
+| `c` | Option Chain | Go to the selected contract's chart; press again to return to the chain |
 | `[` / `]` | Bids | Previous / next section |
 | `a` | Bids (IPO) | Toggle between open IPO issues and your applications |
 | `Enter` | Bids | Open active section on Kite Web |
@@ -548,7 +551,7 @@ Interactive preferences changed inside the TUI are written back to `tui.json` im
 | `poll_secs` | Background refresh intervals in seconds (clamped to `2`–`600`) for `orders`, `positions`, `holdings`, `margins`, `gtt`, and `alerts`. Mutual fund holdings share the `holdings` interval. |
 | `update_check` | Boolean (`true` by default when omitted). Set `false` to stop the TUI from checking GitHub for a newer release. See [Update notice](#update-notice). |
 
-- **`splits` keys:** `chart_right`, `chart_bottom`, `overview_main`, `overview_books`, `trading_root`, `trading_right`, `trading_bottom`, `portfolio_root`, `portfolio_left`, `portfolio_right`, `derivatives_root`, `orders_root`, `orders_right` (legacy `watch_detail` is ignored).
+- **`splits` keys:** `chart_right`, `chart_bottom`, `overview_main`, `overview_books`, `trading_root`, `trading_right`, `trading_bottom`, `portfolio_root`, `portfolio_left`, `portfolio_right`, `derivatives_root`, `derivatives_right`, `orders_root`, `orders_right` (legacy `watch_detail` is ignored).
 - **`workspaces` schema migration:** Written with a `version` field. The TUI transparently migrates `version: 1` state (from before multi-pane workspaces) to the corresponding modern workspaces and preserves unknown future versions untouched.
 
 ### Themes

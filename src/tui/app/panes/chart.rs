@@ -13,16 +13,20 @@ impl App {
         match pane {
             PaneId::TradingChart => Some(&self.trading_chart),
             PaneId::DerivativesChart => Some(&self.derivatives_chart),
-
+            PaneId::DerivativesLeg => Some(&self.derivatives_leg),
             _ if self.chart_panel_pane() == Some(pane) => Some(&self.chart_pane),
             _ => None,
         }
     }
 
-    fn chart_instance_mut(&mut self, pane: PaneId) -> Option<&mut ChartPane> {
+    pub(in crate::tui::app) fn chart_instance_mut(
+        &mut self,
+        pane: PaneId,
+    ) -> Option<&mut ChartPane> {
         match pane {
             PaneId::TradingChart => Some(&mut self.trading_chart),
             PaneId::DerivativesChart => Some(&mut self.derivatives_chart),
+            PaneId::DerivativesLeg => Some(&mut self.derivatives_leg),
             _ if self.chart_panel_pane() == Some(pane) => Some(&mut self.chart_pane),
             _ => None,
         }
@@ -30,7 +34,7 @@ impl App {
 
     pub(in crate::tui::app) fn acting_chart(&self, pane: PaneId) -> Option<PaneId> {
         match pane {
-            PaneId::TradingChart | PaneId::DerivativesChart => Some(pane),
+            _ if pane.is_chart() => Some(pane),
             _ if self.chart_panel_pane() == Some(pane) => Some(pane),
             _ => None,
         }
@@ -45,13 +49,13 @@ impl App {
     }
 
     pub(in crate::tui::app) fn chart_by_id(&self, id: ChartId) -> Option<&ChartPane> {
-        [
-            &self.chart_pane,
-            &self.trading_chart,
-            &self.derivatives_chart,
-        ]
-        .into_iter()
-        .find(|chart| chart.id() == id)
+        std::iter::once(&self.chart_pane)
+            .chain(
+                PaneId::CHARTS
+                    .into_iter()
+                    .filter_map(|pane| self.chart_of(pane)),
+            )
+            .find(|chart| chart.id() == id)
     }
 
     pub(in crate::tui::app) fn chart_by_id_mut(&mut self, id: ChartId) -> Option<&mut ChartPane> {
@@ -95,14 +99,14 @@ impl App {
     }
 
     pub(in crate::tui::app) fn seed_chart_cursor_from_hover(&mut self, pane: PaneId) {
-        let chart = match self.acting_chart(pane) {
-            Some(PaneId::TradingChart) => &mut self.trading_chart,
-            Some(PaneId::DerivativesChart) => &mut self.derivatives_chart,
-            Some(_) => &mut self.chart_pane,
-            None => return,
+        let Some(offset) = self
+            .chart_of(pane)
+            .and_then(|chart| chart.hovered_offset(&self.candles))
+        else {
+            return;
         };
-        if let Some(hover) = chart.hover().cloned() {
-            chart.seed_cursor_from_hover(&hover, &self.candles);
+        if let Some(chart) = self.chart_instance_mut(pane) {
+            chart.set_cursor(Some(offset));
         }
     }
 
@@ -112,11 +116,12 @@ impl App {
         }
     }
 
-    fn charts_mut(&mut self) -> [&mut ChartPane; 3] {
+    fn charts_mut(&mut self) -> [&mut ChartPane; 4] {
         [
             &mut self.chart_pane,
             &mut self.trading_chart,
             &mut self.derivatives_chart,
+            &mut self.derivatives_leg,
         ]
     }
 
@@ -222,12 +227,7 @@ impl App {
     }
 
     pub(in crate::tui::app) fn draws_a_chart(&self) -> bool {
-        self.open_chart().is_some()
-            || self
-                .workspace
-                .panes()
-                .iter()
-                .any(|pane| matches!(pane, PaneId::TradingChart | PaneId::DerivativesChart))
+        self.open_chart().is_some() || self.workspace.panes().iter().any(|pane| pane.is_chart())
     }
 
     pub(in crate::tui::app) fn clear_chart_cursors(&mut self) {
@@ -577,7 +577,7 @@ mod chart_instance_tests {
             window_ts: "2026-07-07 09:15:00".to_string(),
             visible_n: 10,
         };
-        pointed.inspect(hover.clone(), None);
+        pointed.inspect(hover, None);
 
         assert!(pointed.hover_for(INFY).is_some());
         assert!(
@@ -585,13 +585,12 @@ mod chart_instance_tests {
             "the sibling draws the same key and is not being pointed at"
         );
 
-        pointed.seed_cursor_from_hover(&hover, &store);
         assert_eq!(
-            pointed.cursor(),
+            pointed.hovered_offset(&store),
             Some(14),
             "09:20 is the sixth of twenty bars, so fourteen back from the newest"
         );
-        assert_eq!(sibling.cursor(), None, "the sibling's scan did not move");
+        assert_eq!(sibling.hovered_offset(&store), None);
     }
 
     #[test]

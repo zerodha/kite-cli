@@ -38,6 +38,7 @@ impl App {
 
                 PaneId::TradingChart => demands.absorb(self.trading_chart.demands()),
                 PaneId::DerivativesChart => demands.absorb(self.derivatives_chart.demands()),
+                PaneId::DerivativesLeg => demands.absorb(self.derivatives_leg.demands()),
                 _ => {}
             }
         }

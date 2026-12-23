@@ -19,12 +19,13 @@ pub enum Split {
     PortfolioLeft,
     PortfolioRight,
     DerivativesRoot,
+    DerivativesRight,
     OrdersRoot,
     OrdersRight,
 }
 
 impl Split {
-    pub const ALL: [Split; 13] = [
+    pub const ALL: [Split; 14] = [
         Split::ChartRight,
         Split::ChartBottom,
         Split::OverviewMain,
@@ -36,6 +37,7 @@ impl Split {
         Split::PortfolioLeft,
         Split::PortfolioRight,
         Split::DerivativesRoot,
+        Split::DerivativesRight,
         Split::OrdersRoot,
         Split::OrdersRight,
     ];
@@ -53,6 +55,7 @@ impl Split {
             Split::PortfolioLeft => "portfolio_left",
             Split::PortfolioRight => "portfolio_right",
             Split::DerivativesRoot => "derivatives_root",
+            Split::DerivativesRight => "derivatives_right",
             Split::OrdersRoot => "orders_root",
             Split::OrdersRight => "orders_right",
         }
@@ -72,6 +75,7 @@ impl Split {
             | Split::TradingRight
             | Split::PortfolioLeft
             | Split::PortfolioRight
+            | Split::DerivativesRight
             | Split::OrdersRight => Axis::Vertical,
         }
     }
@@ -83,7 +87,7 @@ impl Split {
             Split::OverviewMain => (40, 24),
             Split::OverviewBooks => (6, 6),
             Split::TradingRoot => (WATCH_MIN_W, CHART_MIN_W),
-            Split::TradingRight => (CHART_MIN_H, CHART_MIN_H),
+            Split::TradingRight | Split::DerivativesRight => (CHART_MIN_H, CHART_MIN_H),
             Split::TradingBottom => (DEPTH_MIN_W, ORDERS_MIN_W),
             Split::PortfolioRoot => (BOOK_MIN_W, BOOK_MIN_W),
             Split::PortfolioRight => (HOLDINGS_MIN_H, FUNDS_MIN_H),

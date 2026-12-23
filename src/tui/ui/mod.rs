@@ -24,7 +24,8 @@ use header::draw_header;
 use hints::{HintGroup, act, always, draw_hints, fit_hints, hint_key, nav};
 pub use hits::{ChainBand, HitAction, HitList, HitMap, HitRegion, HitText, Surface};
 pub use panels::{
-    centered, focus_marker, focus_panel, focus_title, panel, push_divider, table_row_hit,
+    centered, focus_border, focus_marker, focus_panel, focus_title, panel, push_divider,
+    table_row_hit,
 };
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -98,6 +99,7 @@ pub fn draw(frame: &mut Frame, app: &App) {
 }
 
 fn draw_workspace(frame: &mut Frame, body: Rect, app: &App) {
+    app.workspace_body.set(body);
     let preset = app.workspace();
     let focus = app.focused_pane();
 
@@ -188,13 +190,22 @@ fn draw_pane(
         PaneId::PortfolioPositions => views::draw_positions_leaf(frame, area, app, pane, focused),
         PaneId::PortfolioHoldings => views::draw_holdings_leaf(frame, area, app, pane, focused),
         PaneId::PortfolioFunds => modals::draw_funds_pane(frame, area, app, focused),
-        PaneId::DerivativesChain => chain::draw_chain_leaf(frame, area, app, pane),
+        PaneId::DerivativesChain => chain::draw_chain_leaf(frame, area, app, pane, focused),
         PaneId::DerivativesChart => views::draw_chart_leaf(
             frame,
             area,
             app,
             &app.derivatives_chart,
             "Follows the chain underlying",
+            focused,
+            &pane::PaneHits::new(&app.hit, pane),
+        ),
+        PaneId::DerivativesLeg => views::draw_chart_leaf(
+            frame,
+            area,
+            app,
+            &app.derivatives_leg,
+            "Follows the chain's strike and call/put side",
             focused,
             &pane::PaneHits::new(&app.hit, pane),
         ),

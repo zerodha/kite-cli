@@ -371,7 +371,14 @@ pub(super) fn hints_for(
                         trade(&["x:exit", "b:buy", "s:sell", "a:alert"]),
                         act(&["c:convert"]),
                         nav(&["j/k:move"]),
-                        show(&["Enter:chart", "S:sort", "r:refresh", "z:zoom", "=:dividers"]),
+                        show(&[
+                            "Enter:chart",
+                            "S:sort",
+                            "u:group",
+                            "r:refresh",
+                            "z:zoom",
+                            "=:dividers",
+                        ]),
                         app(&["n:notes", "T:theme", "q:quit"]),
                     ]
                 }

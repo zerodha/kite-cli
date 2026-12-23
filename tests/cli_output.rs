@@ -1342,6 +1342,42 @@ fn empty_position_groups_only_write_empty_sentences() {
 }
 
 #[test]
+fn grouped_positions_total_each_group_and_leave_json_alone() {
+    let setup = Setup::new();
+    let fixture = |name: &str| {
+        fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/positions-grouped")
+                .join(name),
+        )
+        .unwrap()
+    };
+    let body = fixture("positions.json");
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/portfolio/positions");
+        then.status(200).body(&body);
+    });
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+
+    // JSON needs no instrument list, so this runs before there is one.
+    let plain = setup.run(kite, &["portfolio", "positions"], true);
+    let args = ["portfolio", "positions", "--group-by", "underlying"];
+    let grouped = setup.run(kite, &args, true);
+    assert_eq!(grouped.status.code(), Some(0));
+    assert_eq!(grouped.stdout, plain.stdout);
+    assert_eq!(grouped.stderr, b"");
+
+    let cache = setup.cache_path();
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    fs::write(&cache, fixture("instruments.json")).unwrap();
+    for by in ["underlying", "underlying-expiry"] {
+        let human = setup.run(kite, &["portfolio", "positions", "--group-by", by], false);
+        assert_eq!(human.status.code(), Some(0), "{by}");
+        assert_golden(&setup, &format!("positions-by-{by}"), &human);
+    }
+}
+
+#[test]
 fn conversion_outputs_show_both_products_without_order_defaults() {
     let setup = Setup::new();
     setup.server.mock(|when, then| {

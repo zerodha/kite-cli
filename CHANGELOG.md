@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Group positions by underlying, or by underlying and expiry, with a P&L and day's P&L total for each group. Press `u` on the TUI Positions pane, or pass `--group-by` to `kite portfolio positions`.
+
 ### Changed
 
 - The TUI reviews of new and modified orders read their values from the request they send. A modify marks what it leaves alone, such as `Product  CNC (unchanged)`.

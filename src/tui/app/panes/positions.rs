@@ -1,10 +1,14 @@
 use super::super::{App, Modal, Side, ToastLevel, cmp_desc};
+use super::Book;
+use crate::positions::{PositionGroup, PositionGrouping};
 use crate::tui::app::modals::products::allowed_products;
-use crate::tui::data::Position;
+use crate::tui::data::{Position, position_live_pnl};
 use crate::tui::pane_state::{self, PositionKey};
+use crate::tui::settings;
 use crate::tui::ticket::PositionConversionState;
 use crate::tui::workspace::PaneId;
 use crossterm::event::{KeyCode, KeyEvent};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PositionsSort {
@@ -63,8 +67,7 @@ pub fn positions_order(
             order.sort_by(|&a, &b| positions[a].tradingsymbol.cmp(&positions[b].tradingsymbol));
         }
         PositionsSort::Pnl => {
-            let key =
-                |p: &Position| crate::tui::data::position_live_pnl(p, live(p.instrument_token));
+            let key = |p: &Position| position_live_pnl(p, live(p.instrument_token));
             let keys: Vec<f64> = positions.iter().map(key).collect();
             order.sort_by(|&a, &b| cmp_desc(keys[a], keys[b]));
         }
@@ -89,12 +92,105 @@ pub fn positions_order(
     order
 }
 
+/// Moves each group's positions together, keeping their order from `order`.
+/// The P&L sort ranks groups by their total and the symbol sort by name. The
+/// other sorts rank a group by its first position. `Others` is always last.
+fn grouped_order(
+    order: &[usize],
+    groups: &[PositionGroup],
+    pnl: impl Fn(usize) -> f64,
+    mode: PositionsSort,
+) -> Vec<usize> {
+    struct Block<'a> {
+        group: &'a PositionGroup,
+        pnl: f64,
+        rows: Vec<usize>,
+    }
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut block_of: HashMap<&PositionGroup, usize> = HashMap::new();
+    for &row in order {
+        let group = &groups[row];
+        let at = *block_of.entry(group).or_insert_with(|| {
+            blocks.push(Block {
+                group,
+                pnl: 0.0,
+                rows: Vec::new(),
+            });
+            blocks.len() - 1
+        });
+        blocks[at].pnl += pnl(row);
+        blocks[at].rows.push(row);
+    }
+    match mode {
+        PositionsSort::Pnl => blocks.sort_by(|a, b| cmp_desc(a.pnl, b.pnl)),
+        PositionsSort::Symbol => blocks.sort_by_key(|block| block.group),
+        PositionsSort::Qty | PositionsSort::ChgPct => {}
+    }
+    blocks.sort_by_key(|block| block.group.is_others());
+    blocks.into_iter().flat_map(|block| block.rows).collect()
+}
+
 impl App {
+    /// Rebuilds the groups after the positions, the instrument list or the
+    /// grouping changed. The cursor stays on its position.
+    pub(in crate::tui::app) fn regroup_positions(&mut self) {
+        self.position_groups = match (self.positions_grouping, self.instruments.as_deref()) {
+            (Some(grouping), Some(store)) => self
+                .positions_net()
+                .iter()
+                .map(|row| PositionGroup::of(store.by_token(row.instrument_token), grouping))
+                .collect(),
+            _ => Vec::new(),
+        };
+        self.positions_gen += 1;
+        self.reconcile_book(Book::Positions);
+    }
+
+    fn cycle_positions_grouping(&mut self) {
+        self.positions_grouping = match self.positions_grouping {
+            None => Some(PositionGrouping::Underlying),
+            Some(PositionGrouping::Underlying) => Some(PositionGrouping::UnderlyingExpiry),
+            Some(PositionGrouping::UnderlyingExpiry) => None,
+        };
+        self.regroup_positions();
+        self.hit.borrow_mut().invalidate();
+        if let Some(path) = self.settings_file()
+            && let Err(err) = settings::save_positions_grouping(&path, self.positions_grouping)
+        {
+            self.toast(
+                ToastLevel::Error,
+                format!("grouping applied but not saved: {err}"),
+            );
+        }
+    }
+
+    /// The group of `positions.net[natural]`, or `None` while the table is not
+    /// grouped.
+    pub fn position_group(&self, natural: usize) -> Option<&PositionGroup> {
+        self.position_groups.get(natural)
+    }
+
+    pub fn positions_grouping_label(&self) -> Option<&'static str> {
+        let grouping = self.positions_grouping?;
+        Some(match grouping {
+            _ if self.instruments.is_none() && self.instruments_error.is_some() => {
+                "not grouped, no instrument list"
+            }
+            _ if self.instruments.is_none() => "not grouped, loading instruments",
+            PositionGrouping::Underlying => "by underlying",
+            PositionGrouping::UnderlyingExpiry => "by underlying & expiry",
+        })
+    }
+
     pub fn positions_pane_of(&self, pane: PaneId) -> Option<&pane_state::PositionsPane> {
         (pane == PaneId::PortfolioPositions).then_some(&self.books.portfolio_positions)
     }
 
     pub(in crate::tui::app) fn key_positions(&mut self, pane: PaneId, key: KeyEvent) {
+        if key.code == KeyCode::Char('u') {
+            self.cycle_positions_grouping();
+            return;
+        }
         let Some(position) = self.selected_position_in(pane).cloned() else {
             return;
         };
@@ -178,12 +274,22 @@ impl App {
             return Vec::new();
         };
         let net = self.positions_net();
+        let order = |sort| {
+            let order = positions_order(net, |token| self.live_ltp(token), sort);
+            if self.position_groups.is_empty() {
+                return order;
+            }
+            let pnl = |row: usize| {
+                let position = &net[row];
+                position_live_pnl(position, self.live_ltp(position.instrument_token))
+            };
+            grouped_order(&order, &self.position_groups, pnl, sort)
+        };
         match instance.sort() {
-            PositionsSort::Symbol | PositionsSort::Qty => instance
-                .cached_order(self.positions_gen, |sort| {
-                    positions_order(net, |token| self.live_ltp(token), sort)
-                }),
-            sort => positions_order(net, |token| self.live_ltp(token), sort),
+            PositionsSort::Symbol | PositionsSort::Qty => {
+                instance.cached_order(self.positions_gen, order)
+            }
+            sort => order(sort),
         }
     }
 
@@ -218,16 +324,21 @@ impl App {
 
 #[cfg(test)]
 pub(in crate::tui::app) mod tests {
-    use super::super::super::test_support::{char_key, position, test_app};
+    use super::super::super::test_support::{
+        char_key, click, ltp_tick, master_inst, open_ticket_state, position, render, screen,
+        scroll, test_app,
+    };
     use super::super::super::{
         App, Modal, PRODUCTS, PositionsSort, Side, TicketPrefs, segment_class,
     };
     use super::{position_key, positions_order};
-    use crate::tui::data::DataEvent;
+    use crate::tui::data::{DataEvent, Position};
+    use crate::tui::instruments::{Instrument, InstrumentStore};
     use crate::tui::pane_state::PositionsPane;
     use crate::tui::workspace::PaneId;
     use crate::tui::workspace::Preset;
     use kiteconnect::ticker::Tick;
+    use std::sync::Arc;
 
     fn no_live(_token: u32) -> Option<f64> {
         None
@@ -480,6 +591,330 @@ pub(in crate::tui::app) mod tests {
             app.positions_order_in(PaneId::PortfolioPositions),
             vec![1, 0],
             "live tick must reorder Pnl sort without any cache invalidation hook firing"
+        );
+    }
+
+    const UNDERLYING_ORDER: [&str; 7] = [
+        "CRUDEOIL25JULFUT",
+        "NIFTY25JULFUT",
+        "NIFTY2571725000CE",
+        "NIFTY2571725000PE",
+        "INFY",
+        "BANKNIFTY25AUGFUT",
+        "EXPIRED25JULFUT",
+    ];
+
+    fn contract(exchange: &str, name: &str, symbol: &str, token: u32) -> Instrument {
+        let mut inst = master_inst(exchange, exchange, symbol, token);
+        inst.name = name.into();
+        inst
+    }
+
+    fn master() -> DataEvent {
+        DataEvent::Instruments(Ok(Arc::new(InstrumentStore::new(vec![
+            contract("NFO", "NIFTY", "NIFTY2571725000CE", 1),
+            contract("NFO", "NIFTY", "NIFTY2571725000PE", 2),
+            contract("NFO", "NIFTY", "NIFTY25JULFUT", 3),
+            contract("NFO", "BANKNIFTY", "BANKNIFTY25AUGFUT", 4),
+            contract("MCX", "CRUDEOIL", "CRUDEOIL25JULFUT", 5),
+            contract("NSE", "INFOSYS", "INFY", 6),
+            contract("NFO", "ACC", "ACC25JULFUT", 8),
+        ]))))
+    }
+
+    fn held(exchange: &str, symbol: &str, token: u32, quantity: i64, pnl: f64) -> Position {
+        let mut row = position(symbol, token, quantity, pnl, 110.0, 100.0);
+        row.exchange = exchange.into();
+        row.product = if exchange == "NSE" { "MIS" } else { "NRML" }.into();
+        row.overnight_quantity = quantity;
+        row.m2m = pnl / 10.0;
+        row
+    }
+
+    fn book() -> Vec<Position> {
+        let mut unpriced = held("NFO", "BANKNIFTY25AUGFUT", 4, 35, 0.0);
+        unpriced.average_price = 0.0;
+        vec![
+            held("NSE", "INFY", 6, 10, 40.0),
+            held("NFO", "NIFTY2571725000CE", 1, 75, 100.0),
+            held("NFO", "EXPIRED25JULFUT", 7, 25, 9_000.0),
+            held("NFO", "NIFTY2571725000PE", 2, -150, -250.0),
+            unpriced,
+            held("MCX", "CRUDEOIL25JULFUT", 5, 100, 700.0),
+            held("NFO", "NIFTY25JULFUT", 3, 225, 400.0),
+        ]
+    }
+
+    fn load(app: &mut App, net: Vec<Position>) {
+        let mut data = crate::tui::data::test_models::positions();
+        data.net = net;
+        app.on_data(DataEvent::Positions(Ok(data)));
+    }
+
+    fn grouped_app() -> App {
+        let mut app = test_app();
+        app.set_pane(PaneId::PortfolioPositions);
+        load(&mut app, book());
+        app.on_data(master());
+        app.on_key(char_key('u'));
+        app
+    }
+
+    /// The highlighted line of the frame the user sees.
+    fn highlighted(app: &App) -> String {
+        let text = screen(app, 120, 24);
+        let mut lines = text.lines().filter(|line| line.contains('▶'));
+        let line = lines.next().expect("a row is highlighted").to_owned();
+        assert_eq!(lines.next(), None, "one row is highlighted");
+        line
+    }
+
+    /// Presses `x` and `c` and checks both forms are for `symbol`.
+    fn assert_actions_target(app: &mut App, symbol: &str, context: &str) {
+        let line = highlighted(app);
+        assert!(line.contains(symbol), "{context}: {symbol} vs {line:?}");
+        let (side, quantity) = match symbol {
+            "INFY" => (Side::Sell, "10"),
+            "NIFTY2571725000CE" => (Side::Sell, "75"),
+            "NIFTY2571725000PE" => (Side::Buy, "150"),
+            "NIFTY25JULFUT" => (Side::Sell, "225"),
+            "BANKNIFTY25AUGFUT" => (Side::Sell, "35"),
+            "CRUDEOIL25JULFUT" => (Side::Sell, "100"),
+            "EXPIRED25JULFUT" => (Side::Sell, "25"),
+            other => panic!("{other} is not in the book"),
+        };
+        app.on_key(char_key('x'));
+        let ticket = open_ticket_state(app);
+        assert_eq!(
+            (
+                ticket.tradingsymbol.as_str(),
+                ticket.side,
+                ticket.qty.as_str()
+            ),
+            (symbol, side, quantity),
+            "{context}"
+        );
+        app.modals.clear();
+
+        app.on_key(char_key('c'));
+        match app.modals.last() {
+            Some(Modal::PositionConvert(form)) => assert_eq!(
+                (form.tradingsymbol.as_str(), form.qty.as_str()),
+                (symbol, quantity),
+                "{context}"
+            ),
+            None => assert_eq!(symbol, "EXPIRED25JULFUT", "{context}: no conversion form"),
+            other => panic!("{context}: {other:?}"),
+        }
+        app.modals.clear();
+    }
+
+    fn drawn_symbols(app: &App) -> Vec<String> {
+        app.positions_order_in(PaneId::PortfolioPositions)
+            .into_iter()
+            .map(|i| app.positions_net()[i].tradingsymbol.clone())
+            .collect()
+    }
+
+    #[test]
+    fn grouped_actions_follow_the_highlight_through_every_sort_and_mode() {
+        let mut app = grouped_app();
+        for mode in ["by underlying", "by underlying & expiry"] {
+            for _ in 0..4 {
+                app.on_key(char_key('S'));
+                let context = format!("{mode}, {:?}", app.books.portfolio_positions.sort());
+                app.on_key(char_key('g'));
+                for symbol in drawn_symbols(&app) {
+                    assert_actions_target(&mut app, &symbol, &context);
+                    app.on_key(char_key('j'));
+                }
+                for symbol in drawn_symbols(&app).iter().rev() {
+                    assert_actions_target(&mut app, symbol, &context);
+                    app.on_key(char_key('k'));
+                }
+            }
+            app.on_key(char_key('u'));
+        }
+        assert!(
+            app.position_groups.is_empty(),
+            "the third press turns it off"
+        );
+    }
+
+    #[test]
+    fn a_grouped_selection_survives_a_sort_and_a_refresh_that_changes_the_rows() {
+        let mut app = grouped_app();
+        app.on_key(char_key('u'));
+        app.on_key(char_key('g'));
+        app.on_key(char_key('j'));
+        app.on_key(char_key('j'));
+        assert_actions_target(&mut app, "INFY", "before the refresh");
+        app.on_key(char_key('S'));
+        assert_actions_target(&mut app, "INFY", "after the sort");
+
+        let mut net = book();
+        net.retain(|row| row.tradingsymbol != "CRUDEOIL25JULFUT");
+        net.insert(0, held("NFO", "ACC25JULFUT", 8, 5_000, 5_000.0));
+        load(&mut app, net);
+        assert_eq!(drawn_symbols(&app)[0], "ACC25JULFUT");
+        assert_actions_target(&mut app, "INFY", "after the refresh");
+
+        let mut net = book();
+        net.retain(|row| row.tradingsymbol != "INFY");
+        load(&mut app, net);
+        for key in ['x', 'b', 's', 'c', 'a'] {
+            app.on_key(char_key(key));
+            assert!(app.modals.is_empty(), "{key} acted on a neighbour");
+        }
+    }
+
+    #[test]
+    fn clicks_and_the_wheel_pick_the_drawn_position_and_never_a_header() {
+        // The table scrolls at the smaller height.
+        for height in [24, 11] {
+            let mut app = grouped_app();
+            let (mut positions, mut headers) = (0, 0);
+            for selected in (0..UNDERLYING_ORDER.len()).rev() {
+                for row in 4..height - 2 {
+                    app.set_selection(selected);
+                    let text = screen(&app, 120, height);
+                    let line = text.lines().nth(usize::from(row)).unwrap();
+                    let symbol = UNDERLYING_ORDER
+                        .into_iter()
+                        .find(|symbol| line.contains(&format!(":{symbol}")));
+                    click(&mut app, 120, height, 10, row);
+                    if let Some(symbol) = symbol {
+                        assert_actions_target(&mut app, symbol, line);
+                        positions += 1;
+                    } else {
+                        assert_eq!(app.pane_row(PaneId::PortfolioPositions), selected, "{line}");
+                        headers += usize::from(line.contains(')'));
+                    }
+                }
+            }
+            assert!(positions > 0 && headers > 0, "{height} drew both kinds");
+
+            app.on_key(char_key('g'));
+            scroll(&mut app, 120, height, 10, 4, true);
+            assert_actions_target(&mut app, "NIFTY25JULFUT", "one wheel step on a header");
+        }
+    }
+
+    #[test]
+    fn scrolling_back_to_a_groups_first_position_shows_its_header() {
+        let mut app = grouped_app();
+        app.on_key(char_key('G'));
+        render(&app, 80, 11);
+        for _ in 0..UNDERLYING_ORDER.len() {
+            app.on_key(char_key('k'));
+            render(&app, 80, 11);
+        }
+        assert!(screen(&app, 80, 11).contains("CRUDEOIL (1)"));
+    }
+
+    fn table(app: &App) -> Vec<String> {
+        screen(app, 80, 24)
+            .lines()
+            .skip(2)
+            .take(15)
+            .map(|line| line.trim_matches(['│', '║', ' ']).to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn grouping_waits_for_the_instrument_list() {
+        let mut app = test_app();
+        app.set_pane(PaneId::PortfolioPositions);
+        load(&mut app, book());
+        app.on_key(char_key('u'));
+        assert_eq!(drawn_symbols(&app)[0], "EXPIRED25JULFUT", "still by P&L");
+        assert!(
+            table(&app)[0].contains("Positions · not grouped, loading instruments"),
+            "{:?}",
+            table(&app)[0]
+        );
+        assert_actions_target_before_master(&mut app);
+
+        app.on_data(master());
+        assert!(table(&app)[0].contains("Positions · by underlying"));
+        assert_eq!(drawn_symbols(&app), UNDERLYING_ORDER);
+        assert_actions_target(&mut app, "EXPIRED25JULFUT", "the cursor kept its position");
+    }
+
+    fn assert_actions_target_before_master(app: &mut App) {
+        assert!(highlighted(app).contains("EXPIRED25JULFUT"));
+        app.on_key(char_key('x'));
+        assert_eq!(open_ticket_state(app).tradingsymbol, "EXPIRED25JULFUT");
+        app.modals.clear();
+    }
+
+    #[test]
+    fn the_grouping_key_saves_the_choice() {
+        let path = std::env::temp_dir().join(format!("kite-grouping-{}.json", std::process::id()));
+        let mut app = test_app();
+        app.settings_path = Some(path.clone());
+        app.set_pane(PaneId::PortfolioPositions);
+        for expected in ["underlying", "underlying_expiry", "none"] {
+            app.on_key(char_key('u'));
+            let saved: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(saved["positions_grouping"], expected);
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn both_modes_draw_a_header_with_live_totals_above_each_group() {
+        let mut app = grouped_app();
+        app.ticks.insert(1, ltp_tick(1, 112.0));
+        assert_eq!(
+            table(&app),
+            [
+                "┌ > Positions · by underlying ───────────────────────────────────── +3 hidden ─┐",
+                "SYMBOL          PROD       QTY         AVG         LTP        P&L ▼     CHG%",
+                "CRUDEOIL (1)                                                +700.00",
+                "MCX:CRUDEOIL25… NRML       100      100.00      110.00      +700.00  +10.00%",
+                "NIFTY 50 (3)                                                +400.00",
+                "NFO:NIFTY25JUL… NRML       225      100.00      110.00      +400.00  +10.00%",
+                "NFO:NIFTY25717… NRML        75      100.00      112.00      +250.00  +12.00%",
+                "NFO:NIFTY25717… NRML      -150      100.00      110.00      -250.00  +10.00%",
+                "Equity (1)                                                   +40.00",
+                "NSE:INFY        MIS         10      100.00      110.00       +40.00  +10.00%",
+                "NIFTY BANK (1)                                                  N/A",
+                "NFO:BANKNIFTY2… NRML        35        0.00      110.00          N/A        .",
+                "Others (1)                                                +9,000.00",
+                "▶ NFO:EXPIRED25J… NRML        25      100.00      110.00    +9,000.00  +10.00%",
+                "",
+            ]
+        );
+        let wide = screen(&app, 160, 24);
+        let header = wide.lines().find(|line| line.contains("NIFTY 50")).unwrap();
+        let cells: Vec<&str> = header.split_whitespace().collect();
+        assert_eq!(
+            cells,
+            ["│", "NIFTY", "50", "(3)", "+400.00", "+175.00", "│"]
+        );
+
+        app.on_key(char_key('u'));
+        assert_eq!(
+            table(&app),
+            [
+                "┌ > Positions · by underlying & expiry ──────────────────────────── +3 hidden ─┐",
+                "SYMBOL          PROD       QTY         AVG         LTP        P&L ▼     CHG%",
+                "CRUDEOIL - Jul 25 (1)                                       +700.00",
+                "MCX:CRUDEOIL25… NRML       100      100.00      110.00      +700.00  +10.00%",
+                "NIFTY 50 - Jul 25 (1)                                       +400.00",
+                "NFO:NIFTY25JUL… NRML       225      100.00      110.00      +400.00  +10.00%",
+                "Equity (1)                                                   +40.00",
+                "NSE:INFY        MIS         10      100.00      110.00       +40.00  +10.00%",
+                "NIFTY 50 - 17 Jul (2)                                         +0.00",
+                "NFO:NIFTY25717… NRML        75      100.00      112.00      +250.00  +12.00%",
+                "NFO:NIFTY25717… NRML      -150      100.00      110.00      -250.00  +10.00%",
+                "NIFTY BANK - Aug 25 (1)                                         N/A",
+                "NFO:BANKNIFTY2… NRML        35        0.00      110.00          N/A        .",
+                "Others (1)                                                +9,000.00",
+                "▶ NFO:EXPIRED25J… NRML        25      100.00      110.00    +9,000.00  +10.00%",
+            ]
         );
     }
 }

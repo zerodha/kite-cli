@@ -94,6 +94,48 @@ Total                                                       -95.00
 - An open position without an average price shows `N/A` for both and is left out of the totals, matching Kite Web.
 - A row with `QTY` of `0` represents a closed position (dimmed on colour terminals). A negative `QTY` indicates a short position.
 
+### Group positions
+
+`--group-by underlying` puts all expiries of an underlying together. `--group-by underlying-expiry` keeps each expiry apart:
+
+```text
+$ kite portfolio positions --group-by underlying-expiry
+Net positions
+PRODUCT  INSTRUMENT                  QTY        AVG        LTP        P&L    DAY P&L
+         CRUDEOIL - Jul 25 (1)                                  -2,000.00  -2,000.00
+NRML     MCX:CRUDEOIL25JULFUT        100   5,650.00   5,630.00  -2,000.00  -2,000.00
+         Equity (1)                                               +125.00    +125.00
+MIS      NSE:INFY                     10   1,600.00   1,612.50    +125.00    +125.00
+         NIFTY 50 - 17 Jul (2)                                  +3,675.00    +900.00
+NRML     NFO:NIFTY2571725000CE      -150     120.00      95.50  +3,675.00    +900.00
+NRML     NFO:NIFTY2571725000PE       150       0.00      64.25      N/A        N/A
+         NIFTY 50 - Jul 25 (1)                                  +6,000.00  +1,500.00
+NRML     NFO:NIFTY25JULFUT            75  25,100.00  25,180.00  +6,000.00  +1,500.00
+         NIFTY BANK - Jul 25 (1)                                  -420.00    -420.00
+NRML     NFO:BANKNIFTY25JUL57000PE     0       0.00     310.00    -420.00    -420.00
+         Others (1)                                             +1,500.00    +300.00
+NRML     NFO:ACC25JULFUT             300   1,950.00   1,955.00  +1,500.00    +300.00
+────────────────────────────────────────────────────────────────────────────────────
+Total                                                           +8,880.00    +405.00
+
+Day positions
+PRODUCT  INSTRUMENT                 QTY       AVG       LTP        P&L
+         CRUDEOIL - Jul 25 (1)                               -2,000.00
+NRML     MCX:CRUDEOIL25JULFUT       100  5,650.00  5,630.00  -2,000.00
+         Equity (1)                                            +125.00
+MIS      NSE:INFY                    10  1,600.00  1,612.50    +125.00
+         NIFTY BANK - Jul 25 (1)                               -420.00
+NRML     NFO:BANKNIFTY25JUL57000PE    0      0.00    310.00    -420.00
+──────────────────────────────────────────────────────────────────────
+Total                                                        -2,295.00
+```
+
+- Each group shows its position count, with its total P&L and day's P&L.
+- Groups are named as on Kite Web. Shares are in `Equity`, and index contracts are under the index, such as `NIFTY 50`. `NIFTY 50 - 17 Jul` is a weekly expiry and `NIFTY 50 - Jul` a monthly one. A monthly expiry in another year adds the year, as in `Jul 25`.
+- `Others` holds contracts that are not in the current instrument list.
+- Grouping uses the [instrument cache](market-data.md) and downloads it when it is out of date. If that fails, the positions print ungrouped with a warning.
+- `--json` output is the same with or without `--group-by`.
+
 ## Convert a position
 
 `kite portfolio convert` converts an open position's product type (for example, between `MIS` and `CNC`). Because it modifies your account state, it runs as a dry run until you add `--confirm`:

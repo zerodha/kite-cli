@@ -1,6 +1,9 @@
 use crate::app::errors::{MissingSession, error_type, format_error};
+use crate::instruments::InstrumentStore;
+use crate::positions::{PositionGroup, PositionGrouping};
 use crate::tui::format;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::io::{self, IsTerminal, Write};
 
 #[derive(Clone, Copy, Default)]
@@ -916,7 +919,33 @@ pub(crate) fn margins(value: &Value, segment: Option<&str>, doc: &mut Doc) {
     doc.table(table);
 }
 
-pub(crate) fn positions(value: &Value, doc: &mut Doc) {
+/// Kite Web leaves an open position without an average price out of its totals.
+fn position_has_pnl(row: &Value) -> bool {
+    f(row, "quantity") == 0.0 || f(row, "average_price") != 0.0
+}
+
+/// Total P&L and day's P&L, or `None` when no row has a P&L.
+fn position_totals(rows: &[&Value]) -> Option<(f64, f64)> {
+    rows.iter()
+        .filter(|row| position_has_pnl(row))
+        .map(|row| (f(row, "pnl"), f(row, "m2m")))
+        .reduce(|(pnl, day), (row_pnl, row_day)| (pnl + row_pnl, day + row_day))
+}
+
+pub(crate) fn positions(
+    value: &Value,
+    grouping: Option<(&InstrumentStore, PositionGrouping)>,
+    doc: &mut Doc,
+) {
+    let group_of = |row: &Value| {
+        grouping.map(|(store, grouping)| {
+            let instrument = row["instrument_token"]
+                .as_u64()
+                .and_then(|token| u32::try_from(token).ok())
+                .and_then(|token| store.by_token(token));
+            PositionGroup::of(instrument, grouping)
+        })
+    };
     let mut emitted = false;
     for (key, title) in [("net", "Net positions"), ("day", "Day positions")] {
         let Some(rows) = value[key].as_array().filter(|rows| !rows.is_empty()) else {
@@ -941,50 +970,59 @@ pub(crate) fn positions(value: &Value, doc: &mut Doc) {
             columns.push(Col::decimal("DAY P&L").drop(2));
         }
         let mut table = Table::new(columns);
-        let (mut total, mut day_total) = (0.0, 0.0);
-        for row in rows {
-            // Kite Web leaves these out of its totals too.
-            let has_pnl = f(row, "quantity") == 0.0 || f(row, "average_price") != 0.0;
-            let profit = |key: &str| {
-                if has_pnl {
-                    row[key].as_f64().map_or_else(|| "–".into(), change)
-                } else {
-                    "N/A".into()
-                }
-            };
-            let mut cells = vec![
-                field(row, "product"),
-                instrument(row).into(),
-                qty_field(row, "quantity"),
-                price_field(row, "average_price"),
-                price_field(row, "last_price"),
-                profit("pnl"),
-            ];
+        let summary = |product: Cell, instrument: Cell, pnl: Cell, day: Cell| {
+            let mut cells = vec![product, instrument, "".into(), "".into(), "".into(), pnl];
             if net {
-                cells.push(profit("m2m"));
+                cells.push(day);
             }
-            if row["quantity"] == 0 {
-                table.dim_row(cells);
-            } else {
-                table.row(cells);
+            cells
+        };
+        let mut groups: BTreeMap<Option<PositionGroup>, Vec<&Value>> = BTreeMap::new();
+        for row in rows {
+            groups.entry(group_of(row)).or_default().push(row);
+        }
+        for (group, rows) in &groups {
+            if let Some(group) = group {
+                let (pnl, day) = position_totals(rows).map_or_else(
+                    || ("N/A".into(), "N/A".into()),
+                    |(pnl, day)| (change(pnl), change(day)),
+                );
+                let label = format!("{} ({})", group.label(), rows.len());
+                table.row(summary(
+                    "".into(),
+                    Cell::from(label).tone(Tone::Bold),
+                    pnl,
+                    day,
+                ));
             }
-            if has_pnl {
-                total += f(row, "pnl");
-                day_total += f(row, "m2m");
+            for row in rows {
+                let profit = |key: &str| {
+                    if position_has_pnl(row) {
+                        row[key].as_f64().map_or_else(|| "–".into(), change)
+                    } else {
+                        "N/A".into()
+                    }
+                };
+                let mut cells = vec![
+                    field(row, "product"),
+                    instrument(row).into(),
+                    qty_field(row, "quantity"),
+                    price_field(row, "average_price"),
+                    price_field(row, "last_price"),
+                    profit("pnl"),
+                ];
+                if net {
+                    cells.push(profit("m2m"));
+                }
+                if row["quantity"] == 0 {
+                    table.dim_row(cells);
+                } else {
+                    table.row(cells);
+                }
             }
         }
-        let mut totals = vec![
-            "Total".into(),
-            "".into(),
-            "".into(),
-            "".into(),
-            "".into(),
-            change(total),
-        ];
-        if net {
-            totals.push(change(day_total));
-        }
-        table.total(totals);
+        let (pnl, day) = position_totals(&rows.iter().collect::<Vec<_>>()).unwrap_or_default();
+        table.total(summary("Total".into(), "".into(), change(pnl), change(day)));
         doc.table(table);
     }
 }
@@ -1573,7 +1611,7 @@ mod tests {
             "day": []
         });
         let mut doc = Doc::default();
-        positions(&value, &mut doc);
+        positions(&value, None, &mut doc);
         let mut out = Vec::new();
         doc.write(&mut out, Term::default(), &mut Vec::new(), Term::default())
             .unwrap();

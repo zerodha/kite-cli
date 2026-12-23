@@ -53,8 +53,7 @@ impl App {
             },
             DataEvent::Positions(Ok(positions)) => {
                 self.positions = Some(positions);
-                self.positions_gen += 1;
-                self.reconcile_book(Book::Positions);
+                self.regroup_positions();
                 self.reconcile_chart_target();
                 self.sync_subscriptions();
             }
@@ -256,6 +255,7 @@ impl App {
                     format!("instrument master loaded ({} instruments)", store.len()),
                 );
                 self.instruments = Some(store);
+                self.regroup_positions();
                 self.rebuild_chain(PaneId::DerivativesChain);
 
                 if matches!(self.modals.last(), Some(Modal::Palette(_)))

@@ -112,13 +112,15 @@ fn settings_writers_update_only_the_explicit_file() {
     super::save_theme_preset(&path, "dracula").unwrap();
     super::save_movers_universe(&path, super::MoversUniverse::Nifty100).unwrap();
     super::save_chart_indicator(&path, super::ChartIndicator::Sma).unwrap();
+    super::save_positions_grouping(&path, Some(super::PositionGrouping::UnderlyingExpiry)).unwrap();
     let saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(
         saved,
         json!({
             "unknown": {"keep": 7}, "selected_watch": {"AB1234": "W7"},
-            "theme": "dracula", "movers_universe": "nifty100", "chart_indicator": "sma"
+            "theme": "dracula", "movers_universe": "nifty100", "chart_indicator": "sma",
+            "positions_grouping": "underlying_expiry"
         })
     );
 }
@@ -262,6 +264,28 @@ fn parses_movers_universe_tokens_and_aliases() {
     assert_eq!(universe("nifty 1000"), None);
     assert_eq!(universe(""), None);
     assert_eq!(from_json("{}").movers_universe(), None);
+}
+
+#[test]
+fn parses_positions_grouping_tokens() {
+    use crate::positions::PositionGrouping;
+    for (token, expected) in [
+        ("underlying", Some(PositionGrouping::Underlying)),
+        (
+            "underlying_expiry",
+            Some(PositionGrouping::UnderlyingExpiry),
+        ),
+        (
+            "underlying-expiry",
+            Some(PositionGrouping::UnderlyingExpiry),
+        ),
+        ("none", None),
+        ("sector", None),
+    ] {
+        let settings = from_json(&format!(r#"{{"positions_grouping":"{token}"}}"#));
+        assert_eq!(settings.positions_grouping(), expected, "{token}");
+    }
+    assert_eq!(from_json("{}").positions_grouping(), None);
 }
 
 #[test]

@@ -627,11 +627,22 @@ Short-term positions, returned as net/day groups
 Usage: kite portfolio positions [OPTIONS]
 
 Options:
-  -h, --help  Print help
+      --group-by <GROUP_BY>
+          Group the tables and total each group. JSON output is not grouped
+
+          Possible values:
+          - underlying:        All expiries of an underlying together
+          - underlying-expiry: Each expiry of an underlying apart
+
+  -h, --help
+          Print help (see a summary with '-h')
 
 Global options:
-      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
-      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --json
+          Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+
+      --config <PATH>
+          Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 ```
 
 #### `kite portfolio auctions`

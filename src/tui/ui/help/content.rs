@@ -142,7 +142,16 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 ],
             ),
             group("Chart", positions_chart_bindings()),
-            group("Table", vec![b("S", "cycle sort")]),
+            group(
+                "Table",
+                vec![
+                    b("S", "cycle sort"),
+                    b(
+                        "u",
+                        "cycle grouping: off, underlying, underlying and expiry",
+                    ),
+                ],
+            ),
             this_pane_group(),
             seam_group(),
         ],

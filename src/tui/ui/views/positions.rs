@@ -2,18 +2,19 @@ use super::book_state::loaded;
 use super::headers::{positions_header_sort, positions_sort_targets};
 use super::inline_chart::{chart_split, draw_chart_panel};
 use super::table::{
-    TableRows, record_header_hits, right, right_styled, selectable_table, sorted_title,
-    symbol_cell, symbol_cells,
+    TableRows, draw_table, record_header_hits, right, right_styled, sorted_title, symbol_cell,
+    symbol_cells,
 };
+use crate::positions::PositionGroup;
 use crate::tui::app::{App, PositionsSort};
-use crate::tui::data::Position;
+use crate::tui::data::{Position, position_has_pnl, position_live_day_pnl, position_live_pnl};
 use crate::tui::format;
 use crate::tui::ui;
 use crate::tui::ui::columns::{self, FitCol, col, fit_constraints, fit_row, table_budget};
 use crate::tui::ui::pane::{BookList, InlineChartInput, PaneHits};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Paragraph, Row, Table};
 
@@ -118,6 +119,8 @@ pub(super) fn positions_summary_spans(
 const POS_SYM_MIN: u16 = 10;
 const POS_SYM_MAX: u16 = 24;
 const POS_PNL_W: u16 = 12;
+/// The P&L column. DAY P&L follows it.
+const POS_PNL: usize = 5;
 
 pub(super) const POS_COLS: [FitCol; 8] = [
     col(POS_SYM_MIN, 0), // SYMBOL
@@ -148,8 +151,8 @@ fn position_row(
     sym_w: u16,
 ) -> Row<'static> {
     let live_ltp = app.live_ltp(position.instrument_token);
-    let pnl = crate::tui::data::position_live_pnl(position, live_ltp);
-    let day_pnl = crate::tui::data::position_live_day_pnl(position, live_ltp);
+    let pnl = position_live_pnl(position, live_ltp);
+    let day_pnl = position_live_day_pnl(position, live_ltp);
     let ltp = live_ltp.unwrap_or(position.last_price);
     let chg_pct = crate::tui::data::position_change_pct(position, ltp);
     let closed = position.quantity == 0;
@@ -158,20 +161,14 @@ fn position_row(
     } else {
         Style::default()
     };
-    let has_pnl = crate::tui::data::position_has_pnl(position);
+    let has_pnl = position_has_pnl(position);
     let money = |amount: f64| {
-        if !has_pnl {
-            return right_styled("N/A", format::dim());
-        }
         let style = if closed {
             format::dim()
         } else {
             format::change_style(amount)
         };
-        right_styled(
-            format::fit_money(amount, &format::signed_price(amount), POS_PNL_W as usize),
-            style,
-        )
+        money_cell(has_pnl.then_some(amount), style)
     };
     fit_row(
         fit,
@@ -198,6 +195,138 @@ fn position_row(
             },
         ],
     )
+}
+
+fn money_cell(amount: Option<f64>, style: Style) -> Cell<'static> {
+    amount.map_or_else(
+        || right_styled("N/A", format::dim()),
+        |amount| {
+            right_styled(
+                format::fit_money(amount, &format::signed_price(amount), POS_PNL_W as usize),
+                style,
+            )
+        },
+    )
+}
+
+/// A group's header. Its label spans the columns before P&L, and its totals
+/// sit under the columns they add up.
+fn group_row(
+    app: &App,
+    group: &PositionGroup,
+    members: &[&Position],
+    fit: &columns::ColumnFit,
+    layout: &columns::TableLayout,
+) -> Row<'static> {
+    let totals = members
+        .iter()
+        .filter(|position| position_has_pnl(position))
+        .map(|position| {
+            let ltp = app.live_ltp(position.instrument_token);
+            (
+                position_live_pnl(position, ltp),
+                position_live_day_pnl(position, ltp),
+            )
+        })
+        .reduce(|(pnl, day), (row_pnl, row_day)| (pnl + row_pnl, day + row_day));
+
+    let spanned: Vec<u16> = (0..POS_PNL)
+        .filter(|&idx| fit.shows(idx))
+        .map(|idx| layout.width(idx))
+        .collect();
+    let span = u16::try_from(spanned.len()).unwrap_or(u16::MAX);
+    let width = spanned.iter().sum::<u16>() + layout.spacing * span.saturating_sub(1);
+    let count = format!(" ({})", members.len());
+    let mut label = group.label();
+    let room = usize::from(width).saturating_sub(count.len());
+    if format::display_width(&label) > room {
+        label = format::pad_or_clip(&label, room);
+    }
+    let mut cells = vec![
+        Cell::from(Line::from(vec![
+            Span::styled(label, format::bold()),
+            Span::styled(count, format::dim()),
+        ]))
+        .column_span(span),
+    ];
+    let total = |amount: Option<f64>| {
+        let style = amount.map(format::change_style).unwrap_or_default();
+        money_cell(amount, style.add_modifier(Modifier::BOLD))
+    };
+    if fit.shows(POS_PNL) {
+        cells.push(total(totals.map(|(pnl, _)| pnl)));
+    }
+    if fit.shows(POS_PNL + 1) {
+        cells.push(total(totals.map(|(_, day)| day)));
+    }
+    Row::new(cells)
+}
+
+/// A group's positions in the drawn table. `list` rows count positions only,
+/// as the cursor does; `drawn` rows count the headers too.
+struct GroupRows {
+    list: usize,
+    drawn: usize,
+    len: usize,
+    /// 1 when a header is drawn above the positions, else 0.
+    headed: usize,
+}
+
+/// The table's rows: every position in `display` order, with a header above
+/// each group while the table is grouped.
+fn grouped_rows(
+    app: &App,
+    positions: &[Position],
+    display: &[usize],
+    fit: &columns::ColumnFit,
+    layout: &columns::TableLayout,
+) -> (Vec<Row<'static>>, Vec<GroupRows>) {
+    let sym_w = layout.width(0);
+    let mut rows = Vec::with_capacity(display.len());
+    let mut groups = Vec::new();
+    let mut list = 0;
+    for members in display.chunk_by(|&a, &b| app.position_group(a) == app.position_group(b)) {
+        let group = app.position_group(members[0]);
+        if let Some(group) = group {
+            let members: Vec<&Position> = members.iter().map(|&i| &positions[i]).collect();
+            rows.push(group_row(app, group, &members, fit, layout));
+        }
+        groups.push(GroupRows {
+            list,
+            drawn: rows.len(),
+            len: members.len(),
+            headed: usize::from(group.is_some()),
+        });
+        rows.extend(
+            members
+                .iter()
+                .map(|&i| position_row(app, &positions[i], fit, sym_w)),
+        );
+        list += members.len();
+    }
+    (rows, groups)
+}
+
+/// Records click targets for the positions drawn in `rect`, whose first row is
+/// row `offset` of the table. A header gets none, so a click on one cannot pick
+/// a position.
+fn push_group_hits(hits: &PaneHits<'_>, rect: Rect, offset: usize, groups: &[GroupRows]) {
+    let cells = |rows: usize| u16::try_from(rows).unwrap_or(u16::MAX);
+    let bottom = offset + usize::from(rect.height);
+    for group in groups {
+        let from = group.drawn.max(offset);
+        let to = (group.drawn + group.len).min(bottom);
+        if from < to {
+            hits.push_rows(
+                Rect {
+                    y: rect.y + cells(from - offset),
+                    height: cells(to - from),
+                    ..rect
+                },
+                group.list + from - group.drawn,
+            );
+        }
+    }
 }
 
 pub fn draw_positions_pane(
@@ -244,35 +373,48 @@ pub fn draw_positions_pane(
             POS_SYM_MAX,
         )],
     );
-    let sym_w = layout.width(0);
-    let display = list.display;
-    let rows: Vec<Row> = display
+    let (rows, groups) = grouped_rows(app, positions, list.display, &fit, &layout);
+    let selected = groups
         .iter()
-        .map(|&i| position_row(app, &positions[i], &fit, sym_w))
-        .collect();
+        .find(|group| list.selected < group.list + group.len)
+        .map_or(0, |group| {
+            let row = group.drawn + list.selected - group.list;
+            if list.selected == group.list {
+                // Scrolling up to a group's first position shows its header.
+                let top = list.viewport.get().min(row - group.headed);
+                list.viewport.set(top);
+            }
+            row
+        });
 
-    let count = positions.len();
+    let count = rows.len();
     let (header, marked) =
         columns::fit_header_sorted(&fit, &layout, &POS_LABELS, positions_header_sort(list.sort));
-    let title = sorted_title("Positions", list.sort.label(), marked);
+    let name = app.positions_grouping_label().map_or_else(
+        || "Positions".into(),
+        |label| format!("Positions · {label}"),
+    );
+    let title = sorted_title(&name, list.sort.label(), marked);
     let table = Table::new(rows, fit_constraints(&fit, &layout))
         .header(header)
         .column_spacing(layout.spacing)
         .block(ui::panel(list.title(&title)));
 
     record_header_hits(hits, table_area, &fit, &layout, &cols, &targets);
-    selectable_table(
+    let drawn = draw_table(
         frame,
         table_area,
         table,
         &layout,
         TableRows {
-            selected: list.selected,
+            selected,
             count,
             viewport: Some(list.viewport),
         },
-        hits,
     );
+    if let Some((rect, offset)) = drawn {
+        push_group_hits(hits, rect, offset, &groups);
+    }
     if let Some(chart_area) = chart_area {
         draw_chart_panel(frame, chart_area, app, chart.target, chart.chart, hits);
     }

@@ -23,6 +23,7 @@ mod state;
 mod subscriptions;
 
 use crate::cli::StreamMode;
+use crate::positions::{PositionGroup, PositionGrouping};
 use crate::tui::bids;
 #[cfg(test)]
 use crate::tui::candles::SeriesKey;
@@ -258,6 +259,10 @@ pub struct App {
 
     pub movers_failed: Option<String>,
     pub positions: Option<PositionsData>,
+    positions_grouping: Option<PositionGrouping>,
+    /// Each net position's group, by its index in `positions.net`. Empty while
+    /// the table is not grouped.
+    position_groups: Vec<PositionGroup>,
     pub holdings: Option<Vec<Holding>>,
     pub holdings_error: Option<String>,
 

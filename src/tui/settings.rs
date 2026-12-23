@@ -1,3 +1,4 @@
+use crate::positions::PositionGrouping;
 use crate::tui::app::PRODUCTS;
 use crate::tui::data::{ChartInterval, MoversUniverse};
 use crate::tui::indicators::ChartIndicator;
@@ -537,6 +538,7 @@ pub struct Settings {
     pub chart_volume: Option<bool>,
     pub chart_indicator: Option<String>,
     pub movers_universe: Option<String>,
+    pub positions_grouping: Option<String>,
     pub poll_secs: PollConfig,
     pub selected_watch: HashMap<String, String>,
     #[serde(default, deserialize_with = "split_entries")]
@@ -592,6 +594,12 @@ impl Settings {
             .as_deref()
             .and_then(parse_movers_universe)
             .filter(|universe| *universe != MoversUniverse::All)
+    }
+
+    pub fn positions_grouping(&self) -> Option<PositionGrouping> {
+        self.positions_grouping
+            .as_deref()
+            .and_then(parse_positions_grouping)
     }
 
     pub fn selected_watch(&self, user_id: &str) -> Option<&str> {
@@ -697,6 +705,14 @@ fn parse_movers_universe(token: &str) -> Option<MoversUniverse> {
         "nifty500" => Some(MoversUniverse::Nifty500),
         "niftyfno" | "niftyfostocks" | "fno" => Some(MoversUniverse::NiftyFno),
         "all" => Some(MoversUniverse::All),
+        _ => None,
+    }
+}
+
+fn parse_positions_grouping(token: &str) -> Option<PositionGrouping> {
+    match token.trim().to_ascii_lowercase().as_str() {
+        "underlying" => Some(PositionGrouping::Underlying),
+        "underlying_expiry" | "underlying-expiry" => Some(PositionGrouping::UnderlyingExpiry),
         _ => None,
     }
 }
@@ -808,6 +824,21 @@ pub fn save_chart_indicator(path: &Path, indicator: ChartIndicator) -> Result<()
             &["chart_indicator"],
             serde_json::json!(indicator.config_token()),
         )],
+    )
+}
+
+pub fn save_positions_grouping(
+    path: &Path,
+    grouping: Option<PositionGrouping>,
+) -> Result<(), String> {
+    let token = match grouping {
+        None => "none",
+        Some(PositionGrouping::Underlying) => "underlying",
+        Some(PositionGrouping::UnderlyingExpiry) => "underlying_expiry",
+    };
+    save_deep_settings_at(
+        path,
+        vec![(&["positions_grouping"], serde_json::json!(token))],
     )
 }
 

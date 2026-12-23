@@ -87,6 +87,8 @@ impl App {
             mover_presets: Arc::new(data::MoverPresets::default()),
             movers_failed: None,
             positions: None,
+            positions_grouping: settings.positions_grouping(),
+            position_groups: Vec::new(),
             holdings: None,
             holdings_error: None,
             auctions: None,

@@ -409,6 +409,8 @@ pub struct ChainPane {
     spot_token: Option<u32>,
     call_focus: bool,
     recentered: bool,
+    /// The selection is a stand-in until the first spot price or a user move.
+    awaits_spot: bool,
     list: ListPane<f64, ()>,
 }
 
@@ -427,6 +429,7 @@ impl ChainPane {
             spot_token: None,
             call_focus: true,
             recentered: false,
+            awaits_spot: false,
             list: ListPane::default(),
         }
     }
@@ -459,6 +462,7 @@ impl ChainPane {
 
     pub fn set_call_focus(&mut self, call: bool) {
         self.call_focus = call;
+        self.awaits_spot = false;
     }
 
     pub fn set_underlying(&mut self, underlying: String) {
@@ -479,6 +483,20 @@ impl ChainPane {
         if let Some(row) = self.atm_row(spot) {
             self.select(row);
         }
+        self.awaits_spot = spot_token.is_some() && spot.is_none();
+    }
+
+    pub fn awaits_spot(&self) -> bool {
+        self.awaits_spot
+    }
+
+    pub fn has_leg(&self, token: u32) -> bool {
+        self.rows().iter().any(|row| {
+            [&row.call, &row.put]
+                .into_iter()
+                .flatten()
+                .any(|leg| leg.instrument_token == token)
+        })
     }
 
     pub fn clear(&mut self) {
@@ -531,14 +549,17 @@ impl ChainPane {
         self.rows().get(self.target()?)
     }
 
+    /// Whether the selection changed or stopped being a stand-in.
     pub fn select(&mut self, row: usize) -> bool {
         let order = self.order();
         let rows = self
             .chain
             .as_ref()
             .map_or(&[][..], |chain| chain.rows.as_slice());
-        self.list
-            .select(row, &order, |i| rows.get(i).map(|row| row.strike))
+        let changed = self
+            .list
+            .select(row, &order, |i| rows.get(i).map(|row| row.strike));
+        std::mem::take(&mut self.awaits_spot) || changed
     }
 
     pub fn step(&mut self, delta: isize) -> bool {
@@ -547,8 +568,10 @@ impl ChainPane {
             .chain
             .as_ref()
             .map_or(&[][..], |chain| chain.rows.as_slice());
-        self.list
-            .step(delta, &order, |i| rows.get(i).map(|row| row.strike))
+        let changed = self
+            .list
+            .step(delta, &order, |i| rows.get(i).map(|row| row.strike));
+        std::mem::take(&mut self.awaits_spot) || changed
     }
 
     pub fn focused_leg(&self) -> Option<Result<OptionLeg, f64>> {
@@ -780,13 +803,9 @@ impl ChartPane {
         self.hover = Some(hover);
     }
 
-    pub fn seed_cursor_from_hover(&mut self, hover: &ChartHover, store: &CandleStore) {
-        if Some(hover.token) != self.token() || hover.interval != self.interval {
-            return;
-        }
-        if let Some(offset) = self.candle_offset(&hover.ts, store) {
-            self.cursor = Some(offset);
-        }
+    pub fn hovered_offset(&self, store: &CandleStore) -> Option<usize> {
+        let hover = self.hover_for(self.token()?)?;
+        self.candle_offset(&hover.ts, store)
     }
 
     pub fn candle_offset(&self, ts: &str, store: &CandleStore) -> Option<usize> {

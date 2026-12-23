@@ -241,6 +241,10 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                     b("u", "cycle index underlying"),
                     b("/", "search stock underlying"),
                     b("h / l", "focus the call / put side"),
+                    b(
+                        "+P / -P",
+                        "beside a strike, on its call or put side: you hold a long / short position in that contract, all products added up; a plain P means they cancel out",
+                    ),
                 ],
             ),
             group(
@@ -248,13 +252,14 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 vec![
                     b("b / s", "buy / sell it"),
                     b("a", "set price alert (server-side, simple or ATO)"),
+                    b("c", "go to its chart; c there comes back to the ladder"),
                 ],
             ),
             group(
                 "Links",
                 vec![b(
-                    "chart",
-                    "the chart beside the ladder is of the underlying spot, so walking the strikes never turns it into an option chart",
+                    "charts",
+                    "the upper chart is the underlying spot; the lower one follows the strike and side selected here, and loads once the selection rests",
                 )],
             ),
             seam_group(),
@@ -370,7 +375,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
             ),
             seam_group(),
         ],
-        PaneId::TradingChart | PaneId::DerivativesChart => vec![
+        PaneId::TradingChart | PaneId::DerivativesChart | PaneId::DerivativesLeg => vec![
             group("Reading it", chart_bindings_without_toggle()),
             group("Instrument", chart_leaf_source_bindings(pane)),
             seam_group(),
@@ -452,13 +457,16 @@ fn chart_bindings() -> Vec<Binding> {
 fn chart_leaf_source_bindings(pane: PaneId) -> Vec<Binding> {
     let mut bindings = vec![b(
         "source",
-        "a chart leaf draws what its source pane names, Trading's watch row, or the Option Chain's underlying spot, so it has no row and no trade key of its own",
+        "a chart leaf draws what its source pane names, Trading's watch row, or the Option Chain's underlying spot or selected leg, so it has no row and no trade key of its own",
     )];
     if pane == PaneId::TradingChart {
         bindings.push(b(
             "/",
             "chart any instrument without adding it to a watchlist; moving the watch cursor follows the list again",
         ));
+    }
+    if pane == PaneId::DerivativesLeg {
+        bindings.push(b("c", "back to the ladder"));
     }
     bindings
 }
@@ -871,6 +879,10 @@ mod tests {
                 "{pane:?} has no chart, so it must not advertise I"
             );
         }
+        assert!(
+            flat(PaneId::DerivativesLeg).iter().any(|(k, _)| k == &"I"),
+            "the leg chart lost I"
+        );
         for pane in [PaneId::TradingChart, PaneId::DerivativesChart] {
             let bindings = flat(pane);
             assert!(bindings.iter().any(|(k, _)| k == &"I"), "{pane:?} lost I");

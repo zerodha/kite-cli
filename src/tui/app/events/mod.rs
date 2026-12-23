@@ -303,7 +303,7 @@ impl App {
                 let key = SeriesKey::new(token, interval);
                 self.candle_requests.finish(key, result.is_ok());
                 match result {
-                    Ok(candles) => self.candles.insert(key, candles),
+                    Ok(candles) => self.store_candles(key, candles),
                     Err(err) => self.handle_data_error(err),
                 }
 

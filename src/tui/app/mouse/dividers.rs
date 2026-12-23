@@ -499,6 +499,7 @@ mod divider_drag_tests {
         for (preset, split) in [
             (Preset::Orders, Split::OrdersRoot),
             (Preset::Orders, Split::OrdersRight),
+            (Preset::Derivatives, Split::DerivativesRight),
             (Preset::Portfolio, Split::PortfolioRoot),
             (Preset::Portfolio, Split::PortfolioLeft),
             (Preset::Portfolio, Split::PortfolioRight),

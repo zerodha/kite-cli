@@ -230,7 +230,13 @@ fn composite_tree(preset: Preset) -> Node {
             3,
             5,
             Node::Leaf(PaneId::DerivativesChain),
-            Node::Leaf(PaneId::DerivativesChart),
+            seam(
+                Split::DerivativesRight,
+                1,
+                2,
+                Node::Leaf(PaneId::DerivativesChart),
+                Node::Leaf(PaneId::DerivativesLeg),
+            ),
         ),
         Preset::Orders => seam(
             Split::OrdersRoot,
@@ -800,7 +806,8 @@ mod tests {
             Preset::Derivatives,
             &[
                 (PaneId::DerivativesChain, Rect::new(0, 1, 72, 33)),
-                (PaneId::DerivativesChart, Rect::new(72, 1, 48, 33)),
+                (PaneId::DerivativesChart, Rect::new(72, 1, 48, 16)),
+                (PaneId::DerivativesLeg, Rect::new(72, 17, 48, 17)),
             ],
         ),
         (
@@ -809,7 +816,8 @@ mod tests {
             Preset::Derivatives,
             &[
                 (PaneId::DerivativesChain, Rect::new(0, 1, 96, 43)),
-                (PaneId::DerivativesChart, Rect::new(96, 1, 64, 43)),
+                (PaneId::DerivativesChart, Rect::new(96, 1, 64, 21)),
+                (PaneId::DerivativesLeg, Rect::new(96, 22, 64, 22)),
             ],
         ),
         (

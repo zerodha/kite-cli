@@ -73,6 +73,14 @@ const fn app(hints: &'static [&'static str]) -> HintGroup {
     HintGroup { rank: 5, hints }
 }
 
+const CHART_SHOW: HintGroup = show(&[
+    "i:interval",
+    "v:volume",
+    "I:indicator",
+    "z:zoom",
+    "=:dividers",
+]);
+
 fn hint_line_width(groups: &[HintGroup], kept: &[usize]) -> usize {
     let mut width = 0;
     let mut shown = 0;
@@ -310,13 +318,7 @@ pub(super) fn hints_for(
                         always(&["Ctrl-K:commands", "Tab:pane", "?:help"]),
                         act(&["/:chart any"]),
                         nav(&["h/l:scan"]),
-                        show(&[
-                            "i:interval",
-                            "v:volume",
-                            "I:indicator",
-                            "z:zoom",
-                            "=:dividers",
-                        ]),
+                        CHART_SHOW,
                         app(&["n:notes", "T:theme", "q:quit"]),
                     ]
                 }
@@ -326,13 +328,17 @@ pub(super) fn hints_for(
                     &[
                         always(&["Ctrl-K:commands", "Tab:pane", "?:help"]),
                         nav(&["h/l:scan"]),
-                        show(&[
-                            "i:interval",
-                            "v:volume",
-                            "I:indicator",
-                            "z:zoom",
-                            "=:dividers",
-                        ]),
+                        CHART_SHOW,
+                        app(&["n:notes", "T:theme", "q:quit"]),
+                    ]
+                }
+            }
+            PaneId::DerivativesLeg => {
+                const {
+                    &[
+                        always(&["Ctrl-K:commands", "Tab:pane", "?:help"]),
+                        nav(&["h/l:scan", "c:chain"]),
+                        CHART_SHOW,
                         app(&["n:notes", "T:theme", "q:quit"]),
                     ]
                 }
@@ -403,6 +409,7 @@ pub(super) fn hints_for(
                     &[
                         always(&["Ctrl-K:commands", "Tab:pane", "?:help"]),
                         trade(&["b:buy", "s:sell", "a:alert"]),
+                        act(&["c:leg chart"]),
                         nav(&["j/k:strike", "[ ]:expiry", "h/l:side", "u:underlying"]),
                         show(&["r:refresh", "z:zoom", "=:dividers"]),
                         app(&["n:notes", "T:theme", "q:quit"]),

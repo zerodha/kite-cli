@@ -17,6 +17,9 @@ impl App {
                 }
             }
             TickerEvent::Connected => {
+                if self.ws_state == WsState::Reconnecting {
+                    self.refetch_legs();
+                }
                 self.ws_state = WsState::Connected;
                 // Keep the display cache, but require a price from this connection for GTTs.
                 self.stale_ltps = self.ticks.keys().copied().collect();

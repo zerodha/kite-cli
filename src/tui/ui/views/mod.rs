@@ -196,9 +196,10 @@ pub fn draw_chart_leaf(
     hits: &PaneHits<'_>,
 ) {
     let target = chart.target();
+    let name = hits.owner().title();
     let title = match target {
-        Some(target) => format!("Chart | {}", target.label()),
-        None => "Chart".to_string(),
+        Some(target) => format!("{name} | {}", target.label()),
+        None => name.to_string(),
     };
     let Some(target) = target.filter(|target| target.instrument_token != 0) else {
         state_body(

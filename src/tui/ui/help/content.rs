@@ -419,7 +419,7 @@ fn this_pane_group() -> HelpGroup {
         "This pane",
         vec![b(
             "own state",
-            "a pane keeps its own cursor, sort and scroll: Trading's order book and the Orders workspace's are two tables, and sorting one leaves the other alone",
+            "a pane keeps its own cursor, sort and scroll: Trading lists only open and pending orders, the Orders workspace lists all of today's, and sorting one leaves the other alone",
         )],
     )
 }

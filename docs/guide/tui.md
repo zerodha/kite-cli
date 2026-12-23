@@ -55,8 +55,8 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 │ ▶NSE:INFY 🔔 1523.40  +0.80  ││   candles of the selected watch row          │ Trading: the
 │  NSE:RELIANCE 2891.15 -0.42  ││                                             │ watch list on
 │  NSE:NIFTY 50 24312.4 +0.11  │└─────────────────────────────────────────────┘ the left, and
-│  ...                         │┌ Depth | INFY ─────┐┌ Orders · time ▼ ────────┐ what it selects
-│                              ││ 5-level ladder     ││ the account's orders    │ on the right
+│  ...                         │┌ Depth | INFY ─────┐┌ Open orders (2) ────────┐ what it selects
+│                              ││ 5-level ladder     ││ open and pending orders │ on the right
 └──────────────────────────────┘└────────────────────┘└─────────────────────────┘
  ⚠ order rejected: Insufficient funds …                                          toasts/messages
  Ctrl-K:commands  Tab:pane  ?:help │ b:buy  s:sell  g:gtt  a:alert │ /:add        key hints
@@ -116,7 +116,7 @@ Each workspace consists of a fixed arrangement of panes. Every pane maintains it
 | `5` | **Orders** | Orders on the left; GTT above Alerts on the right |
 | `6` | **IPO & Bids** | Bids |
 
-The **Orders** pane in the Trading workspace and the **Orders** pane in the Orders workspace display the same underlying order book as two independent views: sorting, marking, or scrolling one does not affect the other.
+The **Orders** pane in the Trading workspace and the **Orders** pane in the Orders workspace read the same order book as two independent views. The Trading pane lists only open and pending orders, under the title `Open orders (N)`. The Orders workspace lists all of today's orders. Sorting, marking, or scrolling one does not affect the other.
 
 ### Overview
 
@@ -146,8 +146,9 @@ The default workspace at session start. It is strictly read-only.
 - **Depth:** Renders the 5-level bid and ask ladder (price, quantity, order count) along with lower circuit (`LC`) and upper circuit (`UC`) limits beneath the bid and ask totals.
 - **Full-screen Depth & Quote:** Pressing `Enter` or `z` on Depth expands it to fill the workspace and adds a quote summary above the ladder: OHLC values plus visual range bars for circuit limits and the day's high-low range (plus the 52-week range once the `1D` chart interval has been loaded for that instrument). Press `Enter` or `z` again to restore the split layout.
 
-**Orders** shows today's order book: timestamp, symbol, side, order type, product, quantity (`filled/total`), price, trigger price, and status (colour-coded by status). Orders are listed newest first, with open orders sorted ahead of completed orders at the same timestamp.
+**Orders** shows your open and pending orders: timestamp, symbol, side, order type, product, quantity (`filled/total`), price, trigger price, and status (colour-coded by status). Orders are listed newest first. An order leaves the pane when it completes, is cancelled, or is rejected; press `5` for the Orders workspace, which lists all of today's orders.
 
+- **When the selected order leaves:** The pane highlights nothing, and `x`, `m`, and `Enter` ask you to select another order. They never move to the next order on their own.
 - **Cancel:** Press `x` to cancel the selected open order after confirmation. Press `Space` to mark individual open orders or `Ctrl-A` to mark all open orders, then press `x` to cancel the marked batch.
 - **Modify:** Press `m` on an open order to open the order ticket in modify mode.
 - **Inspect and sort:** Press `Enter` to view full order details and state history. Press `S` to cycle the sort order (`time`, `status`, `symbol`). Press `c` to open an inline candlestick chart for the order's instrument.
@@ -189,7 +190,7 @@ Builds a call/put strike ladder for a single underlying and expiry using the cac
 
 ### Orders: Orders, GTT, Alerts
 
-- **Orders:** An independent view of today's order book with the same shortcuts and batch cancellation controls as the Trading workspace's Orders pane.
+- **Orders:** All of today's orders, including completed, cancelled, and rejected ones, with the same shortcuts and batch cancellation controls as the Trading workspace's Orders pane. Open orders are sorted ahead of completed orders at the same timestamp.
 - **GTT:** Lists all Good Till Triggered rules on your account. Press `m` on an `active` trigger to modify it in the GTT ticket. Press `x` to delete the selected trigger after confirmation. Press `S` to cycle the sort order. The pane refreshes every 60 seconds. New GTT triggers are created with `g` from the Watch or Holdings panes.
 - **Alerts:** Lists all server-side price alerts on your Kite account: name, symbol, condition, status, disable reason (if disabled by Kite), trigger count, alert type (`SIMPLE` or `ATO n` for an Alert-to-Order with `n` basket items), and creation date. Selecting an `ATO` alert displays its basket of orders in a sub-panel below the table. See [Price alerts](#price-alerts).
 

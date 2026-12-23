@@ -146,7 +146,7 @@ pub fn draw_holdings_pane(
         table,
         &layout,
         TableRows {
-            selected: list.selected,
+            selected: Some(list.selected),
             count: holdings.len(),
             viewport: Some(list.viewport),
         },

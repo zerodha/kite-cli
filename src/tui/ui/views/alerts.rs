@@ -362,7 +362,7 @@ pub fn draw_alerts_pane(
         table,
         &layout,
         TableRows {
-            selected: list.selected,
+            selected: Some(list.selected),
             count: alerts.len(),
             viewport: Some(list.viewport),
         },

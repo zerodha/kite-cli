@@ -301,7 +301,7 @@ fn draw_watch_table(
         table,
         &layout,
         TableRows {
-            selected,
+            selected: Some(selected),
             count: input.rows.len(),
             viewport,
         },

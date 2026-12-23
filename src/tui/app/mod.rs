@@ -87,7 +87,7 @@ pub use panes::alerts::AlertsSort;
 pub use panes::gtt::GttSort;
 pub use panes::holdings::HoldingsSort;
 pub use panes::mf::MfSort;
-pub use panes::orders::OrdersSort;
+pub use panes::orders::{OrdersSort, lists_only_open_orders};
 pub use panes::positions::PositionsSort;
 pub use panes::{Book, SortTarget};
 

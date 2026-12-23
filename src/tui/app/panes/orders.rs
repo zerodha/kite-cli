@@ -61,6 +61,12 @@ pub fn orders_order(orders: &[Order], mode: OrdersSort) -> Vec<usize> {
     order
 }
 
+/// Trading lists the orders that can still be acted on. The Orders workspace
+/// lists the whole day.
+pub fn lists_only_open_orders(pane: PaneId) -> bool {
+    pane == PaneId::TradingOrders
+}
+
 impl App {
     pub fn orders_pane_of(&self, pane: PaneId) -> Option<&pane_state::OrdersPane> {
         match pane {
@@ -91,9 +97,31 @@ impl App {
                 self.toggle_all_open_order_marks(pane);
                 return;
             }
+            KeyCode::Char('x')
+                if self
+                    .orders_pane_of(pane)
+                    .is_some_and(pane_state::OrdersPane::has_marks) =>
+            {
+                if self.trading_disabled() {
+                    return;
+                }
+                let marked = self.marked_open_orders(pane);
+                if !marked.is_empty() {
+                    self.open_orders_cancel_confirm(&marked, true);
+                }
+                return;
+            }
             _ => {}
         }
         let Some(order) = self.selected_order_in(pane).cloned() else {
+            if matches!(key.code, KeyCode::Enter | KeyCode::Char('x' | 'm'))
+                && !self.orders_order_in(pane).is_empty()
+            {
+                self.toast(
+                    ToastLevel::Error,
+                    "the selected order left this list, select another".to_string(),
+                );
+            }
             return;
         };
         match key.code {
@@ -102,25 +130,14 @@ impl App {
                 if self.trading_disabled() {
                     return;
                 }
-                if !self
-                    .orders_pane_of(pane)
-                    .is_some_and(pane_state::OrdersPane::has_marks)
-                {
-                    if !data::order_is_open(&order) {
-                        self.toast(
-                            ToastLevel::Error,
-                            format!("order {} is not open", order.order_id),
-                        );
-                        return;
-                    }
-                    self.open_orders_cancel_confirm(&[order], false);
+                if !data::order_is_open(&order) {
+                    self.toast(
+                        ToastLevel::Error,
+                        format!("order {} is not open", order.order_id),
+                    );
                     return;
                 }
-
-                let marked = self.marked_open_orders(pane);
-                if !marked.is_empty() {
-                    self.open_orders_cancel_confirm(&marked, true);
-                }
+                self.open_orders_cancel_confirm(&[order], false);
             }
             KeyCode::Char('m') => {
                 if !data::order_is_open(&order) {
@@ -143,12 +160,16 @@ impl App {
         let Some(orders) = self.orders.as_deref() else {
             return Vec::new();
         };
-        instance
-            .list
-            .cached_order(self.orders_gen, |sort| orders_order(orders, sort))
+        instance.list.cached_order(self.orders_gen, |sort| {
+            let mut order = orders_order(orders, sort);
+            if lists_only_open_orders(pane) {
+                order.retain(|&natural| data::order_is_open(&orders[natural]));
+            }
+            order
+        })
     }
 
-    pub(in crate::tui::app) fn selected_order_in(&self, pane: PaneId) -> Option<&Order> {
+    pub fn selected_order_in(&self, pane: PaneId) -> Option<&Order> {
         let instance = self.orders_pane_of(pane)?;
         let order = self.orders_order_in(pane);
         let orders = self.orders.as_deref().unwrap_or_default();

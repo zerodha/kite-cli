@@ -145,13 +145,16 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        H, W, char_key, render, sample_order, screen, test_app,
+        H, W, char_key, master_inst, mock_app, press_at, region_of, render, sample_order, screen,
+        test_app,
     };
-    use super::super::super::{Modal, ui};
-    use crate::tui::data::{self, DataEvent};
+    use super::super::super::{App, Modal, ui};
+    use crate::tui::data::{self, DataEvent, Order};
+    use crate::tui::instruments::InstrumentStore;
     use crate::tui::ticket::PendingAction;
-    use crate::tui::workspace::PaneId;
+    use crate::tui::workspace::{PaneId, Preset};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use std::sync::Arc;
 
     #[test]
     fn key_orders_cancel_is_noop_when_trading_disabled() {
@@ -255,6 +258,156 @@ mod tests {
         app.on_data(DataEvent::Orders(Ok(vec![first, second])));
         assert!(!app.is_order_marked_in(PaneId::OrdersBook, "OID1"));
         assert!(!app.is_order_marked_in(PaneId::OrdersBook, "OID2"));
+    }
+
+    /// Open orders A, B and C with finished ones between them. Trading lists
+    /// C, B, A, newest first.
+    fn mixed_orders() -> Vec<Order> {
+        [
+            ("A", "OPEN"),
+            ("DONE1", "COMPLETE"),
+            ("B", "TRIGGER PENDING"),
+            ("DONE2", "REJECTED"),
+            ("C", "AMO REQ RECEIVED"),
+            ("DONE3", "CANCELLED"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(minute, (id, status))| {
+            let mut order = sample_order(status);
+            order.order_id = id.into();
+            order.tradingsymbol = format!("SYM{id}");
+            order.order_timestamp = format!("2026-09-25T09:1{minute}:00")
+                .parse()
+                .expect("timestamp");
+            order
+        })
+        .collect()
+    }
+
+    fn trading_orders_app(orders: Vec<Order>) -> App {
+        let mut app = test_app();
+        app.set_workspace(Preset::Trading);
+        app.focus_pane_for_test(PaneId::TradingOrders);
+        app.on_data(DataEvent::Orders(Ok(orders)));
+        app
+    }
+
+    /// The order IDs that `x` asks to cancel, or none when it opens nothing.
+    fn cancel_ids(app: &mut App) -> Vec<String> {
+        app.on_key(char_key('x'));
+        match app.modals.pop() {
+            Some(Modal::Confirm(confirm)) => match confirm.action {
+                PendingAction::CancelOrders { targets } => {
+                    targets.into_iter().map(|target| target.order_id).collect()
+                }
+                other => panic!("not a cancel: {other:?}"),
+            },
+            None => Vec::new(),
+            Some(other) => panic!("not a confirm: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn trading_cancels_the_open_order_on_the_row_and_never_a_hidden_one() {
+        let mut app = trading_orders_app(mixed_orders());
+        let text = screen(&app, W, H);
+        assert!(text.contains("> Open orders (3)"), "{text}");
+        assert!(!text.contains("SYMDONE"), "{text}");
+
+        for id in ["C", "B", "A", "A"] {
+            assert_eq!(cancel_ids(&mut app), [id]);
+            app.on_key(char_key('j'));
+        }
+
+        render(&app, W, H);
+        let rows = region_of(&app, |action| {
+            matches!(
+                action,
+                ui::HitAction::Rows {
+                    list: ui::HitList::Pane(PaneId::TradingOrders),
+                    ..
+                }
+            )
+        });
+        assert_eq!(rows.rect.height, 3, "only the listed rows take clicks");
+        press_at(&mut app, rows.rect.x + 5, rows.rect.y + 1);
+        assert_eq!(cancel_ids(&mut app), ["B"]);
+
+        app.on_key(char_key('S'));
+        assert_eq!(cancel_ids(&mut app), ["B"], "a sort keeps the order");
+        app.on_key(char_key('g'));
+        assert_eq!(cancel_ids(&mut app), ["C"], "AMO REQ RECEIVED sorts first");
+
+        app.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+        assert_eq!(cancel_ids(&mut app), ["C", "A", "B"]);
+        assert!(!app.is_order_marked_in(PaneId::OrdersBook, "A"));
+        assert_eq!(app.orders_order_in(PaneId::OrdersBook).len(), 6);
+    }
+
+    #[tokio::test]
+    async fn trading_details_and_modify_act_on_the_listed_row() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, _events) = mock_app(&server);
+        app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+            "NSE", "NSE", "SYMB", 408_065,
+        )])));
+        app.set_workspace(Preset::Trading);
+        app.focus_pane_for_test(PaneId::TradingOrders);
+        app.on_data(DataEvent::Orders(Ok(mixed_orders())));
+        app.on_key(char_key('j'));
+
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        let Some(Modal::OrderDetail(detail)) = app.modals.pop() else {
+            panic!("Enter opens the order detail");
+        };
+        assert_eq!(detail.order.order_id, "B");
+
+        app.on_key(char_key('m'));
+        let Some(Modal::Ticket(ticket)) = app.modals.pop() else {
+            panic!("m opens the ticket");
+        };
+        assert_eq!(ticket.tradingsymbol, "SYMB");
+    }
+
+    #[test]
+    fn a_completed_selection_does_not_pass_x_to_the_next_order() {
+        let mut orders = mixed_orders();
+        let mut app = trading_orders_app(orders.clone());
+        app.on_key(char_key('j'));
+        assert_eq!(cancel_ids(&mut app), ["B"]);
+
+        orders[2].status = "COMPLETE".into();
+        app.on_data(DataEvent::Orders(Ok(orders.clone())));
+        assert_eq!(cancel_ids(&mut app), [""; 0]);
+        assert_eq!(
+            app.toasts().back().expect("a refusal").text,
+            "the selected order left this list, select another"
+        );
+        let text = screen(&app, W, H);
+        assert!(text.contains("> Open orders (2)"), "{text}");
+        assert!(!text.contains('▶'), "no row looks selected:\n{text}");
+
+        app.on_key(char_key('k'));
+        assert_eq!(cancel_ids(&mut app), ["C"], "a chosen row works again");
+
+        for order in &mut orders {
+            order.status = "COMPLETE".into();
+        }
+        app.on_data(DataEvent::Orders(Ok(orders)));
+        let text = screen(&app, W, H);
+        assert!(text.contains("No open orders"), "{text}");
+        assert_eq!(cancel_ids(&mut app), [""; 0]);
+    }
+
+    #[test]
+    fn marks_still_cancel_after_the_selected_order_completes() {
+        let mut orders = mixed_orders();
+        let mut app = trading_orders_app(orders.clone());
+        app.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL));
+        orders[4].status = "COMPLETE".into();
+        app.on_data(DataEvent::Orders(Ok(orders)));
+        assert_eq!(cancel_ids(&mut app), ["B", "A"]);
     }
 
     #[test]

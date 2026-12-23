@@ -189,7 +189,7 @@ pub fn draw_gtts_pane(
         table,
         &layout,
         TableRows {
-            selected: list.selected,
+            selected: Some(list.selected),
             count: gtts.len(),
             viewport: Some(list.viewport),
         },

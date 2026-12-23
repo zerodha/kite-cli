@@ -1,13 +1,14 @@
-use super::book_state::loaded;
+use super::book_state::{loaded, state_body};
 use super::headers::{orders_header_sort, orders_sort_targets};
 use super::inline_chart::{chart_split, draw_chart_panel};
 use super::table::{
     TableRows, record_header_hits, right, selectable_table, sorted_title, symbol_cell, symbol_cells,
 };
-use crate::tui::app::{App, OrdersSort};
+use crate::tui::app::{App, OrdersSort, lists_only_open_orders};
 use crate::tui::data::Order;
 
 use crate::tui::format;
+use crate::tui::ui;
 use crate::tui::ui::columns::{self, FitCol, col, fit_constraints, fit_row, table_budget};
 use crate::tui::ui::pane::{BookList, InlineChartInput, PaneHits};
 use ratatui::Frame;
@@ -137,16 +138,32 @@ pub fn draw_orders_pane(
     chart: &InlineChartInput<'_>,
     hits: &PaneHits<'_>,
 ) {
+    let open_only = lists_only_open_orders(hits.owner());
+    let name = if open_only { "Open orders" } else { "Orders" };
     let Some(orders) = loaded(
         frame,
         area,
-        "Orders",
+        name,
         app.orders.as_deref(),
         "No orders today",
         list.focus,
     ) else {
         return;
     };
+    let display = list.display;
+    if display.is_empty() {
+        state_body(
+            frame,
+            area,
+            list.panel(name),
+            ui::MessageTone::Normal,
+            "No open orders",
+            None,
+            Some("5 All of today's orders"),
+        );
+        return;
+    }
+    let listed = || display.iter().map(|&natural| &orders[natural]);
 
     let split = chart_split(area, &app.splits, chart.open);
     let (content_area, chart_area) = (split.table, split.chart);
@@ -155,17 +172,17 @@ pub fn draw_orders_pane(
     columns::floor_to_cells(
         &mut cols,
         ORD_QTY,
-        orders.iter().map(|order| quantity_pair(order).len()),
+        listed().map(|order| quantity_pair(order).len()),
     );
     columns::floor_to_cells(
         &mut cols,
         ORD_PRICE,
-        orders.iter().map(|order| order_price(order).len()),
+        listed().map(|order| order_price(order).len()),
     );
     columns::floor_to_cells(
         &mut cols,
         ORD_TRIGGER,
-        orders.iter().map(|order| order_trigger(order).len()),
+        listed().map(|order| order_trigger(order).len()),
     );
     let fit = columns::fit_columns(table_budget(content_area.width), 1, &cols);
     let layout = columns::spread(
@@ -174,23 +191,24 @@ pub fn draw_orders_pane(
         &[columns::text(
             2,
             columns::widest(
-                orders
-                    .iter()
-                    .map(|order| symbol_cells(&order.exchange, &order.tradingsymbol)),
+                listed().map(|order| symbol_cells(&order.exchange, &order.tradingsymbol)),
             ),
             ORD_SYM_MAX,
         )],
     );
     let sym_w = layout.width(2);
-    let display = list.display;
-    let rows: Vec<Row> = display
-        .iter()
-        .map(|&i| order_row(app, &orders[i], &fit, sym_w, hits))
+    let rows: Vec<Row> = listed()
+        .map(|order| order_row(app, order, &fit, sym_w, hits))
         .collect();
 
     let (header, marked) =
         columns::fit_header_sorted(&fit, &layout, &ORD_LABELS, orders_header_sort(list.sort));
-    let title = sorted_title("Orders", list.sort.label(), marked);
+    let title = if open_only {
+        format!("{name} ({})", display.len())
+    } else {
+        name.to_string()
+    };
+    let title = sorted_title(&title, list.sort.label(), marked);
     let table = Table::new(rows, fit_constraints(&fit, &layout))
         .header(header)
         .column_spacing(layout.spacing)
@@ -203,8 +221,10 @@ pub fn draw_orders_pane(
         table,
         &layout,
         TableRows {
-            selected: list.selected,
-            count: orders.len(),
+            // Nothing is highlighted once the selected order leaves the list,
+            // because `x`, `m` and `Enter` act on no row until one is chosen.
+            selected: app.selected_order_in(hits.owner()).map(|_| list.selected),
+            count: display.len(),
             viewport: Some(list.viewport),
         },
         hits,

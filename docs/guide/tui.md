@@ -183,7 +183,7 @@ Builds a call/put strike ladder for a single underlying and expiry using the cac
 
 - **Select underlying:** Press `u` to cycle through built-in index underlyings (`NIFTY`, `BANKNIFTY`, `FINNIFTY`, `MIDCPNIFTY`, `SENSEX`, `BANKEX`). Press `/` to search for any F&O stock underlying; if the chosen instrument has no option contracts, the TUI notifies you and keeps the current chain.
 - **Navigate strikes and expiries:** Press `[` and `]` to switch expiry dates. Press `h` and `l` to focus the Call (`CE`) or Put (`PE`) side. Press `j` and `k` to move across strikes.
-- **Trade or alert on a leg:** Press `b` or `s` to open an order ticket for the focused option contract at the selected strike (defaulting to `NRML`). Press `a` to set a price alert on that option leg.
+- **Trade or alert on a leg:** Press `b` or `s` to open an order ticket for the focused option contract at the selected strike. The ticket starts with the product and order type you [last sent](#order-ticket) for futures and options. Press `a` to set a price alert on that option leg.
 - **Live streaming:** While the Option Chain workspace is visible, the underlying spot and the expiry's call and put contracts stream in `full` mode (providing live LTP, volume, OI, and bid/ask). Subscriptions populate outward from the at-the-money (ATM) strike up to Kite's 3,000-instrument WebSocket limit.
 - **ATM centring and chart:** Whenever the ladder is rebuilt (on underlying or expiry change), the selection centres on the ATM strike. The **Chart** pane beside the chain always plots the underlying spot price, not the focused option leg.
 
@@ -260,6 +260,7 @@ Pressing `b` (buy) or `s` (sell) on an instrument row opens the order ticket mod
 - **Contextual fields:** Fields that do not apply to the current selection remain visible for layout stability but are skipped during `Tab` navigation (`Price` for `MARKET` and `SL-M` orders, `Trigger` for `MARKET` and `LIMIT` orders, and `TTL mins` unless validity is `TTL`).
 - **Lot and tick validation:** The subtitle displays the instrument's lot size and tick size. Quantities must be multiples of the lot size and prices must be multiples of the tick size; invalid inputs are flagged before you can proceed to the review screen.
 - **Defaults:** `Price` initialises to the current LTP. `Product` defaults to `CNC` for equities and `NRML` for futures and options (customisable via `default_product` in `tui.json`), offering only products valid for that exchange and segment.
+- **Last sent values:** After you send a new order, the next ticket starts with its product, order type, validity, and Autoslice setting, until you quit. Equity, futures and options, commodity, and currency orders are remembered separately. After an `SL` or `SL-M` order, the type goes back to `LIMIT`. Tickets opened from Positions or Holdings keep the product you hold. Pressing `Esc` discards a ticket, and nothing in it is remembered.
 - **Freeze quantity, Autoslice, and Iceberg:** Entering a quantity above the exchange's freeze limit automatically enables `Autoslice` so Kite splits the order into child orders rather than having the exchange reject it. `Variety` offers `iceberg` (2 to 50 legs) for new orders on supported exchanges (all except `MCX` and `NCO`). Order modifications do not use Autoslice or Iceberg.
 - **Market protection.** New MARKET and SL-M orders use automatic protection. Select **CAS** on a regular NSE or BSE MARKET ticket to omit protection during the closing auction. [Closing auction API rules](https://kite.trade/forum/discussion/16440/closing-auction-session-cas-revised-timings-and-api-changes)
 - **Modify mode:** Pressing `m` on an open order opens the ticket with only `Qty`, `Type`, `Price`, and `Trigger` editable. `Product` and `Validity` are shown dimmed and read-only because Kite does not permit changing them on an open order. Changing the type to `MARKET` or `SL-M` adds automatic market protection, with the same **CAS** choice as a new order. An order that keeps its type keeps the protection it has.
@@ -535,7 +536,7 @@ Interactive preferences changed inside the TUI are written back to `tui.json` im
 | Field | Supported values & behaviour |
 | --- | --- |
 | `theme` | Preset theme name or custom theme object (see [Themes](#themes)). |
-| `default_product` | `CNC`, `MIS`, `NRML`, or `MTF`. Overrides the order ticket's initial product selection. |
+| `default_product` | `CNC`, `MIS`, `NRML`, or `MTF`. Overrides the order ticket's initial product selection until you send an order in that segment. |
 | `remember_fno_quantity` | Boolean (`false` by default when omitted). When `true`, a new `NFO` or `BFO` ticket starts with the quantity you last sent for the same underlying. It is kept until you quit. Tickets opened from Positions or Holdings neither use nor change it. |
 | `chart_interval` | Initial chart interval at startup: `1m`, `5m`, `15m`, `1h` (also accepts `60m` or `hour`), or `1d`. |
 | `chart_volume` | Boolean (`true` by default when omitted). Controls whether charts open with the volume subplot visible. Pressing `v` toggles volume for the current session only. |

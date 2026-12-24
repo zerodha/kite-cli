@@ -86,7 +86,7 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 - **Switch workspaces:** Press `1` through `6` (`7` through `9` open [the ones you made](#your-own-workspaces)), cycle with `←` and `→`, or click a workspace tab in the header.
 - **Workspace picker:** Press `` ` `` to open a list of all workspaces with their number keys and constituent panes. Navigate with `j`/`k`, arrow keys, or the scroll wheel; click a row, press `Enter`, or press a number key to switch; press `n` to make a new workspace, or `Esc` to close.
 - **Switch panes:** Press `Tab` and `Shift-Tab` to move focus between panes in the active workspace, or click anywhere inside a pane. The focused pane has an accented border and a `>` before its title.
-- **Zoom a pane:** Press `z` to expand the focused pane to the full workspace area. Press `z` again to restore the split layout.
+- **Zoom a pane:** Press `z` to expand the focused pane to the full workspace area. Press `z` again to restore the split layout. Each workspace keeps its own zoom when you switch away, and after a restart.
 - **Resize panes:** Drag the border between two panes with the mouse. Divider positions are persisted to `tui.json`. Press `=` to put the borders of every built-in workspace back to their default proportions. In a workspace you made, `=` gives both sides of each border the same space.
 - **Move selection:** Press `j`/`k` or `↓`/`↑` to move up and down tables. Press `g` and `G` to jump to the first and last row (except in Watch and Holdings, where `g` opens a GTT ticket).
 - **Refresh data:** Press `r` to refresh the focused pane from Kite (on the Alerts pane, `r` toggles the selected alert and `R` refreshes).

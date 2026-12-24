@@ -477,4 +477,39 @@ mod workspace_persistence_tests {
         assert_eq!(app.workspaces.maximized(WorkspaceId::Custom(slot)), None);
         std::fs::remove_dir_all(path.parent().expect("parent")).ok();
     }
+
+    #[tokio::test]
+    async fn a_restart_restores_independent_zoom_state_per_workspace() {
+        let path = scratch("zoom-per-workspace");
+        let mut app = app_for("AB1234", &Settings::default());
+        app.settings_path = Some(path.clone());
+
+        app.switch_workspace(Preset::Trading);
+        app.focus_pane_for_test(PaneId::TradingOrders);
+        app.on_key(char_key('z'));
+
+        app.switch_workspace(Preset::Portfolio);
+        assert_eq!(app.workspaces.maximized(Preset::Portfolio), None);
+        app.focus_pane_for_test(PaneId::PortfolioHoldings);
+        app.on_key(char_key('z'));
+
+        app.switch_workspace(Preset::Trading);
+        assert_eq!(
+            app.workspaces.maximized(Preset::Trading),
+            Some(PaneId::TradingOrders)
+        );
+
+        let saved = settings::from_json(&std::fs::read_to_string(&path).expect("read"));
+        let restarted = app_for("AB1234", &saved);
+        assert_eq!(restarted.workspace(), Preset::Trading);
+        assert_eq!(
+            restarted.workspaces.maximized(Preset::Trading),
+            Some(PaneId::TradingOrders)
+        );
+        assert_eq!(
+            restarted.workspaces.maximized(Preset::Portfolio),
+            Some(PaneId::PortfolioHoldings)
+        );
+        std::fs::remove_dir_all(path.parent().expect("parent")).ok();
+    }
 }

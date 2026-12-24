@@ -72,9 +72,6 @@ impl App {
         }
 
         self.close_chart_panel();
-        if self.workspaces.clear_maximize(self.workspace) {
-            self.remember_workspace_focus();
-        }
         self.workspace = workspace;
         self.remember_workspace();
         self.load_workspace();
@@ -815,8 +812,8 @@ pub(in crate::tui::app) mod tests {
         assert_eq!(app.focused_pane(), PaneId::OverviewMovers);
     }
 
-    #[test]
-    fn z_zooms_the_focused_pane_and_a_workspace_switch_cancels_it() {
+    #[tokio::test]
+    async fn z_zooms_the_focused_pane_and_survives_workspace_switches() {
         let mut app = stocked();
         app.set_workspace(Preset::Trading);
         app.focus_pane_for_test(PaneId::TradingOrders);
@@ -828,12 +825,54 @@ pub(in crate::tui::app) mod tests {
         draw(&app);
         assert_eq!(app.hit.borrow().hidden.len(), 3, "the others are not drawn");
 
+        app.switch_workspace(Preset::Portfolio);
+        assert_eq!(app.workspaces.maximized(Preset::Portfolio), None);
+        assert_eq!(
+            app.workspaces.maximized(Preset::Trading),
+            Some(PaneId::TradingOrders)
+        );
+        draw(&app);
+        assert_eq!(app.hit.borrow().hidden.len(), 0);
+
+        app.focus_pane_for_test(PaneId::PortfolioHoldings);
         app.on_key(char_key('z'));
-        assert_eq!(app.workspaces.maximized(Preset::Trading), None);
+        assert_eq!(
+            app.workspaces.maximized(Preset::Portfolio),
+            Some(PaneId::PortfolioHoldings)
+        );
+
+        app.switch_workspace(Preset::Trading);
+        assert_eq!(
+            app.workspaces.maximized(Preset::Trading),
+            Some(PaneId::TradingOrders)
+        );
+        assert_eq!(
+            app.workspaces.maximized(Preset::Portfolio),
+            Some(PaneId::PortfolioHoldings)
+        );
+        draw(&app);
+        assert_eq!(app.hit.borrow().hidden.len(), 3, "zoom is still active");
 
         app.on_key(char_key('z'));
-        app.set_workspace(Preset::Portfolio);
         assert_eq!(app.workspaces.maximized(Preset::Trading), None);
+        assert_eq!(
+            app.workspaces.maximized(Preset::Portfolio),
+            Some(PaneId::PortfolioHoldings)
+        );
+        draw(&app);
+        assert_eq!(app.hit.borrow().hidden.len(), 0);
+    }
+
+    #[tokio::test]
+    async fn jumping_to_a_pane_behind_a_kept_zoom_shows_it() {
+        let mut app = stocked();
+        app.switch_workspace(Preset::Portfolio);
+        app.focus_pane_for_test(PaneId::PortfolioHoldings);
+        app.on_key(char_key('z'));
+        app.switch_workspace(Preset::Overview);
+        app.show_pane(PaneId::PortfolioPositions);
+        assert_eq!(app.focused_pane(), PaneId::PortfolioPositions);
+        assert_eq!(app.workspaces.maximized(Preset::Portfolio), None);
     }
 
     #[tokio::test]

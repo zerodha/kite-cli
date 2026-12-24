@@ -1420,6 +1420,28 @@ fn grouped_positions_total_each_group_and_leave_json_alone() {
     let cache = setup.cache_path();
     fs::create_dir_all(cache.parent().unwrap()).unwrap();
     fs::write(&cache, fixture("instruments.json")).unwrap();
+    let grouped = setup.run(
+        kite,
+        &[
+            "portfolio",
+            "positions",
+            "--group-by",
+            "underlying",
+            "--include-groups",
+        ],
+        true,
+    );
+    assert!(grouped.status.success(), "{grouped:?}");
+    let mut data: Value = serde_json::from_slice(&grouped.stdout).unwrap();
+    let groups = data.as_object_mut().unwrap().remove("groups").unwrap();
+    assert_eq!(
+        data,
+        serde_json::from_slice::<Value>(&plain.stdout).unwrap()
+    );
+    assert_eq!(groups["net"][2]["label"], "NIFTY 50");
+    assert_eq!(groups["net"][2]["pnl"], 9675.0);
+    assert_eq!(groups["net"][2]["day_pnl"], 2400.0);
+    assert_eq!(groups["net"][2]["indices"].as_array().unwrap().len(), 3);
     for by in ["underlying", "underlying-expiry"] {
         let human = setup.run(kite, &["portfolio", "positions", "--group-by", by], false);
         assert_eq!(human.status.code(), Some(0), "{by}");
@@ -2381,6 +2403,7 @@ fn open_order_filter_includes_working_statuses() {
         "OPEN",
         "TRIGGER PENDING",
         "MODIFY PENDING",
+        "CANCEL PENDING",
         "AMO REQ RECEIVED",
         "COMPLETE",
         "CANCELLED",
@@ -2398,7 +2421,7 @@ fn open_order_filter_includes_working_statuses() {
     );
     assert_eq!(result.status.code(), Some(0));
     let body: Value = serde_json::from_slice(&result.stdout).unwrap();
-    assert_eq!(body.as_array().unwrap().len(), 4);
+    assert_eq!(body.as_array().unwrap().len(), 5);
     assert!(
         body.as_array()
             .unwrap()
@@ -2751,4 +2774,322 @@ fn an_iceberg_order_without_a_leg_quantity_splits_like_kite_web() {
             .contains("instrument not found: NSE:NOSUCH; pass --iceberg-quantity")
     );
     writes.assert_calls(0);
+}
+
+#[test]
+fn portfolio_summary_uses_equity_and_working_orders() {
+    let setup = Setup::new();
+    let mut h =
+        serde_json::from_str::<Value>(&fixture("holdings.json")).unwrap()["data"][0].clone();
+    h["mtf"] = Value::Null;
+    h["last_price"] = json!(170);
+    h["close_price"] = json!(175);
+    h["t1_quantity"] = json!(1);
+    for (path, data) in [
+        ("/portfolio/holdings", json!([h, {}])),
+        (
+            "/portfolio/positions",
+            json!({"net":[{"quantity":0},{"quantity":-5}],"day":[{"quantity":5}]}),
+        ),
+        (
+            "/orders",
+            json!([{"status":"TRIGGER PENDING"},{"status":"COMPLETE"},{"status":"CANCEL PENDING"}]),
+        ),
+        (
+            "/user/margins",
+            json!({"equity":{"net":22,"available":{"live_balance":10}}}),
+        ),
+    ] {
+        setup.server.mock(|when, then| {
+            when.method(GET).path(path);
+            then.status(200)
+                .json_body(json!({"status":"success","data":data}));
+        });
+    }
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let args = ["portfolio", "summary"];
+    let out = setup.run(kite, &args, true);
+    assert!(out.status.success(), "{out:?}");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["open_positions"], 1);
+    assert_eq!(v["pending_orders"], 2);
+    assert_eq!(v["available_equity_margin"], 10.0);
+    assert_eq!(v["holdings"]["unrealised_pnl"], 18.0);
+    assert_eq!(v["holdings"]["losers"][0]["day_pnl"], -10.0);
+    assert_eq!(v["holdings"]["excluded"], 1);
+    let human = setup.run(kite, &args, false);
+    assert!(String::from_utf8_lossy(&human.stdout).contains("AARON"));
+}
+
+#[test]
+fn option_chain_selects_atm_and_checks_expiry() {
+    let setup = Setup::new();
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let cache = setup.cache_path();
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    let leg = |token, kind: &str, strike| json!({"instrument_token":token,"tradingsymbol":format!("NIFTY{strike}{kind}"),"name":"NIFTY","exchange":"NFO","segment":"NFO-OPT","instrument_type":kind,"strike":strike,"expiry_date":"2099-01-01","lot_size":50,"tick_size":0.05});
+    fs::write(
+        cache,
+        json!([leg(1, "CE", 100), leg(2, "PE", 100), leg(3, "CE", 110)]).to_string(),
+    )
+    .unwrap();
+    let spot = setup.server.mock(|when, then| {
+        when.method(GET)
+            .path("/quote/ltp")
+            .query_param("i", "NSE:NIFTY 50");
+        then.status(200)
+            .json_body(json!({"status":"success","data":{"NSE:NIFTY 50":{"last_price":102}}}));
+    });
+    setup.server.mock(|when,then|{
+        when.method(GET).path("/quote").query_param("i","NFO:NIFTY100CE").query_param("i","NFO:NIFTY100PE");
+        then.status(200).json_body(json!({"status":"success","data":{"NFO:NIFTY100CE":{"oi":20,"last_price":5,"volume":123,"depth":{"buy":[{"price":4}],"sell":[{"price":6}]}},"NFO:NIFTY100PE":{"oi":30,"last_price":3}}}));
+    });
+    let bad = setup.run(
+        kite,
+        &["options", "chain", "NIFTY", "--expiry", "2099-02-01"],
+        true,
+    );
+    assert!(!bad.status.success());
+    spot.assert_calls(0);
+    let out = setup.run(kite, &["options", "chain", "nifty", "--strikes", "0"], true);
+    assert!(out.status.success(), "{out:?}");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(v["window_pcr"], 1.5);
+    assert_eq!(v["rows"][0]["atm"], true);
+    assert_eq!(v["rows"][0]["call"]["spread"], 2.0);
+    assert!(v["rows"][0]["call"]["oi_change"].is_null());
+    let wider = setup.run(kite, &["options", "chain", "NIFTY"], true);
+    let v: Value = serde_json::from_slice(&wider.stdout).unwrap();
+    assert!(v["window_pcr"].is_null());
+    assert!(v["rows"][1]["put"].is_null());
+    let human = setup.run(kite, &["options", "chain", "NIFTY"], false);
+    assert!(
+        String::from_utf8_lossy(&human.stdout).contains("* 100"),
+        "{human:?}"
+    );
+}
+
+#[test]
+fn sensex50_uses_bse_spot_and_paces_decimal_quotes() {
+    use std::sync::{Arc, OnceLock};
+    use std::time::{Duration, Instant};
+
+    let setup = Setup::new();
+    let cache = setup.cache_path();
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    let leg = |token, kind: &str| {
+        json!({
+            "instrument_token": token, "tradingsymbol": format!("SENSEX50100{kind}"),
+            "name": "SENSEX50", "exchange": "BFO", "segment": "BFO-OPT",
+            "instrument_type": kind, "strike": 100, "expiry_date": "2099-01-01",
+            "lot_size": 50, "tick_size": 0.05
+        })
+    };
+    fs::write(cache, json!([leg(1, "CE"), leg(2, "PE")]).to_string()).unwrap();
+    let last = Arc::new(OnceLock::new());
+    let observed = last.clone();
+    let spot = setup.server.mock(|when, then| {
+        when.method(GET)
+            .path("/quote/ltp")
+            .query_param("i", "BSE:SNSX50");
+        then.respond_with(move |_| {
+            observed.get_or_init(Instant::now);
+            HttpMockResponse::builder()
+                .status(200)
+                .body(
+                    json!({"status":"success","data":{"BSE:SNSX50":{"last_price":100}}})
+                        .to_string(),
+                )
+                .build()
+        });
+    });
+    let quotes = setup.server.mock(|when, then| {
+        when.method(GET)
+            .path("/quote")
+            .query_param("i", "BFO:SENSEX50100CE")
+            .query_param("i", "BFO:SENSEX50100PE");
+        then.respond_with(move |_| {
+            if last
+                .get()
+                .is_none_or(|t| t.elapsed() < Duration::from_secs(1))
+            {
+                return HttpMockResponse::builder().status(429).build();
+            }
+            HttpMockResponse::builder()
+                .status(200)
+                .body(
+                    json!({
+                        "status": "success", "data": {
+                            "BFO:SENSEX50100CE": {"oi": 1200.0, "last_price": 5},
+                            "BFO:SENSEX50100PE": {"oi": 1500.0, "last_price": 3}
+                        }
+                    })
+                    .to_string(),
+                )
+                .build()
+        });
+    });
+    let out = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &["options", "chain", "SENSEX50"],
+        true,
+    );
+    assert!(out.status.success(), "{out:?}");
+    spot.assert_calls(1);
+    quotes.assert_calls(1);
+    let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(data["rows"][0]["call"]["oi"], 1200.0);
+    assert_eq!(data["rows"][0]["put"]["oi"], 1500.0);
+    assert_eq!(data["window_pcr"], 1.25);
+}
+
+#[test]
+fn a_group_total_is_null_when_a_position_lacks_the_value() {
+    let setup = Setup::new();
+    let cache = setup.cache_path();
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    let listed = json!({
+        "instrument_token": 1, "tradingsymbol": "INFY", "name": "INFOSYS", "exchange": "NSE",
+        "segment": "NSE", "instrument_type": "EQ", "lot_size": 1, "tick_size": 0.05
+    });
+    fs::write(&cache, json!([listed]).to_string()).unwrap();
+    // Neither row is in the instrument list, so both are in `Others`.
+    let row = |fields: Value| {
+        let mut row = json!({"instrument_token": 2, "quantity": 1, "average_price": 12});
+        row.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        row
+    };
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/portfolio/positions");
+        then.status(200)
+            .json_body(json!({"status": "success", "data": {
+                "net": [row(json!({"pnl": 53, "m2m": 4})), row(json!({"pnl": -3}))],
+                // An open position without an average price has no P&L to total.
+                "day": [row(json!({"pnl": 10, "m2m": 6})), row(json!({"average_price": 0}))],
+            }}));
+    });
+    let out = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &[
+            "portfolio",
+            "positions",
+            "--group-by",
+            "underlying",
+            "--include-groups",
+        ],
+        true,
+    );
+    assert!(out.status.success(), "{out:?}");
+    let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        data["groups"],
+        json!({
+            "net": [{"label": "Others", "indices": [0, 1], "pnl": 50.0, "day_pnl": null}],
+            "day": [{"label": "Others", "indices": [0, 1], "pnl": 10.0, "day_pnl": 6.0}],
+        })
+    );
+}
+
+/// Runs `options chain --watch --json` against a server whose first snapshot
+/// succeeds, and returns the lines it printed before failing.
+fn failed_watch(
+    setup: &Setup,
+    limited: bool,
+    after_snapshot: impl Fn() + Send + Sync + 'static,
+) -> Vec<Value> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let cache = setup.cache_path();
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    let leg = json!({
+        "instrument_token": 1, "tradingsymbol": "NIFTY100CE", "name": "NIFTY",
+        "exchange": "NFO", "segment": "NFO-OPT", "instrument_type": "CE", "strike": 100,
+        "expiry_date": "2099-01-01", "lot_size": 50, "tick_size": 0.05
+    });
+    fs::write(cache, json!([leg]).to_string()).unwrap();
+    let respond = |status: u16, body: Value| {
+        HttpMockResponse::builder()
+            .status(status)
+            .body(body.to_string())
+            .build()
+    };
+    let calls = AtomicUsize::new(0);
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/quote/ltp");
+        then.respond_with(move |_| {
+            if limited && calls.fetch_add(1, Ordering::SeqCst) > 0 {
+                return respond(
+                    429,
+                    json!({"status": "error", "message": "Too many requests",
+                        "error_type": "NetworkException"}),
+                );
+            }
+            respond(
+                200,
+                json!({"status": "success", "data": {"NSE:NIFTY 50": {"last_price": 100}}}),
+            )
+        });
+    });
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/quote");
+        then.respond_with(move |_| {
+            after_snapshot();
+            respond(
+                200,
+                json!({"status": "success", "data": {"NFO:NIFTY100CE": {"oi": 1, "last_price": 5}}}),
+            )
+        });
+    });
+    let out = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &["options", "chain", "NIFTY", "--watch"],
+        true,
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_failed_watch_ends_with_the_error_on_its_own_line() {
+    let setup = Setup::new();
+    let lines = failed_watch(&setup, true, || {});
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["spot"], 100.0);
+    assert_eq!(lines[1]["ok"], false);
+    let message = lines[1]["error"]["message"].as_str().unwrap();
+    assert!(message.contains("Too many requests"), "{message}");
+
+    // A local I/O error is reported the same way as an API error.
+    let setup = Setup::new();
+    let config = setup.config.clone();
+    let lines = failed_watch(&setup, false, move || fs::write(&config, b"\xff").unwrap());
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["spot"], 100.0);
+    assert_eq!(lines[1]["ok"], false);
+}
+
+#[test]
+fn completions_need_no_session_or_config() {
+    for shell in ["bash", "zsh", "fish", "powershell", "elvish"] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_kite"));
+        let out = isolated_env(&mut command)
+            .env("KITE_ACCESS_TOKEN", "canary_secret")
+            .args(["--config", "missing-file", "completions", shell])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{shell}");
+        let script = String::from_utf8(out.stdout).unwrap();
+        assert!(
+            script.contains("summary") && script.contains("options"),
+            "{shell}"
+        );
+        assert!(!script.contains("canary_secret"));
+    }
 }

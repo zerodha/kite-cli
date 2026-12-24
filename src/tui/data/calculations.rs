@@ -57,6 +57,13 @@ pub fn holding_total_quantity(row: &Holding) -> i64 {
         + row.mtf.as_ref().map_or(0, |mtf| mtf.quantity)
 }
 
+pub(crate) fn checked_holding_quantity(row: &Holding) -> Option<i64> {
+    row.quantity
+        .checked_add(row.t1_quantity)?
+        .checked_add(row.collateral_quantity)?
+        .checked_add(row.mtf.as_ref().map_or(0, |mtf| mtf.quantity))
+}
+
 pub fn holding_free_quantity(row: &Holding) -> i64 {
     row.quantity + row.t1_quantity
 }
@@ -128,9 +135,7 @@ pub fn mf_day_change_pct(row: &MfHolding) -> Option<f64> {
 }
 
 pub fn order_is_open(row: &Order) -> bool {
-    matches!(row.status.as_str(), "OPEN" | "TRIGGER PENDING")
-        || row.status.ends_with("PENDING")
-        || row.status.ends_with("RECEIVED")
+    crate::orders::is_open_status(&row.status)
 }
 
 pub fn order_validity_label(row: &Order) -> String {

@@ -932,20 +932,67 @@ fn position_totals<'a>(rows: impl IntoIterator<Item = &'a Value>) -> Option<(f64
         .reduce(|(pnl, day), (row_pnl, row_day)| (pnl + row_pnl, day + row_day))
 }
 
-pub(crate) fn positions(
-    value: &Value,
+fn position_groups(
+    rows: &[Value],
     grouping: Option<(&InstrumentStore, PositionGrouping)>,
-    doc: &mut Doc,
-) {
-    let group_of = |row: &Value| {
-        grouping.map(|(store, grouping)| {
+) -> BTreeMap<Option<PositionGroup>, Vec<usize>> {
+    let mut groups = BTreeMap::new();
+    for (index, row) in rows.iter().enumerate() {
+        let group = grouping.map(|(store, grouping)| {
             let instrument = row["instrument_token"]
                 .as_u64()
                 .and_then(|token| u32::try_from(token).ok())
                 .and_then(|token| store.by_token(token));
             PositionGroup::of(instrument, grouping)
-        })
+        });
+        groups.entry(group).or_insert_with(Vec::new).push(index);
+    }
+    groups
+}
+
+/// A group's total of `key` for JSON: `None` when no row has a P&L or when a
+/// value it needs is missing, rather than a sum that leaves rows out.
+fn checked_total<'a>(rows: impl IntoIterator<Item = &'a Value>, key: &str) -> Option<f64> {
+    let mut total = None;
+    for row in rows {
+        let open = row["quantity"].as_f64()? != 0.0;
+        if open && row["average_price"].as_f64()? == 0.0 {
+            continue;
+        }
+        *total.get_or_insert(0.0) += row[key].as_f64()?;
+    }
+    total
+}
+
+pub(crate) fn grouped_positions(
+    value: &Value,
+    store: &InstrumentStore,
+    grouping: PositionGrouping,
+) -> Value {
+    let year = current_year();
+    let section = |key: &str| {
+        let rows = value[key].as_array().map_or(&[][..], Vec::as_slice);
+        position_groups(rows, Some((store, grouping)))
+            .into_iter()
+            .map(|(group, indices)| {
+                let total = |key| checked_total(indices.iter().map(|&i| &rows[i]), key);
+                serde_json::json!({
+                    "label": group.map(|g| g.label(year)),
+                    "pnl": total("pnl"),
+                    "day_pnl": total("m2m"),
+                    "indices": indices,
+                })
+            })
+            .collect::<Vec<_>>()
     };
+    serde_json::json!({"net":section("net"),"day":section("day")})
+}
+
+pub(crate) fn positions(
+    value: &Value,
+    grouping: Option<(&InstrumentStore, PositionGrouping)>,
+    doc: &mut Doc,
+) {
     let year = current_year();
     let mut emitted = false;
     for (key, title) in [("net", "Net positions"), ("day", "Day positions")] {
@@ -978,16 +1025,14 @@ pub(crate) fn positions(
             }
             cells
         };
-        let mut groups: BTreeMap<Option<PositionGroup>, Vec<&Value>> = BTreeMap::new();
-        for row in rows {
-            groups.entry(group_of(row)).or_default().push(row);
-        }
+        let groups = position_groups(rows, grouping);
         for (group, rows) in &groups {
             if let Some(group) = group {
-                let (pnl, day) = position_totals(rows.iter().copied()).map_or_else(
-                    || ("N/A".into(), "N/A".into()),
-                    |(pnl, day)| (change(pnl), change(day)),
-                );
+                let (pnl, day) = position_totals(rows.iter().map(|&index| &value[key][index]))
+                    .map_or_else(
+                        || ("N/A".into(), "N/A".into()),
+                        |(pnl, day)| (change(pnl), change(day)),
+                    );
                 let label = format!("{} ({})", group.label(year), rows.len());
                 table.row(summary(
                     "".into(),
@@ -996,7 +1041,8 @@ pub(crate) fn positions(
                     day,
                 ));
             }
-            for row in rows {
+            for &index in rows {
+                let row = &value[key][index];
                 let profit = |key: &str| {
                     if position_has_pnl(row) {
                         row[key].as_f64().map_or_else(|| "–".into(), change)

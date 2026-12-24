@@ -17,24 +17,26 @@ A composable CLI for Zerodha Kite: auth, orders, portfolio, market data, instrum
 Usage: kite [OPTIONS] [COMMAND]
 
 Commands:
-  doctor      Verify install, config, auth sources, read-only API reachability, and newer releases
-  upgrade     Upgrade kite to the latest release with the official installer
-  config      Manage the kite config file (see `kite config path`)
-  auth        Interactive token login and logout
-  user        User profile and available funds/margins
-  orders      Order book, trades, order history, and safe order writes
-  portfolio   Long-term holdings, intraday/overnight positions, auctions, and conversion
-  market      Instruments, quotes, search/resolve helpers, and market data snapshots
-  quotes      Backwards-compatible quote commands. Prefer `kite market ...`
-  historical  Historical candle data
-  margins     Order margin, basket margin, and charges calculators
-  gtt         Good Till Triggered (GTT) triggers
-  alerts      Server-side price alerts. ATO basket creation and editing stay in the TUI
-  mf          Mutual fund orders, SIPs, holdings, and instrument master
-  stream      WebSocket live tick stream helpers
-  tui         Interactive terminal trading UI: watchlist, positions, orders, holdings
-  request     Authenticated raw Kite API escape hatch
-  help        Print this message or the help of the given subcommand(s)
+  completions  Generate a shell completion script on stdout
+  options      Option chain snapshots
+  doctor       Verify install, config, auth sources, read-only API reachability, and newer releases
+  upgrade      Upgrade kite to the latest release with the official installer
+  config       Manage the kite config file (see `kite config path`)
+  auth         Interactive token login and logout
+  user         User profile and available funds/margins
+  orders       Order book, trades, order history, and safe order writes
+  portfolio    Long-term holdings, intraday/overnight positions, auctions, and conversion
+  market       Instruments, quotes, search/resolve helpers, and market data snapshots
+  quotes       Backwards-compatible quote commands. Prefer `kite market ...`
+  historical   Historical candle data
+  margins      Order margin, basket margin, and charges calculators
+  gtt          Good Till Triggered (GTT) triggers
+  alerts       Server-side price alerts. ATO basket creation and editing stay in the TUI
+  mf           Mutual fund orders, SIPs, holdings, and instrument master
+  stream       WebSocket live tick stream helpers
+  tui          Interactive terminal trading UI: watchlist, positions, orders, holdings
+  request      Authenticated raw Kite API escape hatch
+  help         Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help
@@ -64,6 +66,64 @@ Common reads:
 Safety:
   Order, GTT, alert, portfolio-convert, and raw write commands dry-run by default.
   Add --confirm only when you intend to send a live write to Kite.
+```
+
+### `kite completions`
+
+```text
+Generate a shell completion script on stdout
+
+Usage: kite completions [OPTIONS] <SHELL>
+
+Arguments:
+  <SHELL>  [possible values: bash, elvish, fish, powershell, zsh]
+
+Options:
+  -h, --help  Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+### `kite options`
+
+```text
+Option chain snapshots
+
+Usage: kite options [OPTIONS] <COMMAND>
+
+Commands:
+  chain  Show calls and puts around the nearest strike to spot
+  help   Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+#### `kite options chain`
+
+```text
+Show calls and puts around the nearest strike to spot
+
+Usage: kite options chain [OPTIONS] <UNDERLYING>
+
+Arguments:
+  <UNDERLYING>  Contract name, for example NIFTY or BANKNIFTY
+
+Options:
+      --expiry <EXPIRY>    Nearest active expiry or an exact YYYY-MM-DD [default: nearest]
+      --strikes <STRIKES>  Number of strikes on each side of ATM (0 to 25) [default: 10]
+      --watch              Wait five seconds between snapshots, until interrupted. JSON uses one line per snapshot
+  -h, --help               Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 ```
 
 ### `kite doctor`
@@ -590,11 +650,27 @@ Long-term holdings, intraday/overnight positions, auctions, and conversion
 Usage: kite portfolio [OPTIONS] <COMMAND>
 
 Commands:
+  summary    Equity holdings, daily movers, available equity margin and open counts
   holdings   Long-term equity holdings
   positions  Short-term positions, returned as net/day groups
   auctions   Holdings available in current auctions
   convert    Convert the margin product of an open position. Dry-runs unless --confirm is provided
   help       Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+#### `kite portfolio summary`
+
+```text
+Equity holdings, daily movers, available equity margin and open counts
+
+Usage: kite portfolio summary [OPTIONS]
 
 Options:
   -h, --help  Print help
@@ -629,11 +705,14 @@ Usage: kite portfolio positions [OPTIONS]
 
 Options:
       --group-by <GROUP_BY>
-          Group the tables and total each group. JSON output is not grouped
+          Group the tables and total each group. Use --include-groups for JSON
 
           Possible values:
           - underlying:        All expiries of an underlying together
           - underlying-expiry: Each expiry of an underlying apart
+
+      --include-groups
+          With --json, add group totals and row indices alongside the original net and day arrays
 
   -h, --help
           Print help (see a summary with '-h')

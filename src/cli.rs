@@ -46,6 +46,16 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
+    /// Generate a shell completion script on stdout.
+    Completions {
+        #[arg(value_enum)]
+        shell: clap_complete::Shell,
+    },
+    /// Option chain snapshots.
+    Options {
+        #[command(subcommand)]
+        command: OptionsCommands,
+    },
     /// Verify install, config, auth sources, read-only API reachability, and newer releases.
     #[command(
         after_long_help = "Examples:\n  kite doctor\n  kite doctor --no-live\n\n`doctor` never prints full credentials. Without auth it reports setup steps instead of failing early."
@@ -257,7 +267,27 @@ pub enum OrdersCommands {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum OptionsCommands {
+    /// Show calls and puts around the nearest strike to spot.
+    Chain {
+        /// Contract name, for example NIFTY or BANKNIFTY.
+        underlying: String,
+        /// Nearest active expiry or an exact YYYY-MM-DD.
+        #[arg(long, default_value = "nearest")]
+        expiry: String,
+        /// Number of strikes on each side of ATM (0 to 25).
+        #[arg(long, default_value_t=10, value_parser=clap::value_parser!(u8).range(0..=25))]
+        strikes: u8,
+        /// Wait five seconds between snapshots, until interrupted. JSON uses one line per snapshot.
+        #[arg(long)]
+        watch: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 pub enum PortfolioCommands {
+    /// Equity holdings, daily movers, available equity margin and open counts.
+    Summary,
     /// Long-term equity holdings.
     #[command(alias = "h")]
     Holdings(HoldingsArgs),
@@ -656,9 +686,12 @@ pub struct HoldingsArgs {
 
 #[derive(Args, Debug)]
 pub struct PositionsArgs {
-    /// Group the tables and total each group. JSON output is not grouped.
+    /// Group the tables and total each group. Use --include-groups for JSON.
     #[arg(long, value_enum)]
     pub group_by: Option<PositionGrouping>,
+    /// With --json, add group totals and row indices alongside the original net and day arrays.
+    #[arg(long, requires = "group_by")]
+    pub include_groups: bool,
 }
 
 #[derive(Args, Debug)]

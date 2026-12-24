@@ -38,7 +38,7 @@ SBIN	16	762.45
 ```
 
 > [!NOTE]
-> `--json` emits Kite's raw API response. Derived values computed by `kite` for human tables—such as combined demat + MTF holding quantities and portfolio summary totals in [Portfolio](portfolio.md)—are not added to the raw JSON payload. Client-side filters like `orders list --status OPEN` still apply; when nothing matches, the output is `[]`.
+> `--json` emits Kite's raw API response. Derived values computed by `kite` for human tables—such as combined demat + MTF holding quantities and portfolio summary totals in [Portfolio](portfolio.md)—are not added to the raw JSON payload. `kite portfolio summary`, `kite options chain` and the `groups` of `portfolio positions --include-groups` are the exceptions: `kite` computes them. Client-side filters like `orders list --status OPEN` still apply; when nothing matches, the output is `[]`.
 
 ### Dry runs
 

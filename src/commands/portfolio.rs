@@ -10,6 +10,7 @@ use anyhow::Result;
 
 pub async fn handle(rt: &Runtime, command: PortfolioCommands) -> Result<Output> {
     match command {
+        PortfolioCommands::Summary => summary(rt).await,
         PortfolioCommands::Holdings(args) => {
             let mut value = rt.with_session(|api| api.holdings().raw()).await?;
             if args.mtf
@@ -21,7 +22,9 @@ pub async fn handle(rt: &Runtime, command: PortfolioCommands) -> Result<Output> 
                 holdings(value, args.mtf, doc);
             }))
         }
-        PortfolioCommands::Positions(args) => positions(rt, args.group_by).await,
+        PortfolioCommands::Positions(args) => {
+            positions(rt, args.group_by, args.include_groups).await
+        }
         PortfolioCommands::Auctions => {
             let value = rt
                 .with_session(|api| api.auction_instruments().raw())
@@ -50,11 +53,34 @@ pub async fn handle(rt: &Runtime, command: PortfolioCommands) -> Result<Output> 
     }
 }
 
-async fn positions(rt: &Runtime, group_by: Option<PositionGrouping>) -> Result<Output> {
-    let value = rt.with_session(|api| api.positions().raw()).await?;
+async fn positions(
+    rt: &Runtime,
+    group_by: Option<PositionGrouping>,
+    include_groups: bool,
+) -> Result<Output> {
+    anyhow::ensure!(
+        !include_groups || rt.json,
+        "--include-groups requires --json"
+    );
+    let mut value = rt.with_session(|api| api.positions().raw()).await?;
     let has_rows = ["net", "day"]
         .iter()
         .any(|key| value[key].as_array().is_some_and(|rows| !rows.is_empty()));
+    if include_groups && let Some(grouping) = group_by {
+        anyhow::ensure!(
+            value["net"].is_array() && value["day"].is_array(),
+            "invalid position arrays"
+        );
+        value["groups"] = if has_rows {
+            let store = instruments::load(&rt.app_uuid()?)
+                .await
+                .map_err(anyhow::Error::msg)?;
+            render::grouped_positions(&value, &store, grouping)
+        } else {
+            serde_json::json!({"net":[],"day":[]})
+        };
+        return Ok(Output::Json(value));
+    }
     let Some(grouping) = group_by.filter(|_| !rt.json && has_rows) else {
         return Ok(Output::view(value, |value, doc| {
             render::positions(value, None, doc);
@@ -209,6 +235,140 @@ fn holdings_summary(doc: &mut Doc, invested: f64, current: f64, day_pnl: f64) {
         )),
         day,
     ]);
+}
+
+async fn summary(rt: &Runtime) -> Result<Output> {
+    use crate::tui::data::{checked_holding_quantity, holding_has_pnl, holding_live_day_pnl};
+    use anyhow::Context;
+    use serde_json::json;
+
+    let holdings = rt.with_session(|api| api.holdings().raw()).await?;
+    let positions = rt.with_session(|api| api.positions().raw()).await?;
+    let orders = rt.with_session(|api| api.orders().raw()).await?;
+    let margins = rt.with_session(|api| api.margins().raw()).await?;
+    let equity = &margins["equity"];
+    let available = equity["available"]["live_balance"]
+        .as_f64()
+        .or_else(|| equity["net"].as_f64())
+        .context("missing equity margin")?;
+    let net = positions["net"]
+        .as_array()
+        .context("missing net positions")?;
+    let mut open = 0;
+    for row in net {
+        if row["quantity"]
+            .as_i64()
+            .context("invalid position quantity")?
+            != 0
+        {
+            open += 1;
+        }
+    }
+    let mut pending = 0;
+    for order in orders.as_array().context("invalid order book")? {
+        let status = order["status"].as_str().context("missing order status")?;
+        if crate::orders::is_open_status(status) {
+            pending += 1;
+        }
+    }
+    let rows = holdings.as_array().context("invalid holdings")?;
+    let (mut invested, mut current, mut day) = (0.0, 0.0, 0.0);
+    let mut movers = Vec::new();
+    for row in rows {
+        let Ok(h) = serde_json::from_value::<kiteconnect::Holding>(row.clone()) else {
+            continue;
+        };
+        if !holding_has_pnl(&h, None) {
+            continue;
+        }
+        #[expect(clippy::cast_precision_loss, reason = "same valuation as holdings")]
+        let qty = checked_holding_quantity(&h).context("holding quantity out of range")? as f64;
+        invested += qty * h.average_price;
+        current += qty * h.last_price;
+        let change = holding_live_day_pnl(&h, None);
+        day += change;
+        movers.push((render::instrument(row), change));
+    }
+    anyhow::ensure!(
+        invested.is_finite()
+            && current.is_finite()
+            && day.is_finite()
+            && (current - invested).is_finite(),
+        "holding totals out of range"
+    );
+    movers.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mover = |(name, pnl): &(String, f64)| json!({"instrument":name,"day_pnl":pnl});
+    let gainers = movers
+        .iter()
+        .rev()
+        .take_while(|m| m.1 > 0.0)
+        .take(3)
+        .map(mover)
+        .collect::<Vec<_>>();
+    let losers = movers
+        .iter()
+        .take_while(|m| m.1 < 0.0)
+        .take(3)
+        .map(mover)
+        .collect::<Vec<_>>();
+    let value = json!({
+        "holdings": {
+            "invested": invested,
+            "current": current,
+            "unrealised_pnl": current - invested,
+            "day_pnl": day,
+            "excluded": rows.len() - movers.len(),
+            "gainers": gainers,
+            "losers": losers
+        },
+        "available_equity_margin": available,
+        "open_positions": open,
+        "pending_orders": pending
+    });
+    Ok(Output::view(value, summary_view))
+}
+
+fn summary_view(value: &serde_json::Value, doc: &mut Doc) {
+    let h = &value["holdings"];
+    doc.title("Equity holdings");
+    holdings_summary(
+        doc,
+        render::f(h, "invested"),
+        render::f(h, "current"),
+        render::f(h, "day_pnl"),
+    );
+    doc.fields(vec![
+        (
+            "Unrealised P&L",
+            render::change(render::f(h, "unrealised_pnl")),
+        ),
+        (
+            "Available equity margin",
+            render::rupees(render::f(value, "available_equity_margin")).into(),
+        ),
+        ("Open positions", render::field(value, "open_positions")),
+        ("Pending orders", render::field(value, "pending_orders")),
+    ]);
+    if h["excluded"] != 0 {
+        doc.warn(&format!(
+            "Excluded {} incomplete, discrepant or unpriced holdings",
+            h["excluded"]
+        ));
+    }
+    for (key, title) in [("gainers", "Top gainers"), ("losers", "Top losers")] {
+        if let Some(rows) = h[key].as_array().filter(|r| !r.is_empty()) {
+            doc.blank().title(title).fields(
+                rows.iter()
+                    .map(|row| {
+                        (
+                            render::s(row, "instrument"),
+                            render::change(render::f(row, "day_pnl")),
+                        )
+                    })
+                    .collect(),
+            );
+        }
+    }
 }
 
 #[cfg(test)]

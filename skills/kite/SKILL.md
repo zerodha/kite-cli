@@ -27,9 +27,10 @@ Sessions expire every day. A failed `doctor` usually means the user must run `ki
 ## Output contract
 
 - Add `--json` (global flag, any position) for machine output. Prefer it whenever you parse results.
-- With `--json`, success prints Kite's `data` payload unchanged on stdout. Errors print `{"ok": false, "error": {"type", "message"}}` on stdout.
+- With `--json`, success prints Kite's `data` payload unchanged on stdout. `portfolio summary`, `options chain` and the `groups` added by `portfolio positions --include-groups` are computed by `kite` instead. Errors print `{"ok": false, "error": {"type", "message"}}` on stdout.
 - Exit codes: `0` success (includes dry runs and empty results), `1` runtime or API error, `2` usage error (bad flag or command; plain text on stderr even with `--json`).
 - Without `--json`, output is a human table. Totals and derived columns in tables (for example combined demat + MTF quantity) are not in the JSON.
+- `options chain --watch --json` prints one JSON object per line. If a request fails, the last line is the error and the exit code is 1. Run it with a time limit, for example `timeout 30`.
 - Run `kite <command> --help` when unsure of a flag. The help text is the source of truth.
 
 ## Read commands
@@ -40,6 +41,9 @@ Sessions expire every day. A failed `doctor` usually means the user must run `ki
 | Funds and margins | `kite --json user margins [--segment equity\|commodity]` |
 | Holdings | `kite --json portfolio holdings` |
 | Positions (`net` and `day` arrays) | `kite --json portfolio positions` |
+| Position group totals | `kite --json portfolio positions --group-by underlying-expiry --include-groups` |
+| Equity totals, day movers, open counts | `kite --json portfolio summary` |
+| Option chain around spot (NFO, BFO) | `kite --json options chain NIFTY [--expiry 2026-12-29] [--strikes 5]` |
 | Today's orders | `kite --json orders list [--status OPEN] [--tradingsymbol INFY]` |
 | One order's history | `kite --json orders get <ORDER_ID>` |
 | Trades | `kite --json orders trades [--order-id <ORDER_ID>]` |

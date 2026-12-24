@@ -521,6 +521,14 @@ pub fn header_style() -> Style {
     style
 }
 
+pub(crate) fn today_ist() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let (y, m, d) = date_ist(now);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::WallDate;

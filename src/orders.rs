@@ -55,6 +55,14 @@ pub fn needs_protection(order_type: OrderType) -> bool {
     matches!(order_type, OrderType::Market | OrderType::SlM)
 }
 
+/// Whether an order can still execute. An order being modified or cancelled is
+/// live until the exchange confirms, so every request state counts.
+#[must_use]
+pub fn is_open_status(status: &str) -> bool {
+    let status = status.to_ascii_uppercase();
+    status == "OPEN" || status.ends_with("PENDING") || status.ends_with("RECEIVED")
+}
+
 /// Only a regular cash MARKET order may omit market protection, in the closing
 /// auction. Kite checks the instrument and the window.
 #[must_use]

@@ -9,6 +9,7 @@ impl App {
     pub(in crate::tui::app) fn on_position_conversion(&mut self, result: Result<(), String>) {
         self.pending_action = false;
         self.changed(Resource::Positions);
+        self.changed(Resource::Holdings);
         self.changed(Resource::Margins);
         match result {
             Ok(()) => {

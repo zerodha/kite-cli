@@ -41,11 +41,7 @@ impl App {
                 format!("alert deletion request failed: {err}"),
             ),
         }
-        data::spawn_refresh_alerts(
-            self.client.clone(),
-            self.events_tx.clone(),
-            self.alert_fetch_requests.clone(),
-        );
+        self.changed(Resource::Alerts);
     }
 
     pub fn alert_list(&self) -> &[Alert] {

@@ -37,6 +37,7 @@ impl App {
             TickerEvent::InvalidOrderUpdate { error, .. } => {
                 self.order_changed();
                 self.changed(Resource::Holdings);
+                self.changed(Resource::Gtt);
                 self.toast_error(format!("order update could not be decoded: {error}"));
             }
             TickerEvent::Closed(reason) => {

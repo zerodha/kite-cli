@@ -1,6 +1,6 @@
 use super::{HitAction, bar_style};
 use crate::app::release::Version;
-use crate::tui::app::App;
+use crate::tui::app::{AccountStatus, App};
 use crate::tui::event::WsState;
 use crate::tui::format;
 use crate::tui::workspace::{WorkspaceId, Workspaces};
@@ -134,7 +134,7 @@ const STATUS_SEP: &str = " | ";
 fn status_line(
     ws_state: WsState,
     fatal_reason: Option<&str>,
-    margin: Option<f64>,
+    account: &AccountStatus,
     update: Option<Version>,
     now: u64,
     uptime_secs: u64,
@@ -174,11 +174,19 @@ fn status_line(
         "pre-open" => Style::default().fg(format::warning()),
         _ => format::dim(),
     };
-    let mut fields = vec![
-        (phase.to_string(), phase_style),
-        (format::clock_ist(now), format::dim()),
-    ];
-    if let Some(available) = margin {
+    let sep_width = u16::try_from(format::display_width(STATUS_SEP)).unwrap_or(u16::MAX);
+    let cost =
+        |text: &str| sep_width + u16::try_from(format::display_width(text)).unwrap_or(u16::MAX);
+
+    let mut fields = Vec::new();
+    if let Some(stale) = &account.stale {
+        // A narrow header may not fit the name, but must still show the warning.
+        let text = if cost(stale) > budget { "stale" } else { stale };
+        fields.push((text.to_string(), Style::default().fg(format::warning())));
+    }
+    fields.push((phase.to_string(), phase_style));
+    fields.push((format::clock_ist(now), format::dim()));
+    if let Some(available) = account.available {
         fields.push((
             format!("{} available", format::inr(available)),
             format::dim(),
@@ -192,10 +200,9 @@ fn status_line(
         ));
     }
 
-    let sep_width = u16::try_from(format::display_width(STATUS_SEP)).unwrap_or(u16::MAX);
     let mut spans = vec![Span::styled(ws_label, ws_style)];
     for (text, style) in fields {
-        let cost = sep_width + u16::try_from(format::display_width(&text)).unwrap_or(u16::MAX);
+        let cost = cost(&text);
         if cost > budget {
             continue;
         }
@@ -269,8 +276,8 @@ pub(super) fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_widget(
         Paragraph::new(status_line(
             app.ws_state,
-            app.ws_fatal.as_deref().or_else(|| app.stale_account()),
-            app.margin_available,
+            app.ws_fatal.as_deref(),
+            &app.account_status(),
             app.update_available,
             now,
             app.started_at.elapsed().as_secs(),
@@ -286,7 +293,7 @@ pub(super) fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
 mod tests {
     use super::{bar_style, draw_header, pieces_width, status_line, strip_pieces};
     use crate::app::release::Version;
-    use crate::tui::app::App;
+    use crate::tui::app::{AccountStatus, App};
     use crate::tui::event::WsState;
     use crate::tui::format;
     use crate::tui::settings::{self, Theme};
@@ -307,11 +314,18 @@ mod tests {
             .collect()
     }
 
+    fn funds(available: Option<f64>) -> AccountStatus {
+        AccountStatus {
+            available,
+            stale: None,
+        }
+    }
+
     fn strip(ws: WsState, margin: Option<f64>, width: u16) -> String {
         text(&status_line(
             ws,
             None,
-            margin,
+            &funds(margin),
             None,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -355,12 +369,48 @@ mod tests {
     }
 
     #[test]
+    fn a_stale_book_never_hides_the_connection() {
+        let _guard = settings::theme_guard(Theme::DEFAULT);
+        let account = AccountStatus {
+            available: None,
+            stale: Some("positions stale".into()),
+        };
+        let strip = |state, fatal, width| {
+            text(&status_line(
+                state,
+                fatal,
+                &account,
+                None,
+                FIXTURE_NOW,
+                FIXTURE_UPTIME,
+                width,
+            ))
+        };
+        assert_eq!(
+            strip(WsState::Connected, None, 34),
+            "● live | positions stale | open "
+        );
+        assert_eq!(
+            strip(WsState::Connected, None, 24),
+            "● live | stale | open "
+        );
+        assert_eq!(
+            strip(WsState::Reconnecting, None, 24),
+            "◌ reconnecting | stale "
+        );
+        assert_eq!(
+            strip(WsState::Closed, Some("ticker limit"), 34),
+            "○ ticker limit | positions stale "
+        );
+    }
+
+    #[test]
     fn a_long_uptime_renders_whole_or_not_at_all() {
         let _guard = settings::theme_guard(Theme::DEFAULT);
         let long = text(&status_line(
             WsState::Connected,
             None,
-            None,
+            &funds(None),
             None,
             FIXTURE_NOW,
             99 * 3600 + 59 * 60,
@@ -370,7 +420,7 @@ mod tests {
         let tight = text(&status_line(
             WsState::Connected,
             None,
-            None,
+            &funds(None),
             None,
             FIXTURE_NOW,
             99 * 3600 + 59 * 60,
@@ -386,7 +436,7 @@ mod tests {
         let wide = status_line(
             WsState::Connected,
             None,
-            None,
+            &funds(None),
             update,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -407,7 +457,7 @@ mod tests {
         let narrow = status_line(
             WsState::Connected,
             None,
-            None,
+            &funds(None),
             update,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -453,7 +503,7 @@ mod tests {
             let line = status_line(
                 state,
                 expired.then_some(crate::tui::app::SESSION_EXPIRED),
-                None,
+                &funds(None),
                 None,
                 FIXTURE_NOW,
                 FIXTURE_UPTIME,
@@ -470,7 +520,7 @@ mod tests {
         let line = status_line(
             WsState::Closed,
             Some("ticker subscription limit exceeded"),
-            None,
+            &funds(None),
             None,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -501,7 +551,7 @@ mod tests {
         let line = status_line(
             WsState::Connected,
             None,
-            Some(1.0),
+            &funds(Some(1.0)),
             None,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -541,7 +591,7 @@ mod tests {
                     Paragraph::new(status_line(
                         app.ws_state,
                         app.ws_fatal.as_deref(),
-                        app.margin_available,
+                        &app.account_status(),
                         app.update_available,
                         FIXTURE_NOW,
                         FIXTURE_UPTIME,

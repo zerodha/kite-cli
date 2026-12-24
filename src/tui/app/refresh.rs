@@ -16,6 +16,9 @@ use std::time::{Duration, Instant};
 const IDLE: Duration = Duration::from_secs(300);
 const CONNECT_GRACE: Duration = Duration::from_secs(1);
 const COALESCE: Duration = Duration::from_millis(300);
+// Postbacks can go missing, and nothing announces a GTT edited elsewhere, so a
+// book on screen is still checked this often while the ticker is connected.
+const RECONCILE: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Resource {
@@ -32,6 +35,28 @@ use Resource::{Alerts, Auctions, Gtt, Holdings, Margins, Mf, Orders, Positions};
 const ALL: [Resource; 8] = [
     Orders, Positions, Holdings, Mf, Margins, Auctions, Gtt, Alerts,
 ];
+
+impl Resource {
+    fn label(self) -> &'static str {
+        match self {
+            Orders => "orders",
+            Positions => "positions",
+            Holdings => "holdings",
+            Mf => "MF",
+            Margins => "funds",
+            Auctions => "auctions",
+            Gtt => "GTT",
+            Alerts => "alerts",
+        }
+    }
+}
+
+/// What the header says about the account.
+#[derive(Default)]
+pub(in crate::tui) struct AccountStatus {
+    pub(in crate::tui) available: Option<f64>,
+    pub(in crate::tui) stale: Option<String>,
+}
 
 #[derive(Default)]
 struct Snapshot {
@@ -173,8 +198,13 @@ impl Refresh {
         }
     }
 
-    fn alert_interval(&self, now: Instant, open: bool) -> Duration {
-        let mut interval = self.intervals.alerts;
+    /// How old a resource on screen may get before it is read again.
+    fn interval(&self, resource: Resource, now: Instant, live: bool, open: bool) -> Duration {
+        let mut interval = self.age_limit(resource);
+        // Kite sends no postback for an alert, so a live ticker does not help.
+        if live && resource != Alerts {
+            interval = interval.max(RECONCILE);
+        }
         if now.duration_since(self.last_input) >= IDLE {
             interval = (interval * 6).min(Duration::from_secs(crate::tui::settings::MAX_POLL));
         }
@@ -184,7 +214,7 @@ impl Refresh {
         interval
     }
 
-    fn due(&mut self, now: Instant, alert_market_open: impl Fn() -> bool) -> Demand {
+    fn due(&mut self, now: Instant, live: bool, open: impl Fn(Resource) -> bool) -> Demand {
         let mut due = [false; ALL.len()];
         let visible = self.visible.get();
         for resource in ALL {
@@ -195,23 +225,20 @@ impl Refresh {
             }
             let age = self.slots[i].fetched.map(|at| now.duration_since(at));
             let activate = self.wake || !self.previous[i];
-            let revalidate = activate
-                && !matches!(resource, Holdings | Mf)
-                && age.is_some_and(|elapsed| elapsed >= self.age_limit(resource));
-            // Alert trigger counts drive notifications even outside the Alerts pane.
-            let periodic = resource == Alerts
-                && !self.slots[i].inflight
+            // MF units and NAVs change once a day, which invalidates every book.
+            let expired = resource != Mf
                 && age.is_some_and(|elapsed| {
-                    elapsed >= self.alert_interval(now, false)
-                        || (elapsed >= self.alert_interval(now, true) && alert_market_open())
+                    (activate && elapsed >= self.age_limit(resource))
+                        || elapsed >= self.interval(resource, now, live, false)
+                        || (elapsed >= self.interval(resource, now, live, true) && open(resource))
                 });
             let slot = &mut self.slots[i];
-            if !slot.inflight && !slot.dirty && (revalidate || periodic) {
+            if !slot.inflight && !slot.dirty && expired {
                 slot.invalidate(now);
             }
-            // Do not leave alert notifications permanently disabled after an outage.
-            let resume_alerts = resource == Alerts && slot.due.is_some_and(|at| now >= at + IDLE);
-            if !slot.inflight && slot.failures > 2 && (activate || resume_alerts) {
+            // An outage must not leave a book stale until the next key press.
+            let resume = slot.due.is_some_and(|at| now >= at + IDLE);
+            if !slot.inflight && slot.failures > 2 && (activate || resume) {
                 slot.retry(now);
             }
             due[i] = slot.ready(now);
@@ -257,20 +284,21 @@ impl App {
         self.refresh.visible.set(wanted);
     }
 
-    pub(in crate::tui) fn stale_account(&self) -> Option<&'static str> {
+    pub(in crate::tui) fn account_status(&self) -> AccountStatus {
+        let failed = |r: Resource| self.refresh.slots[r as usize].failures > 0;
         let visible = self.refresh.visible.get();
-        ALL.into_iter()
-            .find(|&r| visible[r as usize] && self.refresh.slots[r as usize].failures > 0)
-            .map(|r| match r {
-                Orders => "orders stale",
-                Positions => "positions stale",
-                Holdings => "holdings stale",
-                Mf => "MF stale",
-                Margins => "funds stale",
-                Auctions => "auctions stale",
-                Gtt => "GTT stale",
-                Alerts => "alerts stale",
-            })
+        let mut stale = ALL
+            .into_iter()
+            .filter(|&r| visible[r as usize] && failed(r));
+        let label = stale.next().map(|first| match stale.count() {
+            0 => format!("{} stale", first.label()),
+            others => format!("{} books stale", others + 1),
+        });
+        AccountStatus {
+            // An old balance reads as money that can still be spent.
+            available: self.margin_available.filter(|_| !failed(Margins)),
+            stale: label,
+        }
     }
 
     pub(in crate::tui) fn refresh_accounts(&mut self) {
@@ -287,7 +315,11 @@ impl App {
             return;
         }
         let alerts = self.alerts.as_deref().unwrap_or_default();
-        let open = || {
+        let open = |resource| {
+            if resource != Alerts {
+                // Commodity hours cover those of every other exchange.
+                return format::exchange_session_open("MCX", epoch);
+            }
             alerts.iter().any(|a| {
                 data::alert_is_enabled(a)
                     && (alert_session_open(&a.lhs_exchange, epoch)
@@ -296,7 +328,8 @@ impl App {
                             .is_some_and(|ex| alert_session_open(ex, epoch)))
             })
         };
-        let due = self.refresh.due(now, open);
+        let live = self.ws_state == WsState::Connected;
+        let due = self.refresh.due(now, live, open);
         for r in ALL {
             if due[r as usize] {
                 self.request_snapshot(r);
@@ -387,6 +420,8 @@ impl App {
     pub(super) fn request_snapshot(&mut self, resource: Resource) {
         let slot = &mut self.refresh.slots[resource as usize];
         if slot.inflight {
+            // That read may predate what the trader wants to see: read once more after it.
+            slot.invalidate(Instant::now());
             return;
         }
         slot.begin();
@@ -450,7 +485,7 @@ mod tests {
         let mut state = Refresh::new(crate::tui::settings::Settings::default().poll_intervals());
         state.last_input = now;
         state.visible.set([true; ALL.len()]);
-        assert_eq!(state.due(now, || false), [true; ALL.len()]);
+        assert_eq!(state.due(now, true, |_| false), [true; ALL.len()]);
         for slot in &mut state.slots {
             slot.begin();
             slot.complete(now, true);
@@ -462,69 +497,142 @@ mod tests {
     fn idle_slows_alerts_and_the_first_input_refreshes_once() {
         let start = Instant::now();
         let mut state = loaded(start);
-        assert_eq!(state.alert_interval(start, true), Duration::from_secs(60));
-        assert_eq!(state.alert_interval(start, false), IDLE);
+        assert_eq!(
+            state.interval(Alerts, start, true, true),
+            Duration::from_secs(60)
+        );
+        assert_eq!(state.interval(Alerts, start, true, false), IDLE);
         let now = start + IDLE;
-        assert_eq!(state.alert_interval(now, true), Duration::from_secs(360));
-        assert!(!state.due(now, || true).contains(&true));
+        assert_eq!(
+            state.interval(Alerts, now, true, true),
+            Duration::from_secs(360)
+        );
+        assert!(!state.due(now, true, |_| true).contains(&true));
         state.input(now);
-        let due = state.due(now, || true);
+        let due = state.due(now, true, |_| true);
         for r in ALL {
-            assert_eq!(due[r as usize], !matches!(r, Holdings | Mf));
+            assert_eq!(due[r as usize], r != Mf);
         }
         for slot in &mut state.slots {
             slot.begin();
             slot.complete(now, true);
         }
         state.input(now);
-        assert!(!state.due(now, || true).contains(&true));
+        assert!(!state.due(now, true, |_| true).contains(&true));
         state.intervals.alerts = Duration::from_secs(120);
         assert_eq!(
-            state.alert_interval(now + IDLE, true),
+            state.interval(Alerts, now + IDLE, true, true),
             Duration::from_secs(600)
         );
     }
 
-    #[tokio::test]
-    async fn closed_hour_does_not_poll_orders_or_positions() {
-        let server = httpmock::MockServer::start_async().await;
-        let orders = server
-            .mock_async(|when, then| {
-                when.path("/orders");
-                then.status(200).body(r#"{"status":"success","data":[]}"#);
-            })
-            .await;
-        let positions = server
-            .mock_async(|when, then| {
-                when.path("/portfolio/positions");
-                then.status(200)
-                    .body(r#"{"status":"success","data":{"net":[],"day":[]}}"#);
-            })
-            .await;
-        let (mut app, mut rx) = mock_app(&server);
-        let mut demand = [false; ALL.len()];
-        demand[Orders as usize] = true;
-        demand[Positions as usize] = true;
-        app.refresh.visible.set(demand);
-        app.refresh.start = false;
-        app.refresh_accounts();
-        app.request_snapshot(Orders);
-        for _ in 0..2 {
-            let event = tokio::time::timeout(Duration::from_secs(5), rx.recv())
-                .await
-                .unwrap()
-                .unwrap();
-            app.on_event(event);
+    /// Reads of each resource over an hour without input or events.
+    fn reads(state: &mut Refresh, start: Instant, live: bool, open: bool) -> [u32; ALL.len()] {
+        let mut reads = [0; ALL.len()];
+        for second in 1..=3600 {
+            let now = start + Duration::from_secs(second);
+            for (i, due) in state.due(now, live, |_| open).into_iter().enumerate() {
+                if due {
+                    reads[i] += 1;
+                    state.slots[i].begin();
+                    state.slots[i].complete(now, true);
+                }
+            }
         }
-        assert!(app.orders.is_some() && app.positions.is_some());
+        reads
+    }
+
+    #[test]
+    fn a_book_on_screen_is_reconciled_without_any_event() {
         let start = Instant::now();
-        for seconds in 1..=3600 {
-            // Midnight IST, weekday.
-            app.refresh_at(start + Duration::from_secs(seconds), 66_600 + seconds);
-            assert!(!app.refresh.slots.iter().any(|slot| slot.inflight));
+        let reads = |live, open, active| {
+            let mut state = loaded(start);
+            if active {
+                state.last_input = start + Duration::from_secs(3600);
+            }
+            reads(&mut state, start, live, open)
+        };
+        // Orders, positions, holdings, MF, funds, auctions, GTT, alerts.
+        assert_eq!(reads(true, true, true), [60, 60, 60, 0, 60, 60, 60, 60]);
+        assert_eq!(reads(true, false, true), [12, 12, 12, 0, 12, 12, 12, 12]);
+        assert_eq!(
+            reads(false, true, true),
+            [720, 720, 120, 0, 120, 120, 60, 60],
+            "without postbacks, orders and positions poll as they used to"
+        );
+        for (live, open) in [(true, true), (true, false)] {
+            let idle = reads(live, open, false);
+            assert!(idle.iter().sum::<u32>() <= 100, "{idle:?}");
+            assert!(idle[Orders as usize] >= 10, "{idle:?}");
         }
-        orders.assert_calls_async(1).await;
-        positions.assert_calls_async(1).await;
+    }
+
+    #[test]
+    fn a_hidden_book_is_not_reconciled() {
+        let start = Instant::now();
+        let mut state = loaded(start);
+        state.visible.set([false; ALL.len()]);
+        assert_eq!(reads(&mut state, start, false, true), [0; ALL.len()]);
+    }
+
+    #[tokio::test]
+    async fn a_manual_refresh_during_a_read_is_not_lost() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, _rx) = mock_app(&server);
+        let now = Instant::now();
+        app.refresh = loaded(now);
+        app.request_snapshot(Orders);
+        assert!(app.refresh.slots[Orders as usize].inflight);
+        app.request_snapshot(Orders);
+        app.request_snapshot(Orders);
+        app.on_event(AppEvent::Data(DataEvent::Orders(Ok(vec![]))));
+        let slot = &mut app.refresh.slots[Orders as usize];
+        assert!(slot.ready(Instant::now()));
+        slot.begin();
+        slot.complete(Instant::now(), true);
+        assert!(!slot.ready(Instant::now()), "one read answers every press");
+    }
+
+    #[test]
+    fn a_batch_delete_reads_the_list_again_after_a_read_in_flight() {
+        let mut app = test_app();
+        app.refresh = loaded(Instant::now());
+        app.refresh.slots[Gtt as usize].begin();
+        app.on_event(AppEvent::Data(DataEvent::GttsDeleted(data::BatchResult {
+            done: vec![1],
+            failures: vec![],
+        })));
+        app.on_event(AppEvent::Data(DataEvent::Gtts(Ok(vec![]))));
+        assert!(app.refresh.slots[Gtt as usize].ready(Instant::now()));
+    }
+
+    #[test]
+    fn an_unreadable_postback_refreshes_every_book_it_could_have_changed() {
+        let mut app = test_app();
+        app.refresh = loaded(Instant::now());
+        app.on_event(AppEvent::Ws(TickerEvent::InvalidOrderUpdate {
+            error: "bad".into(),
+            frame: String::new(),
+        }));
+        for r in [Orders, Positions, Margins, Holdings, Gtt] {
+            assert!(app.refresh.slots[r as usize].dirty, "{r:?}");
+        }
+    }
+
+    #[test]
+    fn the_header_counts_stale_books_and_drops_an_old_balance() {
+        let mut app = test_app();
+        let now = Instant::now();
+        app.refresh = loaded(now);
+        app.margin_available = Some(5.0);
+        assert_eq!(app.account_status().available, Some(5.0));
+        app.refresh.slots[Margins as usize].complete(now, false);
+        let status = app.account_status();
+        assert_eq!(status.available, None);
+        assert_eq!(status.stale.as_deref(), Some("funds stale"));
+        app.refresh.slots[Orders as usize].complete(now, false);
+        let status = app.account_status();
+        assert_eq!(status.stale.as_deref(), Some("2 books stale"));
     }
 
     #[test]
@@ -538,7 +646,7 @@ mod tests {
             )])));
         }
         assert_eq!(app.refresh.last_input, now);
-        assert!(!app.refresh.due(now, || true).contains(&true));
+        assert!(!app.refresh.due(now, true, |_| true).contains(&true));
 
         app.on_event(AppEvent::Data(DataEvent::OrderPlaced(Ok(
             data::OrderReply {
@@ -550,8 +658,8 @@ mod tests {
         app.on_event(AppEvent::Ws(TickerEvent::OrderUpdate(Box::new(
             sample_order("OPEN"),
         ))));
-        assert!(!app.refresh.due(now, || true).contains(&true));
-        let due = app.refresh.due(first, || true);
+        assert!(!app.refresh.due(now, true, |_| true).contains(&true));
+        let due = app.refresh.due(first, true, |_| true);
         assert!(due[Orders as usize] && due[Positions as usize]);
         assert!(!due[Mf as usize] && !due[Alerts as usize]);
     }
@@ -561,7 +669,7 @@ mod tests {
         let mut app = test_app();
         app.set_pane(PaneId::TradingWatch);
         render(&app, 135, 36);
-        let due = app.refresh.due(Instant::now(), || true);
+        let due = app.refresh.due(Instant::now(), true, |_| true);
         for r in ALL {
             assert_eq!(
                 due[r as usize],
@@ -585,7 +693,7 @@ mod tests {
         app.on_event(AppEvent::Data(DataEvent::Orders(Ok(vec![]))));
         app.on_event(AppEvent::Ws(TickerEvent::Connected));
         let now = Instant::now();
-        let due = app.refresh.due(now, || false);
+        let due = app.refresh.due(now, true, |_| false);
         assert!(due[Orders as usize]);
         assert!(!due[Positions as usize]);
         let positions = &mut app.refresh.slots[Positions as usize];
@@ -600,13 +708,13 @@ mod tests {
         assert!(!app.refresh.slots.iter().any(|s| s.dirty));
         render(&app, 135, 36);
         let now = Instant::now();
-        let due = app.refresh.due(now, || false);
+        let due = app.refresh.due(now, true, |_| false);
         assert!(due[Orders as usize] && due[Positions as usize]);
         for slot in &mut app.refresh.slots {
             slot.begin();
             slot.complete(now, true);
         }
-        assert!(!app.refresh.due(now, || false).contains(&true));
+        assert!(!app.refresh.due(now, true, |_| false).contains(&true));
     }
 
     #[test]
@@ -657,8 +765,8 @@ mod tests {
             slot.begin();
             slot.complete(start + Duration::from_secs(seconds), false);
         }
-        assert!(!state.due(start + Duration::from_secs(23), || true)[Alerts as usize]);
-        assert!(state.due(start + Duration::from_secs(22) + IDLE, || true)[Alerts as usize]);
+        assert!(!state.due(start + Duration::from_secs(23), true, |_| true)[Alerts as usize]);
+        assert!(state.due(start + Duration::from_secs(22) + IDLE, true, |_| true)[Alerts as usize]);
     }
 
     #[test]
@@ -673,7 +781,7 @@ mod tests {
         order.tag = None;
         let check = |app: &mut App, expected: &[Resource]| {
             let now = Instant::now() + COALESCE;
-            let due = app.refresh.due(now, || true);
+            let due = app.refresh.due(now, true, |_| true);
             for r in ALL {
                 assert_eq!(due[r as usize], expected.contains(&r), "{r:?}");
                 if due[r as usize] {
@@ -745,20 +853,20 @@ mod tests {
             ))));
         }
         let now = Instant::now() + COALESCE;
-        assert!(!app.refresh.due(now, || true)[Orders as usize]);
+        assert!(!app.refresh.due(now, true, |_| true)[Orders as usize]);
         app.on_event(AppEvent::Data(DataEvent::Orders(Ok(vec![]))));
         assert!(
             app.orders.as_ref().is_some_and(Vec::is_empty),
             "show progress during slow reads"
         );
-        let due = app.refresh.due(now, || true);
+        let due = app.refresh.due(now, true, |_| true);
         for r in [Orders, Positions, Holdings, Margins] {
             assert!(due[r as usize]);
         }
         app.refresh.slots[Orders as usize].begin();
         app.on_event(AppEvent::Data(DataEvent::Orders(Ok(vec![order]))));
         assert_eq!(app.orders.unwrap()[0].status, "COMPLETE");
-        assert!(!app.refresh.due(now, || true)[Orders as usize]);
+        assert!(!app.refresh.due(now, true, |_| true)[Orders as usize]);
     }
 
     #[test]
@@ -769,23 +877,31 @@ mod tests {
         app.set_workspace(Preset::Portfolio);
         render(&app, 160, 45);
         app.order_changed();
-        let due = app.refresh.due(now + Duration::from_secs(1), || true);
+        let due = app
+            .refresh
+            .due(now + Duration::from_secs(1), true, |_| true);
         assert!(due[Positions as usize] && due[Margins as usize]);
         assert!(!due[Orders as usize]);
         app.set_workspace(Preset::Orders);
         render(&app, 160, 45);
-        assert!(app.refresh.due(now + Duration::from_secs(1), || true)[Orders as usize]);
+        assert!(
+            app.refresh
+                .due(now + Duration::from_secs(1), true, |_| true)[Orders as usize]
+        );
         app.refresh = loaded(now);
         app.ws_state = WsState::Connected;
         app.on_event(AppEvent::Ws(TickerEvent::Connected));
-        assert!(!app.refresh.due(now, || false).contains(&true));
+        assert!(!app.refresh.due(now, true, |_| false).contains(&true));
         app.on_event(AppEvent::Ws(TickerEvent::Reconnecting {
             attempt: 1,
             delay: Duration::from_secs(1),
             reason: "gap".into(),
         }));
         app.on_event(AppEvent::Ws(TickerEvent::Connected));
-        assert_eq!(app.refresh.due(Instant::now(), || false), [true; ALL.len()]);
+        assert_eq!(
+            app.refresh.due(Instant::now(), true, |_| false),
+            [true; ALL.len()]
+        );
     }
 
     #[test]
@@ -793,11 +909,11 @@ mod tests {
         let now = Instant::now();
         let mut state = loaded(now);
         state.workspace_changed();
-        assert!(!state.due(now, || false).contains(&true));
+        assert!(!state.due(now, true, |_| false).contains(&true));
         let later = now + Duration::from_secs(10);
-        assert!(!state.due(later, || false).contains(&true));
+        assert!(!state.due(later, true, |_| false).contains(&true));
         state.workspace_changed();
-        let due = state.due(later, || false);
+        let due = state.due(later, true, |_| false);
         assert!(due[Orders as usize] && due[Positions as usize]);
         assert!(!due[Margins as usize] && !due[Holdings as usize]);
     }
@@ -816,13 +932,16 @@ mod tests {
             slot.begin();
             slot.complete(now, false);
             assert!(!slot.ready(now));
-            assert_eq!(app.stale_account(), Some("positions stale"));
+            assert_eq!(
+                app.account_status().stale.as_deref(),
+                Some("positions stale")
+            );
         }
         let slot = &mut app.refresh.slots[Positions as usize];
         assert!(!slot.ready(start + Duration::from_secs(600)));
         slot.begin();
         slot.complete(start, true);
-        assert_eq!(app.stale_account(), None);
+        assert_eq!(app.account_status().stale, None);
     }
 
     #[tokio::test]

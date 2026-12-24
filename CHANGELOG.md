@@ -22,6 +22,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The daily instrument download takes about 1 second on a busy machine, where it could take 5 seconds or more.
 - TUI charts draw candle bodies to an eighth of a row. Every price used to round to a whole row, so bodies looked too tall and small moves looked alike.
 - A TUI chart loads as soon as you select another row. It always waited 300 ms; now it waits only while you move quickly through a list.
+- The TUI sends far fewer requests to Kite. It refreshes the books on screen when an order changes and once a minute otherwise, and less often while you are away or the market is closed. Orders and positions were fetched every 5 seconds. While live prices are disconnected, they still are.
+- The TUI header names a book that could not be refreshed, and hides the available funds when they are out of date.
+- TUI chart requests start at least 400 ms apart, to stay under Kite's historical data limit.
 
 ### Fixed
 

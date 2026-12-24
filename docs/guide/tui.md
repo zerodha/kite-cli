@@ -174,7 +174,7 @@ The default workspace at session start. It is strictly read-only.
 - **Cancel:** Press `x` to cancel the selected open order after confirmation. Press `Space` to mark individual open orders or `Ctrl-A` to mark all open orders, then press `x` to cancel the marked batch.
 - **Modify:** Press `m` on an open order to open the order ticket in modify mode.
 - **Inspect and sort:** Press `Enter` to view full order details and state history. Press `S` to cycle the sort order (`time`, `status`, `symbol`). Press `c` to open an inline candlestick chart for the order's instrument.
-- **Live updates:** The TUI refreshes visible orders and positions when you place, modify or cancel an order, and when Kite sends a WebSocket order update. Updates close together share a refresh. If a book is hidden, it refreshes when you open it.
+- **Live updates:** The TUI refreshes visible orders and positions when you place, modify or cancel an order, and when Kite sends a WebSocket order update. Updates close together share a refresh. If a book is hidden, it refreshes when you open it. A book on screen is also checked every minute, in case an update went missing. See [Background refresh](#background-refresh).
 
 ### Portfolio: Positions, MF, Holdings, Funds
 
@@ -189,7 +189,7 @@ The default workspace at session start. It is strictly read-only.
 - **Collapse groups:** Press `U` to show only the group headers, and `U` again to show the positions. The cursor then moves between groups. Order, alert and chart keys do nothing until you expand the groups, because no position is on screen. The TUI starts with groups expanded.
 - **Live streaming:** Positions and holdings subscribe to WebSocket LTP ticks automatically, so P&L updates in real time even for instruments not present in your watchlist.
 
-**Holdings** displays your demat equity holdings: symbol, quantity, average cost, live LTP, current value, P&L, change `%` from the average cost (Kite Web's `Net chg.`), and day `%`. The pane title displays total holdings value, total P&L, and day P&L (omitting summary figures if the pane is too narrow rather than truncating them). Discrepant or unpriced holdings display `N/A` and are excluded from portfolio totals, matching Kite Web. The TUI loads holdings at startup and refreshes them after fills. Press `r` to check for other changes, including a completed CDSL authorisation.
+**Holdings** displays your demat equity holdings: symbol, quantity, average cost, live LTP, current value, P&L, change `%` from the average cost (Kite Web's `Net chg.`), and day `%`. The pane title displays total holdings value, total P&L, and day P&L (omitting summary figures if the pane is too narrow rather than truncating them). Discrepant or unpriced holdings display `N/A` and are excluded from portfolio totals, matching Kite Web. The TUI refreshes holdings after fills and every minute while they are on screen. Press `r` after you complete a CDSL authorisation to see it at once.
 
 - **Trade:** Press `b` or `s` to open the order ticket. Pressing `s` pre-fills the free (unpledged) quantity.
 - **GTT stop-loss / target:** Press `g` to open a `SELL` GTT ticket pre-filled with the holding's free quantity.
@@ -197,7 +197,7 @@ The default workspace at session start. It is strictly read-only.
 - **CDSL authorisation and alerts:** On the Holdings pane, `a` opens the CDSL TPIN/OTP authorisation flow (for accounts requiring sell consent), `B` opens the price-alert form for the selected holding, and `A` jumps to the Alerts workspace pane.
 - **Sort and chart:** Press `S` to cycle the sort order. Press `c` to toggle an inline candlestick chart.
 
-**MF** displays your mutual fund holdings: fund name, units, average NAV, current NAV, invested amount, current value, P&L, net return `%`, and day change `%`. The TUI loads this read-only snapshot at startup. Press `r` to refresh it. Press `S` to cycle the sort order (`name`, `value`, `P&L`, `day change`). To view mutual fund orders, SIPs, or fund factsheets, use the [`kite mf`](mutual-funds.md) CLI commands.
+**MF** displays your mutual fund holdings: fund name, units, average NAV, current NAV, invested amount, current value, P&L, net return `%`, and day change `%`. The TUI loads this read-only snapshot at startup and on a new day, because units and NAVs change once a day. Press `r` to refresh it. Press `S` to cycle the sort order (`name`, `value`, `P&L`, `day change`). To view mutual fund orders, SIPs, or fund factsheets, use the [`kite mf`](mutual-funds.md) CLI commands.
 
 **Funds** displays the equity and commodity margin tables side by side. Pressing `F` from anywhere in the TUI opens the same breakdown in a modal.
 
@@ -219,7 +219,7 @@ Builds a call/put strike ladder for a single underlying and expiry using the cac
 ### Orders: Orders, GTT, Alerts
 
 - **Orders:** All of today's orders, including completed, cancelled, and rejected ones, with the same shortcuts and batch cancellation controls as the Trading workspace's Open orders pane. Open orders are sorted ahead of completed orders at the same timestamp.
-- **GTT:** Lists all Good Till Triggered rules on your account. Press `m` on an `active` trigger to modify it in the GTT ticket. Press `x` to delete the selected trigger after confirmation. Press `Space` to mark triggers or `Ctrl-A` to mark all of them, then press `x` to review and delete the marked batch. A checkbox column appears once a trigger is marked. Kite deletes one trigger per request, so the batch goes one by one and the message names any trigger that failed. Press `S` to cycle the sort order. The pane refreshes every 60 seconds. New GTT triggers are created with `g` from the Watch or Holdings panes.
+- **GTT:** Lists all Good Till Triggered rules on your account. Press `m` on an `active` trigger to modify it in the GTT ticket. Press `x` to delete the selected trigger after confirmation. Press `Space` to mark triggers or `Ctrl-A` to mark all of them, then press `x` to review and delete the marked batch. A checkbox column appears once a trigger is marked. Kite deletes one trigger per request, so the batch goes one by one and the message names any trigger that failed. Press `S` to cycle the sort order. The pane refreshes after you change a trigger and every minute while it is on screen, which also shows changes made elsewhere. New GTT triggers are created with `g` from the Watch or Holdings panes.
 - **Alerts:** Lists all server-side price alerts on your Kite account: name, symbol, condition, status, disable reason (if disabled by Kite), trigger count, alert type (`SIMPLE` or `ATO n` for an Alert-to-Order with `n` basket items), and creation date. Selecting an `ATO` alert displays its basket of orders in a sub-panel below the table. Press `Space` to mark alerts or `Ctrl-A` to mark all of them, then press `d` to review and delete the marked alerts in one request. A checkbox column appears once an alert is marked. See [Price alerts](#price-alerts).
 
 ### IPO & Bids
@@ -343,7 +343,7 @@ Press `A` from any pane to jump to the Alerts pane and refresh the alert list fr
 
 **When an alert fires:** The TUI does not evaluate alert conditions locally against the tick stream. Instead, whenever an Alerts refresh detects that an alert's trigger count has increased during the current session, the TUI displays a notification in the message bar and rings the terminal bell (up to one poll interval after the server trigger). Historical trigger counts already present when the session starts do not fire notifications.
 
-By default, the TUI checks alerts every 60 seconds while an enabled alert's exchange is open. It uses the exchange schedule for each side of the alert, including currency and commodity sessions. Otherwise it waits at least five minutes. After five minutes without input, the interval increases sixfold, up to ten minutes. The next input restores the active interval and refreshes stale data on screen.
+By default, the TUI checks alerts every 60 seconds while an enabled alert's exchange is open. It uses the exchange schedule for each side of the alert, including currency and commodity sessions. Otherwise it waits at least five minutes. After five minutes without input, the interval increases sixfold, up to ten minutes. The next input restores the active interval and refreshes stale data on screen. The schedule knows weekdays and trading hours, but not exchange holidays or special sessions. An alert that you create elsewhere and that fires before the TUI first sees it is not announced.
 
 ### Alert to order (ATO)
 
@@ -595,7 +595,7 @@ Interactive preferences changed inside the TUI are written back to `tui.json` im
 | `workspaces` | Per-user map tracking the active workspace, focused pane, and zoomed state. Managed automatically by the TUI. |
 | `custom_workspaces` | The workspaces you made, by number key (`7`, `8`, `9`), each with a `name` and a `layout`. Shared by every user ID. Managed automatically by the TUI, which does not overwrite a workspace that another window has changed: restart it to load the change. |
 | `selected_watch` | Per-user map tracking the last open watchlist ID. Managed automatically by the TUI. |
-| `poll_secs` | Snapshot ages in seconds (2 to 600). When a workspace opens or a pane becomes visible, the TUI checks the age of orders, positions, margins, GTTs and alerts before fetching them again. The `holdings` value controls this check for auctions. Equity and MF holdings have no refresh timer. Only `alerts` also sets a background interval. |
+| `poll_secs` | How old `orders`, `positions`, `holdings`, `margins`, `gtt` and `alerts` may get, in seconds (2 to 600), before the TUI fetches them again. The `holdings` value also covers auctions. See [Background refresh](#background-refresh). |
 | `update_check` | Boolean (`true` by default when omitted). Set `false` to stop the TUI from checking GitHub for a newer release. See [Update notice](#update-notice). |
 
 - **`splits` keys:** `chart_right`, `chart_bottom`, `overview_main`, `overview_books`, `trading_root`, `trading_right`, `trading_bottom`, `portfolio_root`, `portfolio_left`, `portfolio_right`, `derivatives_root`, `derivatives_right`, `orders_root`, `orders_right` (legacy `watch_detail` is ignored).
@@ -707,8 +707,27 @@ You can run several TUI instances at once in separate terminals or tmux panes. T
 
 - **Local state:** Instances do not synchronise `tui.json` or `notes.json`. The last instance to save wins, and concurrent note edits do not merge. A `kite tui --token` session never writes to `notes.json`.
 - **Live data:** Each instance opens its own WebSocket ticker connection. Kite caps concurrent ticker connections (see [rate limits](troubleshooting.md)), so an instance beyond that cap may get no live ticks. Press `Ctrl-L` in that window to see the ticker error.
-- **Account data.** Each instance keeps its own snapshots in memory. After a WebSocket reconnect or a new day in IST, it reloads the data on screen. If a refresh fails, the header marks the affected data as stale. The TUI retries twice. Press `r` in the affected pane (`R` for Alerts) to retry manually.
+- **Account data.** Each instance keeps its own snapshots in memory. Raise `poll_secs` in `tui.json` if you run many instances.
 - **Charts.** Each instance loads one candle series at a time and waits at least 400 ms between request starts. After an error it pauses the queue for two seconds. Opening charts in several windows can still hit the historical data limit (`HTTP 429`).
+
+### Background refresh
+
+The TUI fetches only the books that the panes on screen need. Alerts and available funds are always needed. It fetches a book again when:
+
+- an order, GTT or alert changes, from the TUI or through a WebSocket order update
+- you open a pane and its data is older than `poll_secs`
+- the WebSocket reconnects, or a new day starts in IST
+- you press `r` (`R` on Alerts)
+- the data on screen reaches the age below
+
+| State | Orders, positions, holdings, funds, GTTs, auctions | Alerts |
+| --- | --- | --- |
+| Live prices connected | 60 seconds, or `poll_secs` if longer | `poll_secs` |
+| Live prices disconnected | `poll_secs` | `poll_secs` |
+| Outside trading hours | At least 5 minutes | At least 5 minutes |
+| No input for 5 minutes | 6 times longer, up to 10 minutes | 6 times longer, up to 10 minutes |
+
+If a refresh fails, the header marks the book as stale next to the connection state, and hides the available funds if they are the stale part. The TUI retries twice, then every five minutes.
 
 ### Update notice
 

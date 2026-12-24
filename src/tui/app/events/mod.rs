@@ -246,7 +246,7 @@ impl App {
                     ToastLevel::Error
                 };
                 self.toast(level, result.summary("GTT", "GTTs", "deleted"));
-                data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
+                self.changed(Resource::Gtt);
             }
             DataEvent::MarginPreview { seq, result } => {
                 if let Some(Modal::Confirm(state)) = self.modals.last_mut()

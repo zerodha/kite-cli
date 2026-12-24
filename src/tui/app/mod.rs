@@ -24,6 +24,8 @@ mod state;
 mod subscriptions;
 mod workspaces;
 
+pub(in crate::tui) use refresh::AccountStatus;
+
 use crate::cli::StreamMode;
 use crate::positions::{PositionGrouping, PositionGroups};
 use crate::tui::bids;

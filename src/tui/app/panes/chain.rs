@@ -59,20 +59,17 @@ impl App {
         {
             self.toast(
                 ToastLevel::Error,
-                format!("option OI units applied but not saved: {err}"),
+                format!("open interest unit applied but not saved: {err}"),
             );
             return;
         }
         self.toast(
             ToastLevel::Info,
-            format!(
-                "option OI: {}",
-                if self.option_oi_lots {
-                    "lots"
-                } else {
-                    "quantity"
-                }
-            ),
+            if self.option_oi_lots {
+                "open interest: lots"
+            } else {
+                "open interest: quantity"
+            },
         );
     }
 

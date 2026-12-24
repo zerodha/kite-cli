@@ -75,6 +75,12 @@ pub(super) fn draw_palette(frame: &mut Frame, state: &PaletteState, app: &App) {
         &mut list_state,
     );
 
+    if results_area.width > 0 && results_area.height > 0 {
+        app.hit
+            .borrow_mut()
+            .push(results_area, HitAction::ScrollList(HitList::Palette));
+    }
+
     let mut y = results_area.y;
     for (idx, row) in state.results.iter().enumerate().skip(list_state.offset()) {
         let height =

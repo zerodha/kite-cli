@@ -46,6 +46,11 @@ impl App {
         state: &AlertFormState,
         level: f64,
     ) -> Result<crate::tui::data::AlertRequestId, FormIssue<AlertFormFocus>> {
+        if self.read_only_blocked() {
+            return Err(FormIssue::general(
+                "read-only mode is enabled; writes are disabled",
+            ));
+        }
         let params = state.params(level);
         let label = format!(
             "{} alert: {} {} {} {}",

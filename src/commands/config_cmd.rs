@@ -65,6 +65,7 @@ pub async fn doctor(rt: &Runtime, no_live: bool) -> Result<Output> {
             "api_root": creds.api_root,
             "ticker_url": creds.ticker_url,
             "app_uuid": creds.app_uuid,
+            "read_only": creds.read_only,
             "config": {
                 "path": creds.path,
                 "exists": creds.config_exists,
@@ -83,7 +84,7 @@ pub async fn doctor(rt: &Runtime, no_live: bool) -> Result<Output> {
             "api": api,
             "update": update,
             "setup": setup,
-            "env_vars": ["KITE_API_ROOT", "KITE_API_KEY", "KITE_TICKER_URL", "KITE_USER_ID", "KITE_ACCESS_TOKEN", "KITE_CONFIG"],
+            "env_vars": ["KITE_API_ROOT", "KITE_API_KEY", "KITE_TICKER_URL", "KITE_USER_ID", "KITE_ACCESS_TOKEN", "KITE_CONFIG", "KITE_READ_ONLY"],
         }),
         render::doctor,
     ))
@@ -126,6 +127,7 @@ pub fn handle(rt: &Runtime, command: &ConfigCommands) -> Result<Output> {
                         "user_id": redact(creds.user_id.as_deref(), *reveal),
                         "access_token": redact(creds.access_token.as_deref(), *reveal),
                         "api_key": creds.api_key,
+                        "read_only": creds.read_only,
                     }
                 }),
                 render::generic,

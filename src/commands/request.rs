@@ -24,6 +24,7 @@ pub async fn handle(rt: &Runtime, command: RequestCommands) -> Result<Output> {
             if args.confirm.is_dry_run() {
                 dry_run_request(&request, "add --confirm to send the raw DELETE")
             } else {
+                rt.ensure_writable()?;
                 rt.with_session(|api| session_response(api, request.clone()))
                     .await
                     .map_err(|error| {
@@ -61,6 +62,7 @@ async fn raw_write(rt: &Runtime, method: Method, args: RawWriteArgs) -> Result<V
             "add --confirm to send the raw write request",
         ))
     } else {
+        rt.ensure_writable()?;
         rt.with_session(|api| session_response(api, request.clone()))
             .await
             .map_err(|error| {

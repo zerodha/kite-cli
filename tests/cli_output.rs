@@ -3260,3 +3260,135 @@ fn watchlist_writes_that_would_go_wrong_are_refused() {
         assert!(error.contains(reason), "{args:?}: {error}");
     }
 }
+
+#[test]
+fn read_only_env_and_flag_block_confirmed_writes() {
+    let setup = Setup::new();
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+
+    let place_mock = setup.server.mock(|when, then| {
+        when.method(POST).path("/orders/regular");
+        then.status(200).body(fixture("order_response.json"));
+    });
+    let put_mock = setup.server.mock(|when, then| {
+        when.method(PUT).path("/orders/regular/123");
+        then.status(200).body(fixture("order_response.json"));
+    });
+    let delete_mock = setup.server.mock(|when, then| {
+        when.method(DELETE).path("/orders/regular/123");
+        then.status(200).body(fixture("order_response.json"));
+    });
+
+    let mut place_confirmed = PLACE.to_vec();
+    place_confirmed.push("--confirm");
+    for args in [
+        place_confirmed.as_slice(),
+        &["request", "post", "/orders/regular", "--confirm"],
+        &["request", "put", "/orders/regular/123", "--confirm"],
+        &["request", "delete", "/orders/regular/123", "--confirm"],
+    ] {
+        let mut command = Command::new(kite);
+        setup
+            .configure_command(&mut command)
+            .env("KITE_READ_ONLY", "1")
+            .arg("--config")
+            .arg(&setup.config)
+            .arg("--json")
+            .args(args);
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert_eq!(output.stderr, b"");
+        let err: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(err["ok"], false);
+        assert_eq!(err["error"]["type"], "ReadOnlyMode");
+    }
+
+    let cli_blocked = setup.run(
+        kite,
+        &[
+            "--read-only",
+            "request",
+            "post",
+            "/orders/regular",
+            "--confirm",
+        ],
+        true,
+    );
+    assert_eq!(cli_blocked.status.code(), Some(1));
+    assert_eq!(cli_blocked.stderr, b"");
+    let cli_err: Value = serde_json::from_slice(&cli_blocked.stdout).unwrap();
+    assert_eq!(cli_err["error"]["type"], "ReadOnlyMode");
+
+    place_mock.assert_calls(0);
+    put_mock.assert_calls(0);
+    delete_mock.assert_calls(0);
+}
+
+#[test]
+fn read_only_config_blocks_writes_reports_in_doctor_and_allows_reads() {
+    let setup = Setup::new();
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+
+    let delete_mock = setup.server.mock(|when, then| {
+        when.method(DELETE).path("/orders/regular/123");
+        then.status(200).body(fixture("order_response.json"));
+    });
+    let orders_list = setup.server.mock(|when, then| {
+        when.method(GET).path("/orders");
+        then.status(200).body(fixture("orders.json"));
+    });
+
+    fs::write(
+        &setup.config,
+        serde_json::to_vec(&json!({
+            "api_root": setup.server.base_url(),
+            "ticker_url": "ws://fixture.invalid",
+            "api_key": "test-key",
+            "access_token": "test-token",
+            "user_id": "AB1234",
+            "app_uuid": "00000000-0000-4000-8000-000000000000",
+            "read_only": true
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let cfg_blocked = setup.run(
+        kite,
+        &["request", "delete", "/orders/regular/123", "--confirm"],
+        true,
+    );
+    assert_eq!(cfg_blocked.status.code(), Some(1));
+    assert_eq!(cfg_blocked.stderr, b"");
+    let cfg_err: Value = serde_json::from_slice(&cfg_blocked.stdout).unwrap();
+    assert_eq!(cfg_err["error"]["type"], "ReadOnlyMode");
+
+    let dry = setup.run(kite, &["request", "post", "/orders/regular"], true);
+    assert_eq!(dry.status.code(), Some(0));
+    let dry_json: Value = serde_json::from_slice(&dry.stdout).unwrap();
+    assert_eq!(dry_json["dry_run"], true);
+
+    let read = setup.run(kite, &["orders", "list"], true);
+    assert_eq!(read.status.code(), Some(0));
+    orders_list.assert_calls(1);
+
+    let doctor_json_out = setup.run(kite, &["doctor", "--no-live"], true);
+    assert_eq!(doctor_json_out.status.code(), Some(0));
+    let doctor_json: Value = serde_json::from_slice(&doctor_json_out.stdout).unwrap();
+    assert_eq!(doctor_json["read_only"], true);
+
+    let doctor_human = setup.run(kite, &["doctor", "--no-live"], false);
+    assert_eq!(doctor_human.status.code(), Some(0));
+    assert!(
+        setup
+            .normalized(&doctor_human.stdout)
+            .contains("Mode      read-only")
+    );
+
+    let config_show_out = setup.run(kite, &["config", "show"], true);
+    assert_eq!(config_show_out.status.code(), Some(0));
+    let config_show: Value = serde_json::from_slice(&config_show_out.stdout).unwrap();
+    assert_eq!(config_show["effective"]["read_only"], true);
+
+    delete_mock.assert_calls(0);
+}

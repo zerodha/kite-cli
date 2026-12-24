@@ -38,6 +38,10 @@ pub struct Cli {
     )]
     pub config: Option<PathBuf>,
 
+    /// Block all state-changing operations locally (cannot be overridden by --confirm).
+    #[arg(long, global = true, help_heading = "Global options")]
+    pub read_only: bool,
+
     /// Subcommand to run. When omitted, `kite` launches the smart default:
     /// login (if needed) then the TUI.
     #[command(subcommand)]

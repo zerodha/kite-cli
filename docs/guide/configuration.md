@@ -35,6 +35,7 @@ Run `kite config path` to print the active configuration path. The file does not
 | `api_key` | User | Kite API key (required only when running a source build without a built-in key) |
 | `api_root` | User | Base REST API URL (required only when running a source build without a built-in URL) |
 | `ticker_url` | User | WebSocket ticker URL (required only when running a source build without a built-in URL) |
+| `read_only` | User | Set to `true` to block all state-changing operations locally (cannot be overridden by `--confirm`) |
 
 Official release binaries embed `api_key`, `api_root`, and `ticker_url` at build time, so release users never need to configure those three fields manually. Source builds require them; see [Getting started — From source](getting-started.md#from-source).
 
@@ -68,6 +69,7 @@ path                    /home/user/.config/kite/config.json
 | `KITE_TICKER_URL` | Override `ticker_url` |
 | `KITE_USER_ID` | Override `user_id` |
 | `KITE_ACCESS_TOKEN` | Override `access_token` (see [`KITE_ACCESS_TOKEN`](#kite_access_token) below) |
+| `KITE_READ_ONLY` | Any value other than empty, `0`, `false`, `no`, or `off` enables read-only mode (see [Read-only mode](#read-only-mode) below) |
 | `NO_COLOR` | Any value (including empty) disables ANSI colour in CLI output |
 | `TERM` | `dumb` disables ANSI colour in CLI output |
 | `COLUMNS` | Override detected terminal width for CLI table formatting |
@@ -93,6 +95,10 @@ When compiling from source with `cargo build` or `cargo install`, these environm
 | `KITE_API_ROOT` | `api_root` |
 | `KITE_DEFAULT_API_KEY` | `api_key` |
 | `KITE_TICKER_URL` | `ticker_url` |
+
+## Read-only mode
+
+Enable read-only mode via `KITE_READ_ONLY=1`, `"read_only": true` in `config.json`, or `kite --read-only`. It is enable-only: every write fails locally with `ReadOnlyMode` even with `--confirm`, while reads and streaming still work. Check with `kite doctor`.
 
 ## Sessions
 

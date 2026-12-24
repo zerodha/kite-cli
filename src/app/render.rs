@@ -1362,10 +1362,14 @@ pub(crate) fn doctor(value: &Value, doc: &mut Doc) {
         )
     };
     checklist(doc, "Release", pass, &detail);
-    doc.blank().fields(vec![
+    let mut fields = vec![
         ("API root", field(value, "api_root")),
         ("Ticker", field(value, "ticker_url")),
-    ]);
+    ];
+    if value["read_only"] == true {
+        fields.push(("Mode", "read-only".into()));
+    }
+    doc.blank().fields(fields);
     doc.blank().line(vec![
         if value["ok"] == true {
             "All checks passed."

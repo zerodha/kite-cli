@@ -11,10 +11,26 @@ impl std::fmt::Display for MissingSession {
 
 impl std::error::Error for MissingSession {}
 
+#[derive(Debug)]
+pub struct ReadOnlyMode;
+
+impl std::fmt::Display for ReadOnlyMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "read-only mode is enabled; state-changing operations are blocked (unset KITE_READ_ONLY, remove \"read_only\" from config.json, and omit --read-only to allow writes)",
+        )
+    }
+}
+
+impl std::error::Error for ReadOnlyMode {}
+
 #[must_use]
 pub fn error_type(err: &anyhow::Error) -> &str {
     if err.downcast_ref::<MissingSession>().is_some() {
         return "MissingSession";
+    }
+    if err.downcast_ref::<ReadOnlyMode>().is_some() {
+        return "ReadOnlyMode";
     }
     if let Some(kite_error) = err.downcast_ref::<Error>() {
         return match kite_error {
@@ -203,5 +219,12 @@ mod tests {
             "could not decode the response from /audit"
         );
         assert!(!super::format_error(&error).contains("DECODE_SENTINEL"));
+    }
+
+    #[test]
+    fn read_only_mode_maps_to_typed_error_name() {
+        let error: anyhow::Error = super::ReadOnlyMode.into();
+        assert_eq!(super::error_type(&error), "ReadOnlyMode");
+        assert!(error.to_string().contains("read-only mode is enabled"));
     }
 }

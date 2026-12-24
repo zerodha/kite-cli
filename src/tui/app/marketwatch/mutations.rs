@@ -162,6 +162,9 @@ impl App {
         else {
             return;
         };
+        if self.read_only_blocked() {
+            return;
+        }
         match self.watch.reorder_row(watch.as_ref(), index, delta) {
             Ok(Some(moved)) => {
                 if let Some((instance, store)) = self.watch_instance_mut(pane) {
@@ -181,6 +184,9 @@ impl App {
     }
 
     pub(in crate::tui::app) fn send_mutation(&mut self, mutation: Mutation, origin: Origin) {
+        if self.read_only_blocked() {
+            return;
+        }
         if let Some(pending) = self.watch.pending() {
             self.toast_error(format!("still {pending}, wait for it to finish"));
             return;

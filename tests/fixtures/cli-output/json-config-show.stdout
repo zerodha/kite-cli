@@ -4,6 +4,7 @@
     "api_key": "test-key",
     "api_root": "http://fixture.invalid",
     "app_uuid": "00000000-0000-4000-8000-000000000000",
+    "read_only": false,
     "ticker_url": "ws://fixture.invalid",
     "user_id": "********"
   },

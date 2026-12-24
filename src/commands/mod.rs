@@ -107,6 +107,7 @@ async fn send_unless_dry_run<T>(
     let value = if confirm.is_dry_run() {
         request
     } else {
+        rt.ensure_writable()?;
         rt.with_session(|api| build(api).raw())
             .await
             .map_err(|error| write_error(error, "check the account state with `kite orders list`, `kite gtt list`, `kite alerts list`, `kite watchlist list`, or `kite portfolio positions` before retrying"))?

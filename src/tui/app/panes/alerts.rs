@@ -121,6 +121,9 @@ impl App {
                             ))));
                     }
                     KeyCode::Char('r') => {
+                        if self.trading_disabled() {
+                            return;
+                        }
                         if self.alert_status_pending.contains(&alert.uuid) {
                             self.toast(ToastLevel::Info, "this alert is already being updated");
                             return;

@@ -1,4 +1,4 @@
-use crate::app::errors::MissingSession;
+use crate::app::errors::{MissingSession, ReadOnlyMode};
 use crate::app::http::user_agent;
 use crate::app_api::trusted::Session;
 use crate::cli::Cli;
@@ -36,6 +36,9 @@ pub struct ConfigFile {
     /// Tokens from earlier logouts that Kite has not confirmed as revoked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub revoke_pending: Vec<String>,
+    /// Block all state-changing operations locally.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
 }
 
 pub const SESSION_FIELDS: [&str; 1] = ["access_token"];
@@ -56,6 +59,7 @@ impl std::fmt::Debug for ConfigFile {
             .field("user_id", &self.user_id)
             .field("access_token", &redacted_option(self.access_token.as_ref()))
             .field("revoke_pending", &self.revoke_pending.len())
+            .field("read_only", &self.read_only)
             .finish()
     }
 }
@@ -70,6 +74,7 @@ fn redacted_option(value: Option<&String>) -> Option<&'static str> {
 pub struct Runtime {
     pub json: bool,
     config: Option<PathBuf>,
+    read_only: bool,
     app_uuid: OnceLock<String>,
 }
 
@@ -83,6 +88,7 @@ pub struct ResolvedCredentials {
     pub api_key: Option<String>,
     pub user_id: Option<String>,
     pub access_token: Option<String>,
+    pub read_only: bool,
 }
 
 impl std::fmt::Debug for ResolvedCredentials {
@@ -96,6 +102,7 @@ impl std::fmt::Debug for ResolvedCredentials {
             .field("api_key", &self.api_key)
             .field("user_id", &self.user_id)
             .field("access_token", &redacted_option(self.access_token.as_ref()))
+            .field("read_only", &self.read_only)
             .finish()
     }
 }
@@ -132,6 +139,7 @@ impl Runtime {
         Self {
             json: cli.json,
             config: cli.config.clone(),
+            read_only: cli.read_only,
             app_uuid: OnceLock::new(),
         }
     }
@@ -247,7 +255,32 @@ impl Runtime {
             api_key: resolve_config_value("KITE_API_KEY", config.api_key, DEFAULT_API_KEY),
             user_id: resolve_config_value("KITE_USER_ID", config.user_id, None),
             access_token: resolve_config_value("KITE_ACCESS_TOKEN", config.access_token, None),
+            read_only: self.read_only || config.read_only || env_bool("KITE_READ_ONLY"),
         })
+    }
+
+    /// Returns whether read-only mode is enabled by `--read-only`,
+    /// `KITE_READ_ONLY`, or `"read_only": true` in `config.json`.
+    ///
+    /// # Errors
+    /// Returns an error if the saved config cannot be loaded.
+    pub fn is_read_only(&self) -> Result<bool> {
+        if self.read_only || env_bool("KITE_READ_ONLY") {
+            return Ok(true);
+        }
+        Ok(self.load_config()?.2.read_only)
+    }
+
+    /// Rejects state-changing operations when read-only mode is enabled.
+    ///
+    /// # Errors
+    /// Returns [`ReadOnlyMode`] when read-only mode is enabled, or an error if
+    /// the saved config cannot be loaded.
+    pub fn ensure_writable(&self) -> Result<()> {
+        if self.is_read_only()? {
+            return Err(ReadOnlyMode.into());
+        }
+        Ok(())
     }
 
     /// # Errors
@@ -354,6 +387,17 @@ pub(crate) fn replace_private_file(
     Ok(())
 }
 
+fn env_bool(env_name: &str) -> bool {
+    env::var(env_name).is_ok_and(|value| {
+        let trimmed = value.trim();
+        !trimmed.is_empty()
+            && trimmed != "0"
+            && !trimmed.eq_ignore_ascii_case("false")
+            && !trimmed.eq_ignore_ascii_case("no")
+            && !trimmed.eq_ignore_ascii_case("off")
+    })
+}
+
 fn resolve_config_value(
     env_name: &str,
     config_value: Option<String>,
@@ -425,6 +469,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(path),
+            read_only: false,
             app_uuid: OnceLock::new(),
         };
         let err = rt.load_config().unwrap_err();
@@ -444,6 +489,7 @@ mod tests {
             app_uuid: None,
             ticker_url: None,
             revoke_pending: vec!["PENDINGSECRET".to_string()],
+            read_only: false,
         };
         let out = format!("{cfg:?}");
         assert!(!out.contains("SECRETVAL123"), "access_token leaked: {out}");
@@ -464,6 +510,7 @@ mod tests {
             api_root: Some("https://example.invalid".to_string()),
             app_uuid: None,
             ticker_url: None,
+            read_only: false,
         };
         let out = format!("{resolved:?}");
         assert!(!out.contains("SECRETVAL123"), "access_token leaked: {out}");
@@ -492,6 +539,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(path.clone()),
+            read_only: false,
             app_uuid: OnceLock::new(),
         };
         let cfg = ConfigFile {
@@ -528,6 +576,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(path.clone()),
+            read_only: false,
             app_uuid: OnceLock::new(),
         };
         let (_, exists, old) = rt.load_config().unwrap();
@@ -595,6 +644,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(dir.0.join("config.json")),
+            read_only: false,
             app_uuid: OnceLock::new(),
         };
         rt.save_config(&ConfigFile {
@@ -623,6 +673,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(path.clone()),
+            read_only: false,
             app_uuid: OnceLock::new(),
         };
         let first = rt.app_uuid().unwrap();
@@ -649,6 +700,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(dir.0.join("config.json")),
+            read_only: false,
             app_uuid: OnceLock::new(),
         };
         let session = Session {
@@ -696,6 +748,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(dir.0.join("config.json")),
+            read_only: false,
             app_uuid: OnceLock::new(),
         };
         rt.save_config(&ConfigFile {
@@ -780,6 +833,7 @@ mod tests {
             access_token: None,
             app_uuid: None,
             ticker_url: None,
+            read_only: false,
         };
         assert_eq!(
             creds.api_root().unwrap_err().to_string(),
@@ -970,6 +1024,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(path.clone()),
+            read_only: false,
             app_uuid: OnceLock::new(),
         };
 
@@ -996,6 +1051,7 @@ mod tests {
                     let rt = Runtime {
                         json: false,
                         config: Some(path),
+                        read_only: false,
                         app_uuid: OnceLock::new(),
                     };
                     for _ in 0..8 {
@@ -1043,5 +1099,76 @@ mod tests {
         );
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "new");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+    }
+
+    #[tokio::test]
+    async fn read_only_is_enabled_by_any_surface_and_preserved_across_session_writes() {
+        let _env = TestEnv::clear().await;
+        let dir = TestDir::new("read-only-mode");
+        let path = dir.0.join("config.json");
+        let rt = Runtime {
+            json: false,
+            config: Some(path.clone()),
+            read_only: false,
+            app_uuid: OnceLock::new(),
+        };
+
+        // Default is writable and omits `read_only` from config.json.
+        assert!(!rt.is_read_only().unwrap());
+        rt.ensure_writable().unwrap();
+        rt.save_session(&Session {
+            user_id: "AB1234".into(),
+            access_token: "tok-1".into(),
+            user_name: None,
+        })
+        .unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved.get("read_only"), None);
+
+        // Enabling in config.json persists across save_session and clear_session.
+        rt.save_config(&ConfigFile {
+            read_only: true,
+            ..ConfigFile::default()
+        })
+        .unwrap();
+        assert!(rt.is_read_only().unwrap());
+        let err = rt.ensure_writable().unwrap_err();
+        assert_eq!(crate::app::errors::error_type(&err), "ReadOnlyMode");
+
+        rt.save_session(&Session {
+            user_id: "AB1234".into(),
+            access_token: "tok-2".into(),
+            user_name: None,
+        })
+        .unwrap();
+        assert!(rt.is_read_only().unwrap());
+        rt.clear_session(vec![]).unwrap();
+        assert!(rt.is_read_only().unwrap());
+
+        // Reset config.json to false and verify KITE_READ_ONLY env parsing.
+        rt.save_config(&ConfigFile::default()).unwrap();
+        for falsy in ["", "0", "false", "FALSE", "no", "off", "  "] {
+            unsafe { std::env::set_var("KITE_READ_ONLY", falsy) };
+            assert!(!rt.is_read_only().unwrap(), "expected falsy for {falsy:?}");
+        }
+        for truthy in ["1", "true", "TRUE", "yes"] {
+            unsafe { std::env::set_var("KITE_READ_ONLY", truthy) };
+            assert!(rt.is_read_only().unwrap(), "expected truthy for {truthy:?}");
+        }
+        unsafe { std::env::remove_var("KITE_READ_ONLY") };
+
+        // CLI flag enables read-only even when config and env are off.
+        let cli_rt = Runtime {
+            json: false,
+            config: Some(path),
+            read_only: true,
+            app_uuid: OnceLock::new(),
+        };
+        assert!(cli_rt.is_read_only().unwrap());
+        assert_eq!(
+            crate::app::errors::error_type(&cli_rt.ensure_writable().unwrap_err()),
+            "ReadOnlyMode"
+        );
     }
 }

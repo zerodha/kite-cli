@@ -121,6 +121,7 @@ async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
     );
 
     app.uuid = rt.app_uuid()?;
+    app.read_only = rt.is_read_only()?;
     let ticker_url =
         url::Url::parse(rt.resolve_credentials()?.ticker_url()?).context("invalid ticker URL")?;
     let in_use = rt.resolve_credentials()?.access_token;

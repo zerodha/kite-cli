@@ -27,9 +27,11 @@
     "KITE_TICKER_URL",
     "KITE_USER_ID",
     "KITE_ACCESS_TOKEN",
-    "KITE_CONFIG"
+    "KITE_CONFIG",
+    "KITE_READ_ONLY"
   ],
   "ok": true,
+  "read_only": false,
   "setup": [],
   "ticker_url": "ws://fixture.invalid",
   "update": {

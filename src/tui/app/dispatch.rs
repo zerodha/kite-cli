@@ -5,7 +5,21 @@ use crate::tui::marketwatch::Mutation;
 use crate::tui::ticket::{ConfirmEffect, PendingAction};
 
 impl App {
+    pub(in crate::tui::app) fn read_only_blocked(&mut self) -> bool {
+        if self.read_only {
+            self.toast(
+                ToastLevel::Error,
+                "read-only mode is enabled; writes are disabled",
+            );
+            return true;
+        }
+        false
+    }
+
     pub(in crate::tui::app) fn trading_disabled(&mut self) -> bool {
+        if self.read_only_blocked() {
+            return true;
+        }
         if self.pending_action {
             self.toast(ToastLevel::Info, "an order action is in flight");
             return true;
@@ -91,5 +105,42 @@ impl App {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::marketwatch::Origin;
+    use super::super::test_support::test_app;
+    use crate::tui::marketwatch::Mutation;
+    use crate::tui::ticket::PendingAction;
+
+    #[test]
+    fn read_only_mode_blocks_tui_writes_and_alerts_and_watchlist_mutations() {
+        let mut app = test_app();
+        app.read_only = true;
+
+        assert!(app.trading_disabled());
+        assert!(
+            app.toasts
+                .back()
+                .is_some_and(|toast| toast.text.contains("read-only mode"))
+        );
+
+        let result = app.dispatch(PendingAction::DeleteGtt { trigger_id: 42 });
+        assert!(result.is_err());
+        assert!(!app.pending_action);
+
+        app.open_alert_form("NSE", "INFY", 408_065, "NSE");
+        assert!(app.modals.is_empty());
+
+        app.send_mutation(
+            Mutation::Create {
+                name: "Blocked".to_string(),
+                weight: 1,
+            },
+            Origin::Command,
+        );
+        assert!(app.watch.pending().is_none());
     }
 }

@@ -324,6 +324,7 @@ pub struct App {
     pub help_max_scroll: Cell<u16>,
     pub modals: Vec<Modal>,
     pub pending_action: bool,
+    pub(in crate::tui) read_only: bool,
 
     preview_seq: u64,
 

@@ -232,6 +232,9 @@ impl App {
         token: u32,
         segment: &str,
     ) {
+        if self.read_only_blocked() {
+            return;
+        }
         let (tick_size, _, _, _) = self.contract_specs(token);
         let attribute = Attribute::LastTradedPrice;
 
@@ -261,6 +264,9 @@ impl App {
     }
 
     pub(in crate::tui::app) fn open_alert_edit(&mut self, alert: &Alert) {
+        if self.read_only_blocked() {
+            return;
+        }
         if alert.rhs_type != AlertRhsType::Constant.to_string() {
             self.toast(
                 ToastLevel::Info,

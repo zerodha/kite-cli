@@ -536,6 +536,7 @@ pub struct Settings {
     pub theme: ThemeSetting,
     pub default_product: Option<String>,
     pub remember_fno_quantity: Option<bool>,
+    pub option_oi_lots: Option<bool>,
     pub chart_interval: Option<String>,
     pub chart_volume: Option<bool>,
     pub chart_indicator: Option<String>,
@@ -842,6 +843,13 @@ pub fn save_positions_grouping(
     save_deep_settings_at(
         path,
         vec![(&["positions_grouping"], serde_json::json!(token))],
+    )
+}
+
+pub fn save_option_oi_lots(path: &Path, enabled: bool) -> Result<(), String> {
+    save_deep_settings_at(
+        path,
+        vec![(&["option_oi_lots"], serde_json::json!(enabled))],
     )
 }
 

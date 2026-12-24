@@ -35,6 +35,7 @@ impl App {
             KeyCode::Char('[') => self.cycle_chain_expiry(pane, -1),
             KeyCode::Char(']') => self.cycle_chain_expiry(pane, 1),
             KeyCode::Char('u') => self.cycle_chain_underlying(pane, 1),
+            KeyCode::Char('o') => self.toggle_chain_oi_lots(),
             KeyCode::Char('/') => {
                 self.modals.push(Modal::Search(SearchState {
                     purpose: SearchPurpose::ChainUnderlying,
@@ -49,6 +50,27 @@ impl App {
             KeyCode::Char('a') => self.open_chain_alert(pane),
             _ => {}
         }
+    }
+
+    fn toggle_chain_oi_lots(&mut self) {
+        self.option_oi_lots = !self.option_oi_lots;
+        if let Some(path) = self.settings_file()
+            && let Err(err) = crate::tui::settings::save_option_oi_lots(&path, self.option_oi_lots)
+        {
+            self.toast(
+                ToastLevel::Error,
+                format!("open interest unit applied but not saved: {err}"),
+            );
+            return;
+        }
+        self.toast(
+            ToastLevel::Info,
+            if self.option_oi_lots {
+                "open interest: lots"
+            } else {
+                "open interest: quantity"
+            },
+        );
     }
 
     pub(in crate::tui::app) fn set_chain_call_focus(&mut self, pane: PaneId, call: bool) {
@@ -312,6 +334,32 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn option_oi_units_toggle_and_persist() {
+        let mut app = test_app();
+        app.set_workspace(Preset::Derivatives);
+        app.set_pane(PaneId::DerivativesChain);
+        let path = std::env::temp_dir().join(format!("kite-option-oi-{}.json", std::process::id()));
+        app.settings_path = Some(path.clone());
+
+        app.on_key(char_key('o'));
+        assert!(app.option_oi_lots);
+        assert_eq!(
+            crate::tui::settings::from_json(&std::fs::read_to_string(&path).unwrap())
+                .option_oi_lots,
+            Some(true)
+        );
+
+        app.on_key(char_key('o'));
+        assert!(!app.option_oi_lots);
+        assert_eq!(
+            crate::tui::settings::from_json(&std::fs::read_to_string(&path).unwrap())
+                .option_oi_lots,
+            Some(false)
+        );
+        std::fs::remove_file(path).unwrap();
     }
 
     /// The Option Chain workspace with a spot, prices on every leg and candles

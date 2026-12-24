@@ -20,6 +20,7 @@ fn empty_and_garbage_yield_defaults() {
         assert_eq!(settings.theme(), Settings::default().theme());
         assert_eq!(settings.chart_interval(), None);
         assert_eq!(settings.default_product_index(), None);
+        assert_eq!(settings.option_oi_lots, None);
         let polls = settings.poll_intervals();
         assert_eq!(polls.orders, Duration::from_secs(5));
         assert_eq!(polls.holdings, Duration::from_secs(30));
@@ -113,6 +114,7 @@ fn settings_writers_update_only_the_explicit_file() {
     super::save_movers_universe(&path, super::MoversUniverse::Nifty100).unwrap();
     super::save_chart_indicator(&path, super::ChartIndicator::Sma).unwrap();
     super::save_positions_grouping(&path, Some(super::PositionGrouping::UnderlyingExpiry)).unwrap();
+    super::save_option_oi_lots(&path, true).unwrap();
     let saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(
@@ -120,7 +122,7 @@ fn settings_writers_update_only_the_explicit_file() {
         json!({
             "unknown": {"keep": 7}, "selected_watch": {"AB1234": "W7"},
             "theme": "dracula", "movers_universe": "nifty100", "chart_indicator": "sma",
-            "positions_grouping": "underlying_expiry"
+            "positions_grouping": "underlying_expiry", "option_oi_lots": true
         })
     );
 }

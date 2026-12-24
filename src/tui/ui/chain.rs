@@ -196,18 +196,23 @@ fn draw_table(
     );
     let call_hdr = if call_focus { "LTP*" } else { "LTP" };
     let put_hdr = if call_focus { "LTP" } else { "LTP*" };
+    let (call_oi, put_oi) = if app.option_oi_lots {
+        ("OI LOTS", "OI LOTS")
+    } else {
+        ("CALL OI", "PUT OI")
+    };
     let table = Table::new(rows, fit_constraints(&fit, &layout))
         .header(
             fit_row(
                 &fit,
                 &[
-                    &|| right("CALL OI"),
+                    &|| right(call_oi),
                     &|| right(call_hdr.to_string()),
                     &|| right("CHG%"),
                     &|| center_styled("STRIKE".to_string(), format::header_style()),
                     &|| right("CHG%"),
                     &|| right(put_hdr.to_string()),
-                    &|| right("PUT OI"),
+                    &|| right(put_oi),
                 ],
             )
             .style(format::header_style()),
@@ -333,9 +338,16 @@ fn chain_rows(
 ) -> Vec<Row<'static>> {
     let dash = || ".".to_string();
     let fmt_price = |value: Option<f64>| value.map_or_else(dash, format::price);
-    let fmt_oi = |value: Option<u64>| {
+    let fmt_oi = |value: Option<u64>, leg: Option<&OptionLeg>| {
         value
             .filter(|oi| *oi > 0)
+            .and_then(|oi| {
+                if app.option_oi_lots {
+                    oi.checked_div(u64::from(leg?.lot_size))
+                } else {
+                    Some(oi)
+                }
+            })
             .map_or_else(dash, format::compact_qty)
     };
     let fmt_pct = |value: Option<f64>| value.map_or_else(dash, cap_chg_pct);
@@ -379,7 +391,7 @@ fn chain_rows(
             let mut widget_row = fit_row(
                 fit,
                 &[
-                    &|| right(fmt_oi(call_tick.and_then(|t| t.oi))),
+                    &|| right(fmt_oi(call_tick.and_then(|t| t.oi), row.call.as_ref())),
                     &|| {
                         right_styled(
                             fmt_price(call_tick.and_then(|t| t.last_price)),
@@ -407,7 +419,7 @@ fn chain_rows(
                             put_ltp_style,
                         )
                     },
-                    &|| right(fmt_oi(put_tick.and_then(|t| t.oi))),
+                    &|| right(fmt_oi(put_tick.and_then(|t| t.oi), row.put.as_ref())),
                 ],
             );
             if is_atm {
@@ -692,6 +704,42 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn open_interest_shows_in_lots_with_its_unit_in_the_header() {
+        let mut app = chain_app();
+        for (token, oi) in [(1000, 1_000), (2000, 20)] {
+            let mut tick = kiteconnect::ticker::Tick::default();
+            tick.instrument_token = token;
+            tick.oi = Some(oi);
+            app.ticks.insert(token, tick);
+        }
+        let shown = |app: &crate::tui::App| {
+            let text = rows(app, 80, 20);
+            let (y, _) = find_once(&text, "24,000");
+            let cells: Vec<String> = text[y]
+                .split_whitespace()
+                .filter(|cell| cell.chars().all(|c| c.is_ascii_digit() || c == ','))
+                .map(str::to_owned)
+                .collect();
+            (cells, text.join("\n"))
+        };
+        let (cells, text) = shown(&app);
+        assert_eq!(cells, ["1,000", "24,000", "20"]);
+        assert!(
+            text.contains("CALL OI") && text.contains("PUT OI"),
+            "{text}"
+        );
+
+        app.option_oi_lots = true;
+        let (cells, text) = shown(&app);
+        assert_eq!(
+            cells,
+            ["20", "24,000", "0"],
+            "less than a lot is not missing"
+        );
+        assert_eq!(text.matches("OI LOTS").count(), 2, "{text}");
     }
 
     #[test]

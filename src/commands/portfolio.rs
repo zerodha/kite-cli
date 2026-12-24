@@ -242,10 +242,15 @@ async fn summary(rt: &Runtime) -> Result<Output> {
     use anyhow::Context;
     use serde_json::json;
 
-    let holdings = rt.with_session(|api| api.holdings().raw()).await?;
-    let positions = rt.with_session(|api| api.positions().raw()).await?;
-    let orders = rt.with_session(|api| api.orders().raw()).await?;
-    let margins = rt.with_session(|api| api.margins().raw()).await?;
+    // The four requests run at once. A failure is reported in this order, as
+    // when they ran one after another.
+    let (holdings, positions, orders, margins) = tokio::join!(
+        rt.with_session(|api| api.holdings().raw()),
+        rt.with_session(|api| api.positions().raw()),
+        rt.with_session(|api| api.orders().raw()),
+        rt.with_session(|api| api.margins().raw()),
+    );
+    let (holdings, positions, orders, margins) = (holdings?, positions?, orders?, margins?);
     let equity = &margins["equity"];
     let available = equity["available"]["live_balance"]
         .as_f64()

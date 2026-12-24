@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- A zoomed TUI pane stays zoomed when you switch workspaces, separately for each workspace. Switching used to restore the split layout.
 - Commands and TUI searches that use the instrument master are much faster. Kite CLI keeps a compact copy, `instruments.bin` (about 15 MB), next to `instruments.json` instead of parsing 100 MB of JSON each time: `kite market search` is 10 to 30 times faster.
 - The daily instrument download takes about 1 second on a busy machine, where it could take 5 seconds or more.
 - TUI charts draw candle bodies to an eighth of a row. Every price used to round to a whole row, so bodies looked too tall and small moves looked alike.

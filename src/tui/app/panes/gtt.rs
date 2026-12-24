@@ -922,12 +922,9 @@ mod tests {
     #[tokio::test]
     async fn a_partly_failed_gtt_batch_is_reported_as_an_error() {
         let mut app = marking_app();
-        app.on_data(DataEvent::GttsDeleted(crate::tui::data::DeleteGttsResult {
-            deleted: vec![11],
-            failures: vec![crate::tui::data::DeleteGttFailure {
-                trigger_id: 12,
-                error: "Trigger not found".into(),
-            }],
+        app.on_data(DataEvent::GttsDeleted(crate::tui::data::BatchResult {
+            done: vec![11],
+            failures: vec![(12, "Trigger not found".into())],
         }));
         let toast = app.toasts().back().expect("a toast");
         assert_eq!(

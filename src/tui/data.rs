@@ -85,74 +85,54 @@ pub struct CancelOrderTarget {
     pub order_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CancelOrderFailure {
-    pub order_id: String,
-    pub error: String,
+/// What happened to a batch that takes one request per row.
+#[derive(Debug, PartialEq, Eq)]
+pub struct BatchResult<K> {
+    pub done: Vec<K>,
+    /// Each row that failed, and why.
+    pub failures: Vec<(K, String)>,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct CancelOrdersResult {
-    pub cancelled_order_ids: Vec<String>,
-    pub failures: Vec<CancelOrderFailure>,
-}
-
-impl CancelOrdersResult {
-    pub fn summary(&self) -> String {
-        let cancelled = self.cancelled_order_ids.len();
-        let cancelled_label = if cancelled == 1 { "order" } else { "orders" };
-        if self.failures.is_empty() {
-            return format!(
-                "{cancelled} {cancelled_label} cancelled: {}",
-                self.cancelled_order_ids.join(", ")
-            );
-        }
-
-        let failed = self.failures.len();
-        let details = self
-            .failures
-            .iter()
-            .map(|failure| format!("{} ({})", failure.order_id, failure.error))
-            .collect::<Vec<_>>()
-            .join("; ");
-        format!("{cancelled} {cancelled_label} cancelled; {failed} failed: {details}")
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeleteGttFailure {
-    pub trigger_id: i64,
-    pub error: String,
-}
-
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct DeleteGttsResult {
-    pub deleted: Vec<i64>,
-    pub failures: Vec<DeleteGttFailure>,
-}
-
-impl DeleteGttsResult {
-    pub fn summary(&self) -> String {
-        let deleted = self.deleted.len();
-        let noun = if deleted == 1 { "GTT" } else { "GTTs" };
-        let ids = |ids: &[i64]| {
-            ids.iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", ")
+impl<K: std::fmt::Display> BatchResult<K> {
+    /// Sends the writes one at a time, 100 ms apart to stay within Kite's rate
+    /// limit. A failure does not stop the rest.
+    async fn of<T>(
+        writes: impl IntoIterator<Item = (K, impl Future<Output = kiteconnect::Result<T>>)>,
+    ) -> Self {
+        let mut result = Self {
+            done: Vec::new(),
+            failures: Vec::new(),
         };
-        if self.failures.is_empty() {
-            return format!("{deleted} {noun} deleted: {}", ids(&self.deleted));
+        let mut writes = writes.into_iter().peekable();
+        while let Some((key, write)) = writes.next() {
+            match write.await.map_err(api_write_err) {
+                Ok(_) => result.done.push(key),
+                Err(error) => result.failures.push((key, error)),
+            }
+            if writes.peek().is_some() {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
         }
-        let details = self
+        result
+    }
+
+    /// Names the rows that failed, or every row when none did.
+    pub fn summary(&self, one: &str, many: &str, verb: &str) -> String {
+        let done = self.done.len();
+        let noun = if done == 1 { one } else { many };
+        if self.failures.is_empty() {
+            let keys: Vec<_> = self.done.iter().map(ToString::to_string).collect();
+            return format!("{done} {noun} {verb}: {}", keys.join(", "));
+        }
+        let details: Vec<_> = self
             .failures
             .iter()
-            .map(|failure| format!("{} ({})", failure.trigger_id, failure.error))
-            .collect::<Vec<_>>()
-            .join("; ");
+            .map(|(key, error)| format!("{key} ({error})"))
+            .collect();
         format!(
-            "{deleted} {noun} deleted; {} failed: {details}",
-            self.failures.len()
+            "{done} {noun} {verb}; {} failed: {}",
+            self.failures.len(),
+            details.join("; ")
         )
     }
 }
@@ -212,11 +192,11 @@ pub enum DataEvent {
     PositionConverted(Result<(), String>),
     HoldingsAuthorised(Result<String, String>),
     ExternalLink(Result<String, String>),
-    OrdersCancelled(CancelOrdersResult),
+    OrdersCancelled(BatchResult<String>),
     GttPlaced(Result<String, String>),
     GttModified(Result<String, String>),
     GttDeleted(Result<String, String>),
-    GttsDeleted(DeleteGttsResult),
+    GttsDeleted(BatchResult<i64>),
     AlertStatusSet {
         uuid: String,
         status: AlertStatus,
@@ -657,26 +637,13 @@ pub fn spawn_delete_gtt(client: KiteConnect, tx: mpsc::Sender<AppEvent>, trigger
     });
 }
 
-/// Kite deletes one GTT per request, so a batch goes one by one, paced like
-/// a batch of order cancellations.
+/// Kite deletes one GTT per request.
 pub fn spawn_delete_gtts(client: KiteConnect, tx: mpsc::Sender<AppEvent>, trigger_ids: Vec<i64>) {
     tokio::spawn(async move {
-        let mut result = DeleteGttsResult::default();
-        let mut trigger_ids = trigger_ids.into_iter().peekable();
-        while let Some(trigger_id) = trigger_ids.next() {
-            match client
-                .delete_gtt(trigger_id)
-                .raw()
-                .await
-                .map_err(api_write_err)
-            {
-                Ok(_) => result.deleted.push(trigger_id),
-                Err(error) => result.failures.push(DeleteGttFailure { trigger_id, error }),
-            }
-            if trigger_ids.peek().is_some() {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        }
+        let deletes = trigger_ids
+            .into_iter()
+            .map(|trigger_id| (trigger_id, client.delete_gtt(trigger_id).raw()));
+        let result = BatchResult::of(deletes).await;
         send(&tx, DataEvent::GttsDeleted(result)).await;
     });
 }
@@ -866,30 +833,17 @@ pub fn spawn_cancel_orders(
     targets: Vec<CancelOrderTarget>,
 ) {
     tokio::spawn(async move {
-        let mut result = CancelOrdersResult::default();
-        let mut targets = targets.into_iter().peekable();
-        while let Some(CancelOrderTarget {
-            variety,
-            order_id,
-            parent_order_id,
-        }) = targets.next()
-        {
-            match client
-                .call(
-                    Request::delete(format!("/orders/{variety}/{order_id}"))
-                        .query(parent_order_id.map(|id| ("parent_order_id", id))),
-                )
-                .raw()
-                .await
-                .map_err(api_write_err)
-            {
-                Ok(_) => result.cancelled_order_ids.push(order_id),
-                Err(error) => result.failures.push(CancelOrderFailure { order_id, error }),
-            }
-            if targets.peek().is_some() {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        }
+        let cancels = targets.into_iter().map(|target| {
+            let CancelOrderTarget {
+                variety,
+                order_id,
+                parent_order_id,
+            } = target;
+            let request = Request::delete(format!("/orders/{variety}/{order_id}"))
+                .query(parent_order_id.map(|id| ("parent_order_id", id)));
+            (order_id, client.call(request).raw())
+        });
+        let result = BatchResult::of(cancels).await;
         send(&tx, DataEvent::OrdersCancelled(result)).await;
     });
 }
@@ -1488,24 +1442,22 @@ mod tests {
     }
 
     #[test]
-    fn cancel_orders_summary_names_partial_failures() {
-        let result = super::CancelOrdersResult {
-            cancelled_order_ids: vec!["OID1".to_string()],
-            failures: vec![
-                super::CancelOrderFailure {
-                    order_id: "OID2".to_string(),
-                    error: "request timed out".to_string(),
-                },
-                super::CancelOrderFailure {
-                    order_id: "OID3".to_string(),
-                    error: "Kite rejected cancellation".to_string(),
-                },
-            ],
+    fn a_batch_summary_names_every_row_or_the_ones_that_failed() {
+        let summary = |done: &[i64], failures: &[(i64, &str)]| {
+            super::BatchResult {
+                done: done.to_vec(),
+                failures: failures
+                    .iter()
+                    .map(|&(key, error)| (key, error.to_string()))
+                    .collect(),
+            }
+            .summary("GTT", "GTTs", "deleted")
         };
-
+        assert_eq!(summary(&[7], &[]), "1 GTT deleted: 7");
+        assert_eq!(summary(&[7, 8], &[]), "2 GTTs deleted: 7, 8");
         assert_eq!(
-            result.summary(),
-            "1 order cancelled; 2 failed: OID2 (request timed out); OID3 (Kite rejected cancellation)"
+            summary(&[7], &[(8, "request timed out"), (9, "Trigger not found")]),
+            "1 GTT deleted; 2 failed: 8 (request timed out); 9 (Trigger not found)"
         );
     }
 
@@ -1807,38 +1759,14 @@ mod tests {
         let DataEvent::GttsDeleted(result) = next_event(&mut rx).await else {
             panic!("a batch reports once");
         };
-        assert_eq!(result.deleted, [11, 13]);
-        assert_eq!(result.failures.len(), 1);
-        assert_eq!(result.failures[0].trigger_id, 12);
-        assert!(
-            result
-                .summary()
-                .starts_with("2 GTTs deleted; 1 failed: 12 ("),
-            "{}",
-            result.summary()
-        );
-        assert!(
-            result.summary().contains("Trigger not found"),
-            "{}",
-            result.summary()
-        );
+        assert_eq!(result.done, [11, 13]);
+        let [(12, error)] = result.failures.as_slice() else {
+            panic!("{:?}", result.failures);
+        };
+        assert!(error.contains("Trigger not found"), "{error}");
         for mock in [first, refused, last] {
             mock.assert_calls_async(1).await;
         }
-    }
-
-    #[test]
-    fn a_gtt_batch_summary_names_every_trigger() {
-        let one = super::DeleteGttsResult {
-            deleted: vec![7],
-            failures: Vec::new(),
-        };
-        assert_eq!(one.summary(), "1 GTT deleted: 7");
-        let two = super::DeleteGttsResult {
-            deleted: vec![7, 8],
-            failures: Vec::new(),
-        };
-        assert_eq!(two.summary(), "2 GTTs deleted: 7, 8");
     }
 
     #[tokio::test]

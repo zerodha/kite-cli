@@ -233,7 +233,7 @@ impl App {
                 } else {
                     ToastLevel::Error
                 };
-                self.toast(level, result.summary());
+                self.toast(level, result.summary("GTT", "GTTs", "deleted"));
                 data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
             }
             DataEvent::MarginPreview { seq, result } => {

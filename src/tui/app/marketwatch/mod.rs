@@ -225,9 +225,13 @@ mod marketwatch_tests {
         app.reconcile_watch();
     }
 
+    /// Applies the next reply. A new row on screen also loads its chart, so
+    /// this passes over candles.
     async fn settle(app: &mut App, events_rx: &mut mpsc::Receiver<AppEvent>) {
-        let event = events_rx.recv().await.expect("a request result");
-        app.on_event(event);
+        settle_until(app, events_rx, |event| {
+            !matches!(event, AppEvent::Data(DataEvent::Candles { .. }))
+        })
+        .await;
     }
 
     async fn settle_until(

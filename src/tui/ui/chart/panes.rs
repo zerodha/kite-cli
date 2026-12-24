@@ -222,6 +222,29 @@ pub(super) fn candle_color(candle: &Candle) -> Color {
     }
 }
 
+/// Eighths of a row up from the bottom of the pane. A price at the middle of a
+/// row is where [`price_to_row`] and the axis labels put it.
+fn price_to_eighth(price: f64, min: f64, max: f64, rows: usize) -> usize {
+    if max <= min {
+        return (rows - 1 - rows / 2) * 8 + 4;
+    }
+    let frac = ((price - min) / (max - min)).clamp(0.0, 1.0);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "clamped price ratio rounds to an eighth of a terminal row"
+    )]
+    let eighth = (frac * (rows as f64 - 1.0) * 8.0).round() as usize + 4;
+    eighth
+}
+
+/// One cell of a candle. Block characters fill a cell from the bottom, so a
+/// body that fills only the top is the block below it with reversed colours.
+///
+/// Only a body as thin as a line can share its cell with a wick. Where a longer
+/// body ends, the wick takes a cell the body barely enters, so that the two
+/// seldom come apart.
 pub(super) fn candle_cell(
     candle: &Candle,
     r: usize,
@@ -229,29 +252,50 @@ pub(super) fn candle_cell(
     max: f64,
     rows: usize,
 ) -> (&'static str, Style) {
-    let high_row = price_to_row(candle.high, min, max, rows);
-    let low_row = price_to_row(candle.low, min, max, rows);
-    let open_row = price_to_row(candle.open, min, max, rows);
-    let close_row = price_to_row(candle.close, min, max, rows);
-    let body_top = open_row.min(close_row);
-    let body_bot = open_row.max(close_row);
-
-    let ch = if r >= body_top && r <= body_bot {
-        #[expect(
-            clippy::float_cmp,
-            reason = "doji glyph requires exactly equal open and close"
-        )]
-        if candle.open == candle.close {
-            DOJI_GLYPH
-        } else {
-            "█"
-        }
-    } else if r >= high_row && r <= low_row {
-        "│"
-    } else {
-        " "
+    let style = Style::default().fg(candle_color(candle));
+    let at = |price| price_to_eighth(price, min, max, rows);
+    let (cell_bot, cell_top) = ((rows - 1 - r) * 8, (rows - r) * 8);
+    let (open, close) = (at(candle.open), at(candle.close));
+    let (body_bot, body_top) = (open.min(close), open.max(close));
+    let (low, high) = (at(candle.low), at(candle.high));
+    let thin = match (high >= cell_top, low <= cell_bot) {
+        (true, true) => "┿",
+        (true, false) => "┷",
+        (false, true) => "┯",
+        (false, false) => DOJI_GLYPH,
     };
-    (ch, Style::default().fg(candle_color(candle)))
+
+    if body_bot == body_top {
+        if (cell_bot..cell_top).contains(&body_bot) {
+            return (thin, style);
+        }
+    } else if body_bot < cell_top && body_top > cell_bot {
+        let (bot, top) = (body_bot.max(cell_bot), body_top.min(cell_top));
+        let sliver = top - bot <= 3 && body_top - body_bot >= 8;
+        if sliver && low <= cell_bot && high >= cell_top {
+            return ("│", style);
+        }
+        return match top - bot {
+            8 => ("█", style),
+            height if bot == cell_bot => (VBLOCKS[height - 1], style),
+            height if top == cell_top => {
+                (VBLOCKS[7 - height], style.add_modifier(Modifier::REVERSED))
+            }
+            // Nothing draws a block that touches neither edge.
+            1 | 2 => (thin, style),
+            _ if bot - cell_bot <= cell_top - top => ("▄", style),
+            _ => ("▀", style),
+        };
+    }
+
+    let (bot, top) = (low.max(cell_bot), high.min(cell_top));
+    let glyph = match top.saturating_sub(bot) {
+        0 => " ",
+        1..=5 if bot == cell_bot => "╷",
+        1..=5 if top == cell_top => "╵",
+        _ => "│",
+    };
+    (glyph, style)
 }
 
 pub(super) fn vbar_cell(
@@ -600,7 +644,7 @@ mod ltp_and_readout_tests {
     }
 
     #[test]
-    fn no_reversed_modifier_anywhere_on_hover() {
+    fn the_hovered_candle_is_not_shown_with_reversed_colours() {
         let candles: Vec<Candle> = (0..10)
             .map(|i| {
                 candle(
@@ -613,14 +657,15 @@ mod ltp_and_readout_tests {
                 )
             })
             .collect();
-        let buffer = render(60, 20, &candles, Some(2), None);
-        assert!(
-            !buffer
+        // A body that fills the top of a cell is reversed with or without a cursor.
+        let reversed = |cursor| {
+            render(60, 20, &candles, cursor, None)
                 .content()
                 .iter()
-                .any(|cell| cell.modifier.contains(Modifier::REVERSED)),
-            "no cell should use the REVERSED modifier for the hover cursor"
-        );
+                .map(|cell| cell.modifier.contains(Modifier::REVERSED))
+                .collect::<Vec<bool>>()
+        };
+        assert_eq!(reversed(Some(2)), reversed(None));
     }
 
     #[test]

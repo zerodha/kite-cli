@@ -161,9 +161,27 @@ pub struct CandleRequests {
     queue: Vec<Pending>,
     inflight: Option<SeriesKey>,
     failed: Vec<SeriesKey>,
+    moved: Option<Instant>,
 }
 
 impl CandleRequests {
+    /// Asks for every chart on screen that has no candles. The first new ones
+    /// after a pause load at once. The ones that follow quickly wait until the
+    /// selection rests, so moving through a list does not load every row.
+    pub fn want_all(&mut self, keys: impl IntoIterator<Item = SeriesKey>, immediate: bool) {
+        let rested = self.moved.is_none_or(|at| at.elapsed() >= DEBOUNCE);
+        let before = self.queue.len();
+        for key in keys {
+            self.want(key, immediate);
+        }
+        if self.queue.len() > before {
+            self.moved = Some(Instant::now());
+            for pending in &mut self.queue[before..] {
+                pending.immediate |= rested;
+            }
+        }
+    }
+
     pub fn want(&mut self, key: SeriesKey, immediate: bool) {
         if immediate {
             self.clear_failure(key);
@@ -249,6 +267,7 @@ impl CandleRequests {
         for pending in &mut self.queue {
             pending.since = settled;
         }
+        self.moved = Some(settled);
     }
 }
 
@@ -407,6 +426,33 @@ mod tests {
         let mut requests = CandleRequests::default();
         requests.want(five, true);
         assert_eq!(requests.take_next(), Some(five), "asked for outright");
+    }
+
+    #[test]
+    fn the_first_want_after_a_rest_loads_at_once_and_the_next_ones_settle() {
+        let mut requests = CandleRequests::default();
+        let [first, second, third, fourth] =
+            [1, 2, 3, 4].map(|token| SeriesKey::new(token, ChartInterval::M5));
+
+        requests.want_all([first, second], false);
+        assert_eq!(requests.take_next(), Some(first));
+        requests.finish(first, true);
+        assert_eq!(
+            requests.take_next(),
+            Some(second),
+            "both charts of one move"
+        );
+        requests.finish(second, true);
+
+        requests.want_all([third], false);
+        assert_eq!(requests.take_next(), None, "a quick second move");
+        requests.want_all([third], false);
+        requests.settle_for_test();
+        assert_eq!(requests.take_next(), Some(third));
+        requests.finish(third, true);
+
+        requests.want_all([fourth], false);
+        assert_eq!(requests.take_next(), Some(fourth), "after a rest");
     }
 
     #[test]

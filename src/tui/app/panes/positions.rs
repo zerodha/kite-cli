@@ -153,6 +153,9 @@ impl App {
             Some(PositionGrouping::Underlying) => Some(PositionGrouping::UnderlyingExpiry),
             Some(PositionGrouping::UnderlyingExpiry) => None,
         };
+        if self.positions_grouping.is_none() {
+            self.positions_groups_collapsed = false;
+        }
         self.regroup_positions();
         self.hit.borrow_mut().invalidate();
         if let Some(path) = self.settings_file()
@@ -181,9 +184,21 @@ impl App {
         (pane == PaneId::PortfolioPositions).then_some(&self.books.portfolio_positions)
     }
 
+    fn toggle_positions_groups_collapsed(&mut self) {
+        if self.position_groups.is_empty() {
+            return;
+        }
+        self.positions_groups_collapsed = !self.positions_groups_collapsed;
+        self.hit.borrow_mut().invalidate();
+    }
+
     pub(in crate::tui::app) fn key_positions(&mut self, pane: PaneId, key: KeyEvent) {
         if key.code == KeyCode::Char('u') {
             self.cycle_positions_grouping();
+            return;
+        }
+        if key.code == KeyCode::Char('U') {
+            self.toggle_positions_groups_collapsed();
             return;
         }
         let Some(position) = self.selected_position_in(pane).cloned() else {
@@ -929,5 +944,44 @@ pub(in crate::tui::app) mod tests {
                 "▶ NFO:EXPIRED25J… NRML        25      100.00      110.00    +9,000.00  +10.00%",
             ]
         );
+    }
+
+    #[test]
+    fn shift_u_collapses_and_expands_position_groups() {
+        let mut app = grouped_app();
+        app.ticks.insert(1, ltp_tick(1, 112.0));
+        let expanded = table(&app);
+        assert_eq!(expanded.len(), 15);
+
+        app.on_key(char_key('U'));
+        assert!(app.positions_groups_collapsed);
+        let collapsed = table(&app);
+        assert!(collapsed.iter().any(|row| row.contains("▸ NIFTY 50 (3)")));
+        assert!(collapsed.iter().any(|row| row.contains("+400.00")));
+        assert!(!collapsed.iter().any(|row| row.contains("NFO:NIFTY25JUL")));
+
+        app.on_key(char_key('u'));
+        assert!(app.positions_groups_collapsed);
+        let collapsed_expiry = table(&app);
+        assert!(
+            collapsed_expiry
+                .iter()
+                .any(|row| row.contains("▸ NIFTY 50 - 17 Jul (2)"))
+        );
+        assert!(
+            !collapsed_expiry
+                .iter()
+                .any(|row| row.contains("NFO:NIFTY25717"))
+        );
+
+        app.on_key(char_key('U'));
+        assert!(!app.positions_groups_collapsed);
+        assert!(table(&app).iter().any(|row| row.contains("NFO:NIFTY25717")));
+
+        // Turning grouping off resets collapsed state.
+        app.on_key(char_key('U'));
+        assert!(app.positions_groups_collapsed);
+        app.on_key(char_key('u'));
+        assert!(!app.positions_groups_collapsed);
     }
 }

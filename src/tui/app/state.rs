@@ -95,6 +95,7 @@ impl App {
             positions: None,
             positions_grouping: settings.positions_grouping(),
             position_groups: crate::positions::PositionGroups::default(),
+            positions_groups_collapsed: false,
             holdings: None,
             holdings_mtf: false,
             holdings_error: None,

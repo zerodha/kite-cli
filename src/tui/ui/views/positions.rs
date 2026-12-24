@@ -236,12 +236,19 @@ fn group_row(
         .collect();
     let span = u16::try_from(spanned.len()).unwrap_or(u16::MAX);
     let width = spanned.iter().sum::<u16>() + layout.spacing * span.saturating_sub(1);
-    let count = format!(" ({})", members.len());
-    let room = usize::from(width).saturating_sub(count.len());
-    let label = if format::display_width(label) > room {
-        format::pad_or_clip(label, room)
+    let prefix = if app.positions_groups_collapsed {
+        "▸ "
     } else {
-        label.to_owned()
+        ""
+    };
+    let count = format!(" ({})", members.len());
+    let room = usize::from(width)
+        .saturating_sub(count.len())
+        .saturating_sub(format::display_width(prefix));
+    let label = if format::display_width(label) > room {
+        format!("{prefix}{}", format::pad_or_clip(label, room))
+    } else {
+        format!("{prefix}{label}")
     };
     let mut cells = vec![
         Cell::from(Line::from(vec![
@@ -293,17 +300,20 @@ fn grouped_rows(
             let label = position_groups.label(group);
             rows.push(group_row(app, label, positions, members, fit, layout));
         }
+        let collapsed = app.positions_groups_collapsed && group.is_some();
         groups.push(GroupRows {
             list,
             drawn: rows.len(),
-            len: members.len(),
+            len: if collapsed { 0 } else { members.len() },
             headed: usize::from(group.is_some()),
         });
-        rows.extend(
-            members
-                .iter()
-                .map(|&i| position_row(app, &positions[i], fit, sym_w)),
-        );
+        if !collapsed {
+            rows.extend(
+                members
+                    .iter()
+                    .map(|&i| position_row(app, &positions[i], fit, sym_w)),
+            );
+        }
         list += members.len();
     }
     (rows, groups)
@@ -377,18 +387,21 @@ pub fn draw_positions_pane(
         )],
     );
     let (rows, groups) = grouped_rows(app, positions, list.display, &fit, &layout);
-    let selected = list.selected.and_then(|selected| {
-        let group = groups
-            .iter()
-            .find(|group| selected < group.list + group.len)?;
-        let row = group.drawn + selected - group.list;
-        if selected == group.list {
-            // Scrolling up to a group's first position shows its header.
-            let top = list.viewport.get().min(row - group.headed);
-            list.viewport.set(top);
-        }
-        Some(row)
-    });
+    let selected = list
+        .selected
+        .filter(|_| !app.positions_groups_collapsed)
+        .and_then(|selected| {
+            let group = groups
+                .iter()
+                .find(|group| selected < group.list + group.len)?;
+            let row = group.drawn + selected - group.list;
+            if selected == group.list {
+                // Scrolling up to a group's first position shows its header.
+                let top = list.viewport.get().min(row - group.headed);
+                list.viewport.set(top);
+            }
+            Some(row)
+        });
 
     let count = rows.len();
     let (header, marked) =

@@ -155,6 +155,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                         "u",
                         "cycle grouping: off, underlying, underlying and expiry",
                     ),
+                    b("U", "collapse / expand all position groups"),
                 ],
             ),
             this_pane_group(),

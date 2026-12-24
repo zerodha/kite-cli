@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Commands and TUI searches that use the instrument master are much faster. Kite CLI keeps a compact copy, `instruments.bin` (about 15 MB), next to `instruments.json` instead of parsing 100 MB of JSON each time: `kite market search` is 10 to 30 times faster.
+- The daily instrument download takes about 1 second on a busy machine, where it could take 5 seconds or more.
+
 ## [0.2.11] - 2026-12-24
 
 ### Added
@@ -17,8 +22,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - `kite orders list --status OPEN` includes orders with a cancellation pending, as the TUI does. They can still execute until the exchange confirms.
-- Commands and TUI searches that use the instrument master are much faster. Kite CLI keeps a compact copy, `instruments.bin` (about 15 MB), next to `instruments.json` instead of parsing 100 MB of JSON each time: `kite market search` is 10 to 30 times faster.
-- The daily instrument download takes about 1 second on a busy machine, where it could take 5 seconds or more.
 
 ### Fixed
 

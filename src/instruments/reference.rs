@@ -277,7 +277,7 @@ fn assert_same_names(store: &InstrumentStore, master: &[Instrument]) {
 #[ignore = "needs a downloaded instrument master; run with --release --ignored"]
 async fn the_real_master_answers_like_the_plain_definition() {
     let path = super::cache_path().unwrap();
-    let store = super::load_store_from_path(&path).await.unwrap();
+    let store = super::cache::load_cached(&path).await.unwrap();
     let master = super::cache::read_instruments(&std::fs::File::open(&path).unwrap()).unwrap();
     assert_eq!(store.len(), master.len());
     for inst in &master {

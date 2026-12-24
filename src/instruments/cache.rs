@@ -33,7 +33,7 @@ pub struct CacheInfo {
 pub async fn load(app_uuid: &str) -> Result<InstrumentStore, String> {
     if let Some(path) = cache_path()
         && cache_is_fresh(&path)
-        && let Ok(store) = load_store_from_path(&path).await
+        && let Ok(store) = load_cached(&path).await
         && !store.is_empty()
     {
         return Ok(store);
@@ -78,7 +78,8 @@ async fn refresh_from(
         let temp_path = temp_path.clone();
         blocking(move || {
             let file = open_master(&temp_path)?;
-            read_json_store(&file).map(|store| (store, file))
+            steady(&file, || read_json_store(&file))
+                .map(|(store, source)| (store, source.map(|_| file)))
         })
         .await
     };
@@ -95,7 +96,8 @@ async fn refresh_from(
     }
     let path = path.to_path_buf();
     blocking(move || {
-        save_table(&path, &file, &mut store);
+        // The rename changed what the file system says about the file.
+        save_table(&path, file.as_ref().and_then(Source::of), &mut store);
         Ok(store)
     })
     .await
@@ -141,6 +143,17 @@ fn read_json_store(file: &File) -> Result<InstrumentStore, String> {
     read_instruments(file).map(InstrumentStore::new)
 }
 
+/// What `read` returns, and what identifies `file` unless it changed meanwhile.
+/// A table saved under the new identity would hide the new contents.
+fn steady<T>(
+    file: &File,
+    read: impl FnOnce() -> Result<T, String>,
+) -> Result<(T, Option<Source>), String> {
+    let before = Source::of(file);
+    let value = read()?;
+    Ok((value, before.filter(|_| before == Source::of(file))))
+}
+
 async fn blocking<T: Send + 'static>(
     task: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
@@ -149,50 +162,55 @@ async fn blocking<T: Send + 'static>(
         .map_err(|err| format!("instrument parse task failed: {err}"))?
 }
 
-/// Load the master at `path` from the table saved beside it. Without one that
-/// matches, parse the JSON and save a table for the next command.
+/// Load a master from any file. This writes nothing beside it.
 ///
 /// # Errors
 /// Returns an error if the file cannot be read or parsed, or the parse task fails.
 pub async fn load_store_from_path(path: &Path) -> Result<InstrumentStore, String> {
+    let path = path.to_path_buf();
+    blocking(move || read_json_store(&open_master(&path)?)).await
+}
+
+/// Load the cached master at `path` from the table saved beside it. Without one
+/// that matches, parse the JSON and save a table for the next command.
+pub(super) async fn load_cached(path: &Path) -> Result<InstrumentStore, String> {
     let path = path.to_path_buf();
     blocking(move || {
         let file = open_master(&path)?;
         if let Some(table) = saved_table(&path, &file) {
             return Ok(InstrumentStore::from_table(table));
         }
-        let mut store = read_json_store(&file)?;
-        save_table(&path, &file, &mut store);
+        let (mut store, source) = steady(&file, || read_json_store(&file))?;
+        save_table(&path, source, &mut store);
         Ok(store)
     })
     .await
 }
 
-/// Only the cached master has a table beside it. Any other path can be a
-/// caller's own file, with an unrelated `.bin` next to it.
-fn table_path(json: &Path) -> Option<PathBuf> {
-    (json.file_name()? == MASTER_FILE).then(|| json.with_extension("bin"))
+fn table_path(json: &Path) -> PathBuf {
+    json.with_extension("bin")
 }
 
 /// The table saved from `file`, the open master at `json`.
 fn saved_table(json: &Path, file: &File) -> Option<Table> {
-    Table::open(&table_path(json)?, Source::of(file)?)
+    Table::open(&table_path(json), Source::of(file)?)
 }
 
-/// Save the table for `file`, the open master at `json`. Loading works without
-/// it, so a failure only costs the next command the time to parse the JSON.
-fn save_table(json: &Path, file: &File, store: &mut InstrumentStore) {
-    let (Some(path), Some(source)) = (table_path(json), Source::of(file)) else {
+/// Save the table for the master at `json`. Loading works without it, so a
+/// failure only costs the next command the time to parse the JSON.
+fn save_table(json: &Path, source: Option<Source>, store: &mut InstrumentStore) {
+    let Some(source) = source else {
         return;
     };
+    let path = table_path(json);
     let sequence = DOWNLOAD_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let temp_path = path.with_extension(format!("bin.{}.{sequence}.tmp", std::process::id()));
-    let saved = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp_path)
-        .and_then(|mut file| store.table_mut().save(&mut file, source))
-        .and_then(|()| std::fs::rename(&temp_path, &path));
+    let Ok(mut file) = File::create_new(&temp_path) else {
+        return;
+    };
+    let saved = store.table_mut().save(&mut file, source);
+    drop(file);
+    let saved = saved.and_then(|()| std::fs::rename(&temp_path, &path));
     if saved.is_err() {
         let _ = std::fs::remove_file(&temp_path);
     }
@@ -287,9 +305,7 @@ pub async fn clear_cache() -> Result<Option<PathBuf>, String> {
     let Some(path) = cache_path() else {
         return Ok(None);
     };
-    if let Some(table) = table_path(&path) {
-        let _ = tokio::fs::remove_file(table).await;
-    }
+    let _ = tokio::fs::remove_file(table_path(&path)).await;
     match tokio::fs::remove_file(&path).await {
         Ok(()) => Ok(Some(path)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -616,9 +632,9 @@ mod tests {
     /// The table beside the master must never outlive it or hide damage.
     #[tokio::test]
     async fn a_saved_table_is_used_only_while_it_matches_the_master() {
-        use super::{Source, Table, load_store_from_path, table_path};
+        use super::{Source, Table, load_cached, table_path};
         let path = test_cache_path();
-        let table = table_path(&path).unwrap();
+        let table = table_path(&path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let write_master = |row: &str, secs: u64| {
             std::fs::write(&path, row).unwrap();
@@ -636,10 +652,7 @@ mod tests {
 
         write_master(&first, 1_000);
         assert!(!table.exists());
-        assert_eq!(
-            read_only_token(&load_store_from_path(&path).await.unwrap()),
-            token
-        );
+        assert_eq!(read_only_token(&load_cached(&path).await.unwrap()), token);
         let saved_by = || Source::of(&std::fs::File::open(&path).unwrap()).unwrap();
         assert_eq!(Table::open(&table, saved_by()).unwrap().len(), 1);
 
@@ -648,22 +661,23 @@ mod tests {
         {
             write_master(&second, 1_000);
             assert_eq!(
-                read_only_token(&load_store_from_path(&path).await.unwrap()),
+                read_only_token(&load_cached(&path).await.unwrap()),
                 token + 1
             );
-            write_master(&first, 1_000);
         }
 
         // A new time alone is a new master.
+        write_master(&first, 1_000);
+        assert_eq!(read_only_token(&load_cached(&path).await.unwrap()), token);
         write_master(&second, 1_001);
         assert_eq!(
-            read_only_token(&load_store_from_path(&path).await.unwrap()),
+            read_only_token(&load_cached(&path).await.unwrap()),
             token + 1
         );
 
         // Any damage falls back to the JSON and repairs the table.
         write_master(&first, 1_002);
-        load_store_from_path(&path).await.unwrap();
+        load_cached(&path).await.unwrap();
         let (saved, source) = (std::fs::read(&table).unwrap(), saved_by());
         for at in 0..saved.len() {
             let mut damaged = saved.clone();
@@ -673,10 +687,7 @@ mod tests {
             std::fs::write(&table, &saved[..at]).unwrap();
             assert!(Table::open(&table, source).is_none(), "cut at {at}");
         }
-        assert_eq!(
-            read_only_token(&load_store_from_path(&path).await.unwrap()),
-            token
-        );
+        assert_eq!(read_only_token(&load_cached(&path).await.unwrap()), token);
         assert_eq!(std::fs::read(&table).unwrap(), saved);
         assert_eq!(
             std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
@@ -688,7 +699,7 @@ mod tests {
     /// One more row and 22 fewer strings fill the same number of bytes.
     #[tokio::test]
     async fn a_header_changed_to_the_same_total_length_is_damage() {
-        use super::{Source, Table, load_store_from_path, table_path};
+        use super::{Source, Table, load_cached, table_path};
         let path = test_cache_path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let rows: Vec<String> = (100..150)
@@ -699,9 +710,9 @@ mod tests {
             })
             .collect();
         std::fs::write(&path, rows.join("\n")).unwrap();
-        assert_eq!(load_store_from_path(&path).await.unwrap().len(), 50);
+        assert_eq!(load_cached(&path).await.unwrap().len(), 50);
 
-        let table = table_path(&path).unwrap();
+        let table = table_path(&path);
         let source = Source::of(&std::fs::File::open(&path).unwrap()).unwrap();
         let mut bytes = std::fs::read(&table).unwrap();
         for (at, delta) in [(28, 1), (32, -22)] {
@@ -715,14 +726,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_file_that_is_not_the_cached_master_gets_no_table() {
-        let path = test_cache_path().with_file_name("portfolio.json");
+    async fn loading_any_other_file_writes_nothing_beside_it() {
+        let path = test_cache_path();
         let other = path.with_extension("bin");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, ROWS[0]).unwrap();
         std::fs::write(&other, "mine").unwrap();
         assert_eq!(super::load_store_from_path(&path).await.unwrap().len(), 1);
         assert_eq!(std::fs::read(&other).unwrap(), b"mine");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_master_changed_while_it_is_read_has_no_identity() {
+        use std::io::Write;
+        let path = test_cache_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, ROWS[0]).unwrap();
+        let file = std::fs::File::open(&path).unwrap();
+        assert!(super::steady(&file, || Ok(())).unwrap().1.is_some());
+        let changed = super::steady(&file, || {
+            let mut other = std::fs::File::options().append(true).open(&path).unwrap();
+            other.write_all(b"\n").unwrap();
+            Ok(())
+        });
+        assert!(changed.unwrap().1.is_none());
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
@@ -801,7 +829,15 @@ mod tests {
         assert_eq!(second.calls_async().await, 1);
         let cached = std::fs::read_to_string(&path).unwrap();
         assert!(cached == ROWS[0] || cached == ROWS[1], "{cached}");
-        assert_eq!(super::load_store_from_path(&path).await.unwrap().len(), 1);
+        // Whichever table was saved last, the answer is the published master.
+        let expected = if cached == ROWS[0] {
+            408_065
+        } else {
+            13_155_586
+        };
+        let store = super::load_cached(&path).await.unwrap();
+        assert_eq!(store.len(), 1);
+        assert!(store.by_token(expected).is_some());
         assert_eq!(
             std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
             2,

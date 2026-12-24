@@ -126,6 +126,9 @@ impl App {
                 self.update_available = Some(notice.latest);
             }
             DataEvent::Gtts(Ok(gtts)) => {
+                self.books
+                    .gtt_marks
+                    .retain(|id| gtts.iter().any(|gtt| gtt.id == *id));
                 self.gtts = Some(gtts);
                 self.gtts_gen += 1;
                 self.reconcile_book(Book::Gtt);
@@ -141,6 +144,9 @@ impl App {
                 self.alerts_applied = sequence;
 
                 let triggered = self.triggers_since_last_fetch(&alerts);
+                self.books
+                    .alert_marks
+                    .retain(|uuid| alerts.iter().any(|alert| alert.uuid == *uuid));
                 self.set_alerts(alerts);
                 self.reconcile_book(Book::Alerts);
                 for message in triggered {
@@ -218,6 +224,20 @@ impl App {
             DataEvent::AlertDeleted(result) => {
                 self.pending_action = false;
                 self.on_alert_result("deleted", None, result);
+            }
+            DataEvent::AlertsDeleted(result) => {
+                self.pending_action = false;
+                self.on_alerts_deleted(result);
+            }
+            DataEvent::GttsDeleted(result) => {
+                self.pending_action = false;
+                let level = if result.failures.is_empty() {
+                    ToastLevel::Success
+                } else {
+                    ToastLevel::Error
+                };
+                self.toast(level, result.summary("GTT", "GTTs", "deleted"));
+                data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
             }
             DataEvent::MarginPreview { seq, result } => {
                 if let Some(Modal::Confirm(state)) = self.modals.last_mut()

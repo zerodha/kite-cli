@@ -84,10 +84,22 @@ pub(in crate::tui::ui) fn confirm_footer(state: &ConfirmState) -> &'static forms
             "delete GTT",
             Destructive
         ),
+        PendingAction::DeleteGtts { .. } => confirm_footer!(
+            "n/Esc keeps the triggers and returns to the list.",
+            "Delete GTTs",
+            "delete GTTs",
+            Destructive
+        ),
         PendingAction::DeleteAlert { .. } => confirm_footer!(
             "n/Esc keeps the alert and returns to the list.",
             "Delete alert",
             "delete alert",
+            Destructive
+        ),
+        PendingAction::DeleteAlerts { .. } => confirm_footer!(
+            "n/Esc keeps the alerts and returns to the list.",
+            "Delete alerts",
+            "delete alerts",
             Destructive
         ),
         PendingAction::DeleteWatchlist { .. } => confirm_footer!(
@@ -206,11 +218,25 @@ fn confirm_copy(state: &ConfirmState) -> ConfirmCopy {
             impact: &["Deletes this stored trigger from your Kite account."],
             wide_note: None,
         },
+        PendingAction::DeleteGtts { .. } => ConfirmCopy {
+            title: confirm(),
+            subtitle: "Sent to Kite | deletes the triggers below",
+            section: "GTTs",
+            impact: &["Deletes these stored triggers from your Kite account, one at a time."],
+            wide_note: None,
+        },
         PendingAction::DeleteAlert { .. } => ConfirmCopy {
             title: confirm(),
             subtitle: "Sent to Kite | deletes the alert below",
             section: "Alert",
             impact: &["Deletes this alert from your Kite account."],
+            wide_note: None,
+        },
+        PendingAction::DeleteAlerts { .. } => ConfirmCopy {
+            title: confirm(),
+            subtitle: "Sent to Kite | deletes the alerts below",
+            section: "Alerts",
+            impact: &["Deletes these alerts from your Kite account in one request."],
             wide_note: None,
         },
         PendingAction::DeleteWatchlist { .. } => ConfirmCopy {

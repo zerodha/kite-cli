@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Collapse and expand all position groups in the TUI with `U` on Positions, to see only each group's P&L and day P&L.
 - See your watchlist groups in the TUI. A watchlist with more than one group shows each group's name above its instruments, as Kite web does.
 - Show open interest in lots in the TUI option chain with `o`. The choice is saved in `tui.json`.
+- Delete several GTTs or alerts at once in the TUI, as Kite web does. Mark rows with `Space`, or all of them with `Ctrl-A`, then press `x` on GTT or `d` on Alerts to review and delete the batch.
 
 ### Changed
 

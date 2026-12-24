@@ -1,3 +1,4 @@
+use super::super::modals::cancellation::batch_review_lines;
 use super::super::{App, Modal, ToastLevel};
 use crate::tui::data::{self, Alert};
 use crate::tui::ticket::{ConfirmState, PendingAction};
@@ -78,6 +79,65 @@ impl App {
             .cached_order(self.alerts_gen, |sort| alerts_order(alerts, sort))
     }
 
+    pub(in crate::tui::app) fn toggle_all_alert_marks(&mut self) {
+        let uuids = self.alert_list().iter().map(alert_key).collect();
+        self.books.alert_marks.toggle_all(uuids);
+    }
+
+    pub fn is_alert_marked(&self, uuid: &str) -> bool {
+        self.books.alert_marks.contains(uuid)
+    }
+
+    /// The marked alerts in the order the pane lists them.
+    pub(in crate::tui::app) fn marked_alerts(&self) -> Vec<Alert> {
+        let alerts = self.alert_list();
+        self.alerts_display_order()
+            .into_iter()
+            .filter_map(|index| alerts.get(index))
+            .filter(|alert| self.is_alert_marked(&alert.uuid))
+            .cloned()
+            .collect()
+    }
+
+    fn open_alert_delete_confirm(&mut self, alert: &Alert) {
+        if self.trading_disabled() {
+            return;
+        }
+        let (uuid, label) = (alert.uuid.clone(), data::alert_label(alert));
+        self.modals
+            .push(Modal::Confirm(Box::new(ConfirmState::plain(
+                "Delete alert".to_string(),
+                vec![
+                    ("Alert".to_string(), label.clone()),
+                    ("Uuid".to_string(), uuid.clone()),
+                ],
+                PendingAction::DeleteAlert { uuid, label },
+            ))));
+    }
+
+    fn open_alerts_delete_confirm(&mut self) {
+        let alerts = self.marked_alerts();
+        if alerts.is_empty() {
+            return;
+        }
+        let lines = batch_review_lines(
+            "Alerts",
+            "Alert",
+            alerts
+                .iter()
+                .map(|alert| format!("{} · {}", alert.name, data::alert_label(alert))),
+        );
+        let noun = if alerts.len() == 1 { "alert" } else { "alerts" };
+        self.modals
+            .push(Modal::Confirm(Box::new(ConfirmState::plain(
+                format!("Delete {} {noun}", alerts.len()),
+                lines,
+                PendingAction::DeleteAlerts {
+                    uuids: alerts.into_iter().map(|alert| alert.uuid).collect(),
+                },
+            ))));
+    }
+
     pub fn alerts_display_row(&self, display: &[usize]) -> usize {
         let alerts = self.alert_list();
         self.books
@@ -98,28 +158,23 @@ impl App {
                 self.toast(ToastLevel::Info, "refreshing…");
             }
             KeyCode::Char('a') => self.open_new_alert_search(),
+            KeyCode::Char(' ') => {
+                if let Some(uuid) = self.selected_alert().map(alert_key) {
+                    self.books.alert_marks.toggle(uuid);
+                }
+            }
+            KeyCode::Char('d') if !self.books.alert_marks.is_empty() => {
+                if !self.trading_disabled() {
+                    self.open_alerts_delete_confirm();
+                }
+            }
             KeyCode::Enter | KeyCode::Char('d' | 'r' | 'e') => {
                 let Some(alert) = self.selected_alert().cloned() else {
                     return;
                 };
                 match key.code {
                     KeyCode::Enter => self.open_alert_history(&alert),
-                    KeyCode::Char('d') => {
-                        let (uuid, label) = (alert.uuid.clone(), data::alert_label(&alert));
-
-                        if self.trading_disabled() {
-                            return;
-                        }
-                        self.modals
-                            .push(Modal::Confirm(Box::new(ConfirmState::plain(
-                                "Delete alert".to_string(),
-                                vec![
-                                    ("Alert".to_string(), label.clone()),
-                                    ("Uuid".to_string(), uuid.clone()),
-                                ],
-                                PendingAction::DeleteAlert { uuid, label },
-                            ))));
-                    }
+                    KeyCode::Char('d') => self.open_alert_delete_confirm(&alert),
                     KeyCode::Char('r') => {
                         if self.alert_status_pending.contains(&alert.uuid) {
                             self.toast(ToastLevel::Info, "this alert is already being updated");
@@ -185,7 +240,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        H, W, ato_alert, char_key, open_and_review, render, server_alert, test_app,
+        H, W, ato_alert, char_key, open_and_review, render, screen, server_alert, test_app,
     };
     use super::super::super::{AlertsSort, App, Modal};
     use super::alerts_order;
@@ -421,5 +476,112 @@ mod tests {
         ] {
             assert_eq!(alerts_order(&flipped, mode), vec![0, 1], "{mode:?}");
         }
+    }
+
+    fn marking_app() -> App {
+        let mut app = test_app();
+        app.set_workspace(crate::tui::workspace::Preset::Orders);
+        app.focus_pane_for_test(PaneId::OrdersAlerts);
+        app.on_data(DataEvent::Alerts {
+            sequence: crate::tui::data::AlertListSequence(1),
+            result: Ok(vec![
+                server_alert("INFY", "NSE", ">=", 1500.0),
+                server_alert("SBIN", "NSE", "<=", 700.0),
+                server_alert("TCS", "NSE", ">=", 4000.0),
+            ]),
+        });
+        app
+    }
+
+    fn ctrl_a() -> crossterm::event::KeyEvent {
+        crossterm::event::KeyEvent::new(
+            crossterm::event::KeyCode::Char('a'),
+            crossterm::event::KeyModifiers::CONTROL,
+        )
+    }
+
+    #[test]
+    fn marked_alerts_are_deleted_in_one_request_after_one_review() {
+        let mut app = marking_app();
+        app.on_key(char_key(' '));
+        app.on_key(char_key('j'));
+        app.on_key(char_key('j'));
+        app.on_key(char_key(' '));
+        app.on_key(char_key('d'));
+        let Some(Modal::Confirm(confirm)) = app.modals.pop() else {
+            panic!("d with marks reviews the batch");
+        };
+        assert_eq!(confirm.title, "Delete 2 alerts");
+        assert_eq!(
+            confirm.lines,
+            vec![
+                ("Alerts".to_string(), "2".to_string()),
+                ("Alert".to_string(), "INFY · NSE:INFY".to_string()),
+                ("Alert".to_string(), "TCS · NSE:TCS".to_string()),
+            ]
+        );
+        assert!(matches!(
+            confirm.action,
+            PendingAction::DeleteAlerts { ref uuids }
+                if *uuids == ["uuid-INFY->=-1500", "uuid-TCS->=-4000"]
+        ));
+    }
+
+    #[test]
+    fn ctrl_a_marks_every_alert_and_then_clears_them() {
+        let mut app = marking_app();
+        app.on_key(ctrl_a());
+        assert!(
+            app.alert_list()
+                .iter()
+                .all(|alert| app.is_alert_marked(&alert.uuid))
+        );
+        assert!(
+            app.modals.is_empty(),
+            "Ctrl-A must not open the new-alert search"
+        );
+        app.on_key(ctrl_a());
+        assert!(
+            !app.alert_list()
+                .iter()
+                .any(|alert| app.is_alert_marked(&alert.uuid))
+        );
+        app.on_key(char_key('d'));
+        let Some(Modal::Confirm(confirm)) = app.modals.pop() else {
+            panic!("d without marks deletes the selected alert");
+        };
+        assert!(matches!(confirm.action, PendingAction::DeleteAlert { .. }));
+    }
+
+    #[test]
+    fn an_alert_that_leaves_the_list_leaves_the_batch() {
+        let mut app = marking_app();
+        app.on_key(ctrl_a());
+        app.on_data(DataEvent::Alerts {
+            sequence: crate::tui::data::AlertListSequence(2),
+            result: Ok(vec![server_alert("TCS", "NSE", ">=", 4000.0)]),
+        });
+        assert!(!app.is_alert_marked("uuid-INFY->=-1500"));
+        assert!(app.is_alert_marked("uuid-TCS->=-4000"));
+    }
+
+    #[test]
+    fn marked_alerts_are_not_deleted_while_trading_is_disabled() {
+        let mut app = marking_app();
+        app.on_key(ctrl_a());
+        app.ws_fatal = Some("access token expired".to_string());
+        app.on_key(char_key('d'));
+        assert!(app.modals.is_empty());
+    }
+
+    #[test]
+    fn the_checkbox_column_appears_once_an_alert_is_marked() {
+        let mut app = marking_app();
+        let before = screen(&app, W, H);
+        assert!(!before.contains("SEL"), "{before}");
+        app.on_key(char_key(' '));
+        let after = screen(&app, W, H);
+        assert!(after.contains("SEL"), "{after}");
+        assert!(after.contains("[x]") && after.contains("[ ]"), "{after}");
     }
 }

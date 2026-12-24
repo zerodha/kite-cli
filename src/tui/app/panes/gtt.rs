@@ -1,3 +1,4 @@
+use super::super::modals::cancellation::batch_review_lines;
 use super::super::{App, Modal, Side, ToastLevel};
 use crate::tui::data::{self, Gtt};
 use crate::tui::ticket::{ConfirmState, PendingAction, tick_price};
@@ -97,8 +98,21 @@ impl App {
     }
 
     pub(in crate::tui::app) fn key_gtt(&mut self, key: KeyEvent) {
-        if !matches!(key.code, KeyCode::Char('x' | 'm')) {
-            return;
+        match key.code {
+            KeyCode::Char(' ') => {
+                if let Some(gtt) = self.selected_gtt() {
+                    self.books.gtt_marks.toggle(gtt.id);
+                }
+                return;
+            }
+            KeyCode::Char('x') if !self.books.gtt_marks.is_empty() => {
+                if !self.trading_disabled() {
+                    self.open_gtts_delete_confirm();
+                }
+                return;
+            }
+            KeyCode::Char('x' | 'm') => {}
+            _ => return,
         }
         let Some(gtt) = self.selected_gtt() else {
             return;
@@ -226,6 +240,58 @@ impl App {
         self.books
             .gtt
             .display_row(display, |i| gtts.get(i).map(gtt_key))
+    }
+
+    pub(in crate::tui::app) fn toggle_all_gtt_marks(&mut self) {
+        let ids = self
+            .gtts
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(gtt_key)
+            .collect();
+        self.books.gtt_marks.toggle_all(ids);
+    }
+
+    pub fn is_gtt_marked(&self, trigger_id: i64) -> bool {
+        self.books.gtt_marks.contains(&trigger_id)
+    }
+
+    /// The marked GTTs in the order the pane lists them.
+    pub(in crate::tui::app) fn marked_gtts(&self) -> Vec<Gtt> {
+        let gtts = self.gtts.as_deref().unwrap_or_default();
+        self.gtts_display_order()
+            .into_iter()
+            .filter_map(|index| gtts.get(index))
+            .filter(|gtt| self.is_gtt_marked(gtt.id))
+            .cloned()
+            .collect()
+    }
+
+    fn open_gtts_delete_confirm(&mut self) {
+        let gtts = self.marked_gtts();
+        if gtts.is_empty() {
+            return;
+        }
+        let lines = batch_review_lines(
+            "GTTs",
+            "GTT",
+            gtts.iter().map(|gtt| {
+                format!(
+                    "{} · {}:{} · {}",
+                    gtt.id, gtt.condition.exchange, gtt.condition.tradingsymbol, gtt.status
+                )
+            }),
+        );
+        let noun = if gtts.len() == 1 { "GTT" } else { "GTTs" };
+        self.modals
+            .push(Modal::Confirm(Box::new(ConfirmState::plain(
+                format!("Delete {} {noun}", gtts.len()),
+                lines,
+                PendingAction::DeleteGtts {
+                    trigger_ids: gtts.iter().map(|gtt| gtt.id).collect(),
+                },
+            ))));
     }
 
     fn selected_gtt(&self) -> Option<Gtt> {
@@ -746,5 +812,125 @@ mod tests {
         app.instruments = Some(Arc::new(InstrumentStore::new(rows)));
         assert_eq!(app.resolve_token("NSE", "NIFTY 50"), 256_265);
         assert_eq!(app.resolve_token("BSE", "NIFTY 50"), 0);
+    }
+
+    fn marking_app() -> App {
+        let mut app = test_app();
+        app.set_workspace(crate::tui::workspace::Preset::Orders);
+        app.focus_pane_for_test(crate::tui::workspace::PaneId::OrdersGtt);
+        app.on_data(DataEvent::Gtts(Ok(vec![
+            gtt(11, "2026-07-22 10:00:00", "active", "INFY", "single"),
+            gtt(12, "2026-07-21 10:00:00", "triggered", "TCS", "single"),
+            gtt(13, "2026-07-20 10:00:00", "active", "SBIN", "two-leg"),
+        ])));
+        app
+    }
+
+    fn ctrl_a() -> KeyEvent {
+        KeyEvent::new(KeyCode::Char('a'), crossterm::event::KeyModifiers::CONTROL)
+    }
+
+    #[test]
+    fn marked_gtts_are_deleted_together_after_one_review() {
+        let mut app = marking_app();
+        app.on_key(char_key(' '));
+        app.on_key(char_key('j'));
+        app.on_key(char_key('j'));
+        app.on_key(char_key(' '));
+        assert!(app.is_gtt_marked(11) && app.is_gtt_marked(13));
+        assert!(!app.is_gtt_marked(12));
+
+        app.on_key(char_key('x'));
+        let Some(Modal::Confirm(confirm)) = app.modals.pop() else {
+            panic!("x with marks reviews the batch");
+        };
+        assert_eq!(confirm.title, "Delete 2 GTTs");
+        assert_eq!(
+            confirm.lines,
+            vec![
+                ("GTTs".to_string(), "2".to_string()),
+                ("GTT".to_string(), "11 · NSE:INFY · active".to_string()),
+                ("GTT".to_string(), "13 · NSE:SBIN · active".to_string()),
+            ]
+        );
+        assert!(matches!(
+            confirm.action,
+            PendingAction::DeleteGtts { ref trigger_ids } if *trigger_ids == [11, 13]
+        ));
+    }
+
+    #[test]
+    fn ctrl_a_marks_every_gtt_and_then_clears_them() {
+        let mut app = marking_app();
+        app.on_key(ctrl_a());
+        assert!([11, 12, 13].iter().all(|id| app.is_gtt_marked(*id)));
+        app.on_key(ctrl_a());
+        assert!(![11, 12, 13].iter().any(|id| app.is_gtt_marked(*id)));
+        app.on_key(char_key('x'));
+        let Some(Modal::Confirm(confirm)) = app.modals.pop() else {
+            panic!("x without marks deletes the selected GTT");
+        };
+        assert!(matches!(
+            confirm.action,
+            PendingAction::DeleteGtt { trigger_id: 11 }
+        ));
+    }
+
+    #[test]
+    fn a_gtt_that_leaves_the_list_leaves_the_batch() {
+        let mut app = marking_app();
+        app.on_key(ctrl_a());
+        app.on_data(DataEvent::Gtts(Ok(vec![gtt(
+            13,
+            "2026-07-20 10:00:00",
+            "active",
+            "SBIN",
+            "two-leg",
+        )])));
+        assert!(!app.is_gtt_marked(11) && !app.is_gtt_marked(12));
+        app.on_key(char_key('x'));
+        let Some(Modal::Confirm(confirm)) = app.modals.pop() else {
+            panic!("the remaining mark is reviewed");
+        };
+        assert!(matches!(
+            confirm.action,
+            PendingAction::DeleteGtts { ref trigger_ids } if *trigger_ids == [13]
+        ));
+        assert_eq!(confirm.title, "Delete 1 GTT");
+    }
+
+    #[test]
+    fn marked_gtts_are_not_deleted_while_trading_is_disabled() {
+        let mut app = marking_app();
+        app.on_key(ctrl_a());
+        app.ws_fatal = Some("access token expired".to_string());
+        app.on_key(char_key('x'));
+        assert!(app.modals.is_empty());
+    }
+
+    #[test]
+    fn the_checkbox_column_appears_once_a_gtt_is_marked() {
+        let mut app = marking_app();
+        let before = screen(&app, W, H);
+        assert!(!before.contains("SEL"), "{before}");
+        app.on_key(char_key(' '));
+        let after = screen(&app, W, H);
+        assert!(after.contains("SEL"), "{after}");
+        assert!(after.contains("[x]") && after.contains("[ ]"), "{after}");
+    }
+
+    #[tokio::test]
+    async fn a_partly_failed_gtt_batch_is_reported_as_an_error() {
+        let mut app = marking_app();
+        app.on_data(DataEvent::GttsDeleted(crate::tui::data::BatchResult {
+            done: vec![11],
+            failures: vec![(12, "Trigger not found".into())],
+        }));
+        let toast = app.toasts().back().expect("a toast");
+        assert_eq!(
+            toast.text,
+            "1 GTT deleted; 1 failed: 12 (Trigger not found)"
+        );
+        assert_eq!(toast.level, crate::tui::app::ToastLevel::Error);
     }
 }

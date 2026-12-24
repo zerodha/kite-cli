@@ -435,7 +435,7 @@ pub(super) fn hints_for(
                 const {
                     &[
                         always(&["Ctrl-K:commands", "Tab:pane", "?:help"]),
-                        act(&["m:modify", "x:delete"]),
+                        act(&["m:modify", "x:delete", "Space:mark", "Ctrl-A:mark all"]),
                         nav(&["j/k:move"]),
                         show(&["S:sort", "r:refresh", "z:zoom", "=:dividers"]),
                         app(&["n:notes", "T:theme", "q:quit"]),
@@ -451,6 +451,8 @@ pub(super) fn hints_for(
                             "a:new",
                             "e:edit",
                             "d:delete",
+                            "Space:mark",
+                            "Ctrl-A:mark all",
                             "Enter:history",
                             "Esc:close history",
                         ]),

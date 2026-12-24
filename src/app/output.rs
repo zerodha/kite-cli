@@ -16,12 +16,14 @@ pub enum Output {
     },
     Text(String, Renderer),
     None,
+    /// The command failed and has already printed why.
+    Failed,
 }
 
 impl Output {
     #[must_use]
     pub fn passed(&self) -> bool {
-        !matches!(self, Self::Check { passed: false, .. })
+        !matches!(self, Self::Check { passed: false, .. } | Self::Failed)
     }
 
     pub fn check(
@@ -67,7 +69,7 @@ fn print_to(
     stderr_term: Term,
 ) -> Result<()> {
     match output {
-        Output::None => {}
+        Output::None | Output::Failed => {}
         Output::Text(text, _) if json_mode => writeln!(writer, "{text}")?,
         Output::Text(text, renderer) => {
             let mut doc = Doc::default();
@@ -100,16 +102,19 @@ fn print_to(
     Ok(())
 }
 
+pub(crate) fn error_payload(err: &anyhow::Error) -> Value {
+    json!({
+        "ok": false,
+        "error": {
+            "type": error_type(err),
+            "message": format_error(err),
+        }
+    })
+}
+
 pub fn print_error(err: &anyhow::Error, json_mode: bool) {
     if json_mode {
-        let payload = json!({
-            "ok": false,
-            "error": {
-                "type": error_type(err),
-                "message": format_error(err),
-            }
-        });
-        let _ = print(Output::Json(payload), true);
+        let _ = print(Output::Json(error_payload(err)), true);
     } else {
         let mut doc = Doc::default();
         render::error(err, &mut doc);

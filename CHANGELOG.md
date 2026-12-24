@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Add group membership and P&L to positions JSON with `--group-by` and `--include-groups`.
 - Generate shell scripts with `kite completions`.
 
+### Changed
+
+- `kite orders list --status OPEN` includes orders with a cancellation pending, as the TUI does. They can still execute until the exchange confirms.
+
 ## [0.2.10] - 2026-12-24
 
 ### Added

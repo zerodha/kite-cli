@@ -118,7 +118,7 @@ Arguments:
 Options:
       --expiry <EXPIRY>    Nearest active expiry or an exact YYYY-MM-DD [default: nearest]
       --strikes <STRIKES>  Number of strikes on each side of ATM (0 to 25) [default: 10]
-      --watch              Repeat every five seconds until interrupted. JSON uses one line per snapshot
+      --watch              Wait five seconds between snapshots, until interrupted. JSON uses one line per snapshot
   -h, --help               Print help
 
 Global options:

@@ -266,8 +266,8 @@ async fn summary(rt: &Runtime) -> Result<Output> {
     }
     let mut pending = 0;
     for order in orders.as_array().context("invalid order book")? {
-        order["status"].as_str().context("missing order status")?;
-        if super::orders::matches_string_field(order, "status", Some("OPEN")) {
+        let status = order["status"].as_str().context("missing order status")?;
+        if crate::orders::is_open_status(status) {
             pending += 1;
         }
     }

@@ -21,7 +21,7 @@ Use an NFO or BFO contract name. The default expiry is the nearest listed date o
 
 Window PCR divides total put open interest by total call open interest across the displayed strikes. Missing OI or a zero denominator gives null. JSON includes both best prices and their spread. Narrow terminals hide some columns.
 
-Watch mode waits five seconds between snapshots and emits one JSON object per line with `--json`. OI change compares each contract to its previous observed OI in this run. The first observation is null. Press Ctrl+C to stop. Restart after the IST date changes.
+Watch mode waits five seconds between snapshots and emits one JSON object per line with `--json`. OI change compares each contract to its previous observed OI in this run. The first observation is null. A failed request ends the watch with exit status 1; with `--json`, the error is the last line. Press Ctrl+C to stop. Restart after the IST date changes.
 
 ## Last price, OHLC, and quote
 

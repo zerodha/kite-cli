@@ -278,7 +278,7 @@ pub enum OptionsCommands {
         /// Number of strikes on each side of ATM (0 to 25).
         #[arg(long, default_value_t=10, value_parser=clap::value_parser!(u8).range(0..=25))]
         strikes: u8,
-        /// Repeat every five seconds until interrupted. JSON uses one line per snapshot.
+        /// Wait five seconds between snapshots, until interrupted. JSON uses one line per snapshot.
         #[arg(long)]
         watch: bool,
     },

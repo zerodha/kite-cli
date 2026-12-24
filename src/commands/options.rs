@@ -21,12 +21,29 @@ pub(super) async fn handle(rt: &Runtime, command: OptionsCommands) -> Result<Out
         strikes,
         watch,
     } = command;
+    match chain(rt, &underlying, &expiry, strikes, watch).await {
+        // Watch mode promises one JSON object per line, errors included.
+        Err(error) if watch && rt.json && !error.is::<io::Error>() => {
+            writeln!(io::stdout().lock(), "{}", output::error_payload(&error))?;
+            Ok(Output::Failed)
+        }
+        result => result,
+    }
+}
+
+async fn chain(
+    rt: &Runtime,
+    underlying: &str,
+    expiry: &str,
+    strikes: u8,
+    watch: bool,
+) -> Result<Output> {
     let name = underlying.trim().to_ascii_uppercase();
     let today = today_ist();
     let store = instruments::load(&rt.app_uuid()?)
         .await
         .map_err(anyhow::Error::msg)?;
-    let exact = (!expiry.eq_ignore_ascii_case("nearest")).then_some(expiry.as_str());
+    let exact = (!expiry.eq_ignore_ascii_case("nearest")).then_some(expiry);
     let chain = store.option_chain(&name, exact, &today);
     let selected = chain
         .expiry

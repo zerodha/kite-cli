@@ -135,9 +135,7 @@ pub fn mf_day_change_pct(row: &MfHolding) -> Option<f64> {
 }
 
 pub fn order_is_open(row: &Order) -> bool {
-    matches!(row.status.as_str(), "OPEN" | "TRIGGER PENDING")
-        || row.status.ends_with("PENDING")
-        || row.status.ends_with("RECEIVED")
+    crate::orders::is_open_status(&row.status)
 }
 
 pub fn order_validity_label(row: &Order) -> String {

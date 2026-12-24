@@ -950,6 +950,20 @@ fn position_groups(
     groups
 }
 
+/// A group's total of `key` for JSON: `None` when no row has a P&L or when a
+/// value it needs is missing, rather than a sum that leaves rows out.
+fn checked_total<'a>(rows: impl IntoIterator<Item = &'a Value>, key: &str) -> Option<f64> {
+    let mut total = None;
+    for row in rows {
+        let open = row["quantity"].as_f64()? != 0.0;
+        if open && row["average_price"].as_f64()? == 0.0 {
+            continue;
+        }
+        *total.get_or_insert(0.0) += row[key].as_f64()?;
+    }
+    total
+}
+
 pub(crate) fn grouped_positions(
     value: &Value,
     store: &InstrumentStore,
@@ -961,9 +975,13 @@ pub(crate) fn grouped_positions(
         position_groups(rows, Some((store, grouping)))
             .into_iter()
             .map(|(group, indices)| {
-                let totals = position_totals(indices.iter().map(|&i| &rows[i]));
-                serde_json::json!({"label": group.map(|g| g.label(year)), "indices":indices,
-                "pnl": totals.map(|t|t.0), "day_pnl": totals.map(|t|t.1)})
+                let total = |key| checked_total(indices.iter().map(|&i| &rows[i]), key);
+                serde_json::json!({
+                    "label": group.map(|g| g.label(year)),
+                    "pnl": total("pnl"),
+                    "day_pnl": total("m2m"),
+                    "indices": indices,
+                })
             })
             .collect::<Vec<_>>()
     };

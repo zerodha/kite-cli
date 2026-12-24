@@ -2403,6 +2403,7 @@ fn open_order_filter_includes_working_statuses() {
         "OPEN",
         "TRIGGER PENDING",
         "MODIFY PENDING",
+        "CANCEL PENDING",
         "AMO REQ RECEIVED",
         "COMPLETE",
         "CANCELLED",
@@ -2420,7 +2421,7 @@ fn open_order_filter_includes_working_statuses() {
     );
     assert_eq!(result.status.code(), Some(0));
     let body: Value = serde_json::from_slice(&result.stdout).unwrap();
-    assert_eq!(body.as_array().unwrap().len(), 4);
+    assert_eq!(body.as_array().unwrap().len(), 5);
     assert!(
         body.as_array()
             .unwrap()
@@ -2792,7 +2793,7 @@ fn portfolio_summary_uses_equity_and_working_orders() {
         ),
         (
             "/orders",
-            json!([{"status":"TRIGGER PENDING"},{"status":"COMPLETE"},{"status":"OPEN"}]),
+            json!([{"status":"TRIGGER PENDING"},{"status":"COMPLETE"},{"status":"CANCEL PENDING"}]),
         ),
         (
             "/user/margins",
@@ -2941,6 +2942,115 @@ fn sensex50_uses_bse_spot_and_paces_decimal_quotes() {
     assert_eq!(data["rows"][0]["call"]["oi"], 1200.0);
     assert_eq!(data["rows"][0]["put"]["oi"], 1500.0);
     assert_eq!(data["window_pcr"], 1.25);
+}
+
+#[test]
+fn a_group_total_is_null_when_a_position_lacks_the_value() {
+    let setup = Setup::new();
+    let cache = setup.cache_path();
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    fs::write(&cache, fixture("instruments.json")).unwrap();
+    // Neither row is in the instrument list, so both are in `Others`.
+    let row = |fields: Value| {
+        let mut row = json!({"instrument_token": 1, "quantity": 1, "average_price": 12});
+        row.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        row
+    };
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/portfolio/positions");
+        then.status(200)
+            .json_body(json!({"status": "success", "data": {
+                "net": [row(json!({"pnl": 53, "m2m": 4})), row(json!({"pnl": -3}))],
+                // An open position without an average price has no P&L to total.
+                "day": [row(json!({"pnl": 10, "m2m": 6})), row(json!({"average_price": 0}))],
+            }}));
+    });
+    let out = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &[
+            "portfolio",
+            "positions",
+            "--group-by",
+            "underlying",
+            "--include-groups",
+        ],
+        true,
+    );
+    assert!(out.status.success(), "{out:?}");
+    let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        data["groups"],
+        json!({
+            "net": [{"label": "Others", "indices": [0, 1], "pnl": 50.0, "day_pnl": null}],
+            "day": [{"label": "Others", "indices": [0, 1], "pnl": 10.0, "day_pnl": 6.0}],
+        })
+    );
+}
+
+#[test]
+fn a_failed_watch_ends_with_the_error_on_its_own_line() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let setup = Setup::new();
+    let cache = setup.cache_path();
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    let leg = json!({
+        "instrument_token": 1, "tradingsymbol": "NIFTY100CE", "name": "NIFTY",
+        "exchange": "NFO", "segment": "NFO-OPT", "instrument_type": "CE", "strike": 100,
+        "expiry_date": "2099-01-01", "lot_size": 50, "tick_size": 0.05
+    });
+    fs::write(cache, json!([leg]).to_string()).unwrap();
+    let calls = AtomicUsize::new(0);
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/quote/ltp");
+        then.respond_with(move |_| {
+            if calls.fetch_add(1, Ordering::SeqCst) > 0 {
+                return HttpMockResponse::builder()
+                    .status(429)
+                    .body(
+                        json!({"status": "error", "message": "Too many requests",
+                            "error_type": "NetworkException"})
+                        .to_string(),
+                    )
+                    .build();
+            }
+            HttpMockResponse::builder()
+                .status(200)
+                .body(
+                    json!({"status": "success", "data": {"NSE:NIFTY 50": {"last_price": 100}}})
+                        .to_string(),
+                )
+                .build()
+        });
+    });
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/quote");
+        then.status(200).json_body(
+            json!({"status": "success", "data": {"NFO:NIFTY100CE": {"oi": 1, "last_price": 5}}}),
+        );
+    });
+    let out = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &["options", "chain", "NIFTY", "--watch"],
+        true,
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let lines: Vec<Value> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["spot"], 100.0);
+    assert_eq!(lines[1]["ok"], false);
+    assert!(
+        lines[1]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Too many requests")
+    );
 }
 
 #[test]

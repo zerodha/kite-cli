@@ -3,7 +3,7 @@ use crate::app::output::Output;
 use crate::app::render;
 use crate::app::runtime::Runtime;
 use crate::cli::OrdersCommands;
-use crate::orders::iceberg_leg_quantity;
+use crate::orders::{iceberg_leg_quantity, is_open_status};
 use crate::util::{
     order_error, order_modify_params, order_place_params, validate_order_modify,
     validate_order_place, wire_value,
@@ -142,7 +142,7 @@ where
     }
 }
 
-pub(super) fn matches_string_field(item: &Value, field: &str, expected: Option<&str>) -> bool {
+fn matches_string_field(item: &Value, field: &str, expected: Option<&str>) -> bool {
     let Some(expected) = expected else {
         return true;
     };
@@ -150,17 +150,7 @@ pub(super) fn matches_string_field(item: &Value, field: &str, expected: Option<&
         .and_then(Value::as_str)
         .is_some_and(|value| {
             if field == "status" && expected.eq_ignore_ascii_case("OPEN") {
-                matches!(
-                    value.to_ascii_uppercase().as_str(),
-                    "OPEN"
-                        | "TRIGGER PENDING"
-                        | "OPEN PENDING"
-                        | "AMO REQ RECEIVED"
-                        | "MODIFY PENDING"
-                        | "VALIDATION PENDING"
-                        | "PUT ORDER REQ RECEIVED"
-                        | "MODIFY VALIDATION PENDING"
-                )
+                is_open_status(value)
             } else {
                 value.eq_ignore_ascii_case(expected)
             }

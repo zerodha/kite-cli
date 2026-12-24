@@ -271,6 +271,8 @@ pub struct App {
     pub(in crate::tui) position_groups: PositionGroups,
     pub holdings: Option<Vec<Holding>>,
     pub holdings_error: Option<String>,
+    /// Whether Portfolio Holdings lists only the MTF part of each holding.
+    holdings_mtf: bool,
 
     pub auctions: Option<Vec<AuctionHolding>>,
     pub bids: bids::State,

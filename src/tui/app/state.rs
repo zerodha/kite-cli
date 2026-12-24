@@ -92,6 +92,7 @@ impl App {
             positions_grouping: settings.positions_grouping(),
             position_groups: crate::positions::PositionGroups::default(),
             holdings: None,
+            holdings_mtf: false,
             holdings_error: None,
             auctions: None,
             bids: bids::State::default(),

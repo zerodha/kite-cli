@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- List only MTF holdings, with their MTF quantity and average price, as Kite web's MTF filter does. Press `u` on the TUI Holdings pane, or pass `--mtf` to `kite portfolio holdings`.
 - `u` on the TUI option chain also cycles to SENSEX and BANKEX.
 
 ### Fixed

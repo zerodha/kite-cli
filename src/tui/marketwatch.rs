@@ -1,6 +1,8 @@
 use crate::tui::instruments::InstrumentStore;
+pub use crate::watchlists::{Catalog, Detail, GroupId, ItemId, Mutation, Summary, WatchId};
+#[cfg(test)]
+pub use crate::watchlists::{Group, Item, Section, WEIGHT_STEP};
 use kiteconnect::KiteConnect;
-use serde::{Deserialize, Deserializer};
 use std::collections::HashMap;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -8,103 +10,7 @@ use tokio::task::JoinHandle;
 mod requests;
 use requests::{apply, fetch_catalog, fetch_detail};
 
-const WEIGHT_STEP: f64 = 0.0001;
-
-const STATIC_REJECTED: &str = "this is a Kite-curated list, edit it in Kite Web first";
-
-macro_rules! server_id {
-    ($name:ident, $doc:literal) => {
-        #[doc = $doc]
-        #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Deserialize)]
-        pub struct $name(#[serde(deserialize_with = "server_id_text")] String);
-
-        impl From<&str> for $name {
-            fn from(value: &str) -> Self {
-                Self(value.to_string())
-            }
-        }
-
-        impl std::fmt::Display for $name {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(&self.0)
-            }
-        }
-    };
-}
-
-server_id!(WatchId, "A marketwatch's server ID.");
-server_id!(GroupId, "A group's server ID, such as `GROUP:default`.");
-server_id!(ItemId, "An item's server ID. Never an instrument token.");
-
-impl WatchId {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl ItemId {
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(transparent)]
-pub struct Catalog {
-    pub sections: Vec<Section>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Section {
-    #[serde(default)]
-    pub items: Vec<Summary>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Summary {
-    pub id: WatchId,
-    #[serde(default, deserialize_with = "null_default")]
-    pub name: String,
-    #[serde(default, deserialize_with = "null_default")]
-    pub is_static: bool,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct Detail {
-    #[serde(default, deserialize_with = "null_default")]
-    pub name: String,
-    #[serde(default, deserialize_with = "null_default")]
-    pub is_static: bool,
-    #[serde(default)]
-    pub groups: Vec<Group>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Group {
-    #[serde(default)]
-    pub id: GroupId,
-    #[serde(default, deserialize_with = "null_default")]
-    pub weight: f64,
-    #[serde(default)]
-    pub items: Vec<Item>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Item {
-    #[serde(default)]
-    pub id: ItemId,
-    #[serde(default, deserialize_with = "null_default")]
-    pub weight: f64,
-    #[serde(default, deserialize_with = "null_default")]
-    pub tradingsymbol: String,
-    #[serde(default, deserialize_with = "null_default")]
-    pub segment: String,
-    #[serde(default, deserialize_with = "null_default")]
-    pub exchange: String,
-    #[serde(default, deserialize_with = "null_default")]
-    pub instrument_token: u32,
-}
-
+/// The order of the rows, which only the TUI changes.
 impl Detail {
     pub fn rows(&self) -> Vec<WatchItem> {
         self.groups
@@ -120,14 +26,6 @@ impl Detail {
                 })
             })
             .collect()
-    }
-
-    pub fn editable(&self) -> Result<(), String> {
-        if self.is_static {
-            Err(STATIC_REJECTED.to_string())
-        } else {
-            Ok(())
-        }
     }
 
     pub fn reorder_form(&self) -> Vec<(String, String)> {
@@ -154,23 +52,6 @@ impl Detail {
             base += len;
         }
         None
-    }
-
-    fn target_group(&self, index: usize) -> Option<&Group> {
-        let mut base = 0;
-        for group in &self.groups {
-            if index < base + group.items.len() {
-                return Some(group);
-            }
-            base += group.items.len();
-        }
-        self.groups.first()
-    }
-}
-
-impl Group {
-    fn append_weight(&self) -> f64 {
-        self.items.last().map_or(self.weight, |item| item.weight) + WEIGHT_STEP
     }
 }
 
@@ -211,112 +92,6 @@ impl WatchItem {
 
     pub fn is_index(&self) -> bool {
         self.segment == "INDICES"
-    }
-}
-
-fn server_id_text<'de, D>(deserializer: D) -> Result<String, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Wire {
-        Text(String),
-        Number(i64),
-    }
-    Ok(match Wire::deserialize(deserializer)? {
-        Wire::Text(text) => text,
-        Wire::Number(number) => number.to_string(),
-    })
-}
-
-fn null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de> + Default,
-{
-    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
-}
-
-#[derive(Debug, Clone)]
-pub enum Mutation {
-    Add {
-        watch: WatchId,
-        exchange: String,
-        tradingsymbol: String,
-        weight: f64,
-        group: GroupId,
-        label: String,
-    },
-    Remove {
-        watch: WatchId,
-        item: ItemId,
-        label: String,
-    },
-    Reorder {
-        watch: WatchId,
-        form: Vec<(String, String)>,
-    },
-    Create {
-        name: String,
-        weight: usize,
-    },
-    Rename {
-        watch: WatchId,
-        name: String,
-    },
-    Delete {
-        watch: WatchId,
-        name: String,
-    },
-}
-
-impl Mutation {
-    pub fn watch(&self) -> Option<&WatchId> {
-        match self {
-            Self::Add { watch, .. }
-            | Self::Remove { watch, .. }
-            | Self::Reorder { watch, .. }
-            | Self::Rename { watch, .. }
-            | Self::Delete { watch, .. } => Some(watch),
-            Self::Create { .. } => None,
-        }
-    }
-
-    pub fn refetches_detail(&self) -> bool {
-        matches!(
-            self,
-            Self::Add { .. } | Self::Remove { .. } | Self::Reorder { .. } | Self::Rename { .. }
-        )
-    }
-
-    pub fn changes_catalog(&self) -> bool {
-        matches!(
-            self,
-            Self::Create { .. } | Self::Rename { .. } | Self::Delete { .. }
-        )
-    }
-
-    pub fn verb(&self) -> &'static str {
-        match self {
-            Self::Add { .. } => "adding",
-            Self::Remove { .. } => "removing",
-            Self::Reorder { .. } => "reordering",
-            Self::Create { .. } => "creating watchlist",
-            Self::Rename { .. } => "renaming watchlist",
-            Self::Delete { .. } => "deleting watchlist",
-        }
-    }
-
-    pub fn done(&self) -> String {
-        match self {
-            Self::Add { label, .. } => format!("added {label}"),
-            Self::Remove { label, .. } => format!("removed {label}"),
-            Self::Reorder { .. } => "watchlist reordered".to_string(),
-            Self::Create { name, .. } => format!("watchlist created: {name}"),
-            Self::Rename { name, .. } => format!("watchlist renamed: {name}"),
-            Self::Delete { name, .. } => format!("watchlist deleted: {name}"),
-        }
     }
 }
 
@@ -730,17 +505,7 @@ impl State {
             .detail()
             .value()
             .ok_or("no watchlist loaded")?;
-        let group = detail
-            .target_group(index)
-            .ok_or("this watchlist has no group to add to")?;
-        Ok(Mutation::Add {
-            watch: id,
-            exchange: exchange.to_string(),
-            tradingsymbol: tradingsymbol.to_string(),
-            weight: group.append_weight(),
-            group: group.id.clone(),
-            label,
-        })
+        detail.add(&id, index, exchange, tradingsymbol, label)
     }
 
     pub fn reorder_row(
@@ -824,28 +589,13 @@ impl State {
     }
 
     pub fn resolve(&self, query: &str) -> Result<Option<WatchId>, String> {
-        if self.catalog.load.value().is_none() {
-            return Err(
-                "watchlists are not available yet; refresh them before creating a list".to_string(),
-            );
-        }
-        let mut named = self
-            .summaries()
-            .filter(|summary| summary.name.eq_ignore_ascii_case(query));
-        if let Some(first) = named.next() {
-            let count = 1 + named.count();
-            return if count == 1 {
-                Ok(Some(first.id.clone()))
-            } else {
-                Err(format!(
-                    "{count} watchlists are named {query}, switch by id"
-                ))
-            };
-        }
-        Ok(self
-            .summaries()
-            .find(|summary| summary.id.as_str() == query)
-            .map(|summary| summary.id.clone()))
+        let catalog = self
+            .catalog
+            .load
+            .value()
+            .ok_or("watchlists are not available yet; refresh them before creating a list")?;
+        let found = catalog.find(query)?;
+        Ok(found.map(|summary| summary.id.clone()))
     }
 
     pub fn cycle(&self, current: Option<&WatchId>, delta: isize) -> Option<WatchId> {
@@ -1145,22 +895,6 @@ mod tests {
     }
 
     #[test]
-    fn append_weight_steps_past_the_last_item_or_the_empty_group() {
-        let detail: Detail = serde_json::from_value(detail_body()).unwrap();
-        assert_eq!(
-            (detail.groups[0].append_weight()).to_bits(),
-            1.0003_f64.to_bits()
-        );
-        let empty = Group {
-            id: GroupId::from("GROUP:new"),
-            weight: 7.0,
-            items: Vec::new(),
-        };
-        assert_eq!(empty.append_weight().to_bits(), 7.0001_f64.to_bits());
-        assert_eq!(format!("{}", 1.0001_f64), "1.0001");
-    }
-
-    #[test]
     fn move_row_stops_at_the_group_boundary() {
         let mut detail: Detail = serde_json::from_value(detail_body()).unwrap();
         assert_eq!(detail.move_row(0, 1), Some(1));
@@ -1178,24 +912,6 @@ mod tests {
         assert_eq!(detail.move_row(2, -1), None);
         assert_eq!(detail.move_row(2, 1), None);
         assert_eq!(detail.move_row(9, 1), None, "out of range is a no-op");
-    }
-
-    #[test]
-    fn add_targets_the_selected_rows_group_then_the_first() {
-        let detail: Detail = serde_json::from_value(detail_body()).unwrap();
-        assert_eq!(
-            detail.target_group(2).map(|group| group.id.clone()),
-            Some(GroupId::from("GROUP:b"))
-        );
-        assert_eq!(
-            detail.target_group(1).map(|group| group.id.clone()),
-            Some(GroupId::from("GROUP:default"))
-        );
-        assert_eq!(
-            detail.target_group(99).map(|group| group.id.clone()),
-            Some(GroupId::from("GROUP:default")),
-            "a selection past the end falls back to the first group"
-        );
     }
 
     #[test]

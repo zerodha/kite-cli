@@ -131,35 +131,6 @@ Human output remains the default when piping. When `stdout` is not a TTY:
 
 Colour is also disabled whenever `NO_COLOR` is set (to any value) or `TERM=dumb`. These settings apply to CLI output only; for TUI themes, see [TUI settings](tui.md#settings-tuijson).
 
-## Watchlist Management
-
-Manage Kite watchlists from scripts:
-
-```bash
-# List all watchlists
-kite watchlist list
-
-# Create a new watchlist
-kite watchlist create "Tech Stocks"
-
-# Add instruments
-kite watchlist add "Tech Stocks" NSE:TCS
-
-# Show contents
-kite watchlist show "Tech Stocks"
-
-# Rename and delete
-kite watchlist rename "Tech Stocks" "IT Stocks"
-kite watchlist delete "IT Stocks"
-```
-
-**Batch operations:**
-```bash
-while read symbol; do
-  kite watchlist add "MyPortfolio" "$symbol"
-done < stocks.txt
-```
-
 ## Streaming JSON
 
 `kite --json stream ticks NSE:INFY --limit 0` (or `--token 408065`) emits newline-delimited JSON—one JSON object per line as each tick arrives—until interrupted or until `--timeout-seconds` elapses. See [Market data — Live ticks](market-data.md#live-ticks).

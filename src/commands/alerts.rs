@@ -197,10 +197,7 @@ async fn resolve_instrument(
     store: &mut Option<InstrumentStore>,
     requested: &str,
 ) -> Result<(String, String)> {
-    let (exchange, symbol) = requested
-        .split_once(':')
-        .filter(|(exchange, symbol)| !exchange.trim().is_empty() && !symbol.trim().is_empty())
-        .with_context(|| format!("expected EXCHANGE:SYMBOL, got `{requested}`"))?;
+    super::split_instrument(requested)?;
     let store = match store {
         Some(store) => store,
         None => store.insert(
@@ -209,11 +206,7 @@ async fn resolve_instrument(
                 .map_err(anyhow::Error::msg)?,
         ),
     };
-    let instrument = store
-        .by_exact_symbol(symbol)
-        .into_iter()
-        .find(|instrument| instrument.exchange.eq_ignore_ascii_case(exchange.trim()))
-        .with_context(|| format!("instrument not found: {requested}"))?;
+    let instrument = super::find_instrument(store, requested)?;
     let exchange = if instrument.is_index() {
         "INDICES"
     } else {

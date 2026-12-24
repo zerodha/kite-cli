@@ -16,6 +16,7 @@ All state-changing trading and API write commands print the exact request they w
 - `gtt place`, `gtt modify`, `gtt delete`
 - `portfolio convert`
 - `alerts create`, `alerts modify`, `alerts enable`, `alerts disable`, `alerts delete`
+- `watchlist create`, `watchlist rename`, `watchlist delete`, `watchlist add`, `watchlist remove`
 - `request post`, `request put`, `request delete`
 
 ### Dry-run rules
@@ -23,7 +24,7 @@ All state-changing trading and API write commands print the exact request they w
 - **Without `--confirm`** — The command prints a preview and exits with code `0`.
 - **With `--confirm`** — The command sends the live request to Kite.
 - **`--dry-run` always takes precedence** — Passing both `--dry-run` and `--confirm` performs a dry run. Use this in scripts to inspect the exact payload that a subsequent `--confirm` run will execute.
-- **Offline previews** — Most dry runs do not read `config.json` and do not require an active session (exceptions that preserve existing server state—such as `gtt modify` without `--type`, `alerts modify`, `alerts enable`, and `alerts disable`—fetch the existing record first and therefore require a session).
+- **Offline previews** — Most dry runs do not read `config.json` and do not require an active session (exceptions that preserve existing server state—such as `gtt modify` without `--type`, `alerts modify`, `alerts enable`, `alerts disable`, and the `watchlist` commands—fetch the existing record first and therefore require a session).
 - **Authentication commands** — `kite auth login` and `kite auth logout` take effect immediately and do not use `--confirm` (see [Getting started — Sign out](getting-started.md#sign-out)).
 
 ### Reading a dry-run preview

@@ -4,12 +4,12 @@
       {
         "id": "W1",
         "is_static": false,
-        "name": "Tech Stocks"
+        "name": "Core"
       },
       {
         "id": "W2",
-        "is_static": false,
-        "name": "Long Term"
+        "is_static": true,
+        "name": "Nifty 50"
       }
     ],
     "name": "Favorites"
@@ -18,8 +18,8 @@
     "items": [
       {
         "id": "W3",
-        "is_static": true,
-        "name": "Default"
+        "is_static": false,
+        "name": "Long term"
       }
     ],
     "name": "Others"

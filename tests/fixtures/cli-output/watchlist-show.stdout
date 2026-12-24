@@ -1,0 +1,5 @@
+Core
+INSTRUMENT         GROUP     TOKEN
+NSE:INFY           Default  408065
+NFO:NIFTY24JANFUT  Default    9999
+NSE:NIFTY 50       Indices  256265

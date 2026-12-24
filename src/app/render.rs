@@ -1420,7 +1420,10 @@ pub(crate) fn upgrade(value: &Value, doc: &mut Doc) {
 }
 
 pub(crate) fn order_summary(value: &Value) -> String {
-    if value.get("tradingsymbol").is_none() || value.get("old_product").is_some() {
+    if value.get("tradingsymbol").is_none()
+        || value.get("transaction_type").is_none()
+        || value.get("old_product").is_some()
+    {
         return String::new();
     }
     let price = value
@@ -1482,7 +1485,10 @@ pub(crate) fn write_result(value: &Value, headline: &str, summary: &str, doc: &m
         ));
     } else if let Some(id) = value.get("trigger_id") {
         doc.fields(vec![("  Trigger ID", scalar(id).into())]);
-    } else if !value.is_boolean() && !value.is_null() {
+    } else if !value.is_boolean()
+        && !value.is_null()
+        && value.as_object().is_none_or(|fields| !fields.is_empty())
+    {
         generic(value, doc);
     }
 }

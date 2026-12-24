@@ -3092,287 +3092,171 @@ fn completions_need_no_session_or_config() {
         );
         assert!(!script.contains("canary_secret"));
     }
+}
 
-// ---------------------------------------------------------------------------
-// Watchlist commands (kite watchlist list|show|create|rename|delete|add|remove)
-// ---------------------------------------------------------------------------
-
-/// Seeds the instrument master cache with the symbols the watchlist tests use.
-fn cache_watchlist_instruments(setup: &Setup) {
-    let cache_path = setup.cache_path();
-    let directory = cache_path.parent().unwrap();
-    fs::create_dir_all(directory).unwrap();
-    let records: Vec<_> = [(2_953_217, "TCS"), (408_065, "INFY"), (9_593_651, "HCL")]
-        .into_iter()
-        .map(|(token, symbol)| {
-            json!({
-                "instrument_token": token,
-                "tradingsymbol": symbol,
-                "name": symbol,
-                "exchange": "NSE",
-                "tick_size": 0.05,
-                "lot_size": 1,
-                "instrument_type": "EQ",
-                "segment": "NSE",
-            })
+fn mount_watchlists(setup: &Setup) {
+    let catalog = json!([
+        {"name": "Favorites", "items": [
+            {"id": "W1", "name": "Core", "is_static": false},
+            {"id": "W2", "name": "Nifty 50", "is_static": true}
+        ]},
+        {"name": "Others", "items": [{"id": "W3", "name": "Long term", "is_static": false}]}
+    ]);
+    let detail = json!({
+        "id": "W1", "name": "Core", "is_static": false,
+        "groups": [
+            {"id": "GROUP:default", "name": "Default", "weight": 1, "items": [
+                {"id": "ITEM:a", "weight": 1.0001, "tradingsymbol": "INFY",
+                 "segment": "NSE", "exchange": "NSE", "instrument_token": 408_065},
+                {"id": "ITEM:b", "weight": 1.0002, "tradingsymbol": "NIFTY24JANFUT",
+                 "segment": "NFO-FUT", "exchange": "NFO", "instrument_token": 9999}
+            ]},
+            {"id": "GROUP:b", "name": "Indices", "weight": 2, "items": [
+                {"id": "ITEM:c", "weight": 2.0001, "tradingsymbol": "NIFTY 50",
+                 "segment": "INDICES", "exchange": "NSE", "instrument_token": 256_265}
+            ]}
+        ]
+    });
+    for (path, data) in [
+        ("/api/marketwatch", catalog),
+        ("/api/marketwatch/W1/items", detail),
+    ] {
+        setup.server.mock(|when, then| {
+            when.method(GET)
+                .path(path)
+                .header("X-Kite-Version", "3.2.0");
+            then.status(200)
+                .json_body(json!({"status": "success", "data": data}));
+        });
+    }
+    let master = setup.cache_path();
+    fs::create_dir_all(master.parent().unwrap()).unwrap();
+    let row = |token: u32, symbol: &str| {
+        json!({
+            "instrument_token": token, "tradingsymbol": symbol, "name": symbol,
+            "exchange": "NSE", "tick_size": 0.05, "lot_size": 1,
+            "instrument_type": "EQ", "segment": "NSE"
         })
-        .collect();
+    };
     fs::write(
-        directory.join("instruments.json"),
-        serde_json::to_vec(&records).unwrap(),
+        master,
+        json!([row(408_065, "INFY"), row(779_521, "SBIN")]).to_string(),
     )
     .unwrap();
 }
 
-/// Mounts the read endpoints the watchlist commands need and returns both mocks.
-fn mount_watchlist_reads(setup: &Setup) -> (httpmock::Mock<'_>, httpmock::Mock<'_>) {
-    let catalog = fixture("watchlist_catalog.json");
-    let detail = fixture("watchlist_detail.json");
-    let catalog_mock = setup.server.mock(|when, then| {
-        when.method(GET)
-            .path("/api/marketwatch")
-            .header("X-Kite-Version", "3.2.0");
-        then.status(200).body(&catalog);
-    });
-    let detail_mock = setup.server.mock(|when, then| {
-        when.method(GET)
-            .path("/api/marketwatch/W1/items")
-            .header("X-Kite-Version", "3.2.0");
-        then.status(200).body(&detail);
-    });
-    (catalog_mock, detail_mock)
+#[test]
+fn watchlists_are_listed_and_shown_with_their_groups() {
+    let setup = Setup::new();
+    mount_watchlists(&setup);
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    for (name, args) in [
+        ("watchlist-list", ["watchlist", "list"].as_slice()),
+        ("watchlist-show", &["watchlist", "show", "core"]),
+    ] {
+        assert_golden(&setup, name, &setup.run(kite, args, false));
+        assert_json_golden(
+            &setup,
+            &format!("json-{name}"),
+            &setup.run(kite, args, true),
+        );
+    }
 }
 
 #[test]
-fn test_watchlist_list() {
-    let setup = Setup::new();
-    let (catalog, _detail) = mount_watchlist_reads(&setup);
-    let human = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "list"],
-        false,
-    );
-    assert_eq!(human.status.code(), Some(0));
-    let text = setup.normalized(&human.stdout);
-    assert!(text.contains("Tech Stocks"), "{text}");
-    assert!(text.contains("Long Term"), "{text}");
-    assert!(text.contains("Default"), "{text}");
-    assert_golden(&setup, "watchlist_list", &human);
-    let wire = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "list"],
-        true,
-    );
-    assert_eq!(wire.status.code(), Some(0));
-    assert_json_golden(&setup, "json-watchlist_list", &wire);
-    catalog.assert_calls(2);
+fn watchlist_writes_are_dry_runs_until_confirmed() {
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    for (args, method, path, body, done) in [
+        (
+            ["create", "Swing"].as_slice(),
+            "POST",
+            "/api/marketwatch",
+            "name=Swing&weight=2",
+            "Watchlist Swing created",
+        ),
+        (
+            &["rename", "core", "CORE"],
+            "PUT",
+            "/api/marketwatch/W1",
+            "name=CORE",
+            "Watchlist Core renamed to CORE",
+        ),
+        (
+            &["delete", "Long term"],
+            "DELETE",
+            "/api/marketwatch/W3",
+            "",
+            "Watchlist Long term deleted",
+        ),
+        (
+            &["add", "Core", "nse:sbin"],
+            "POST",
+            "/api/marketwatch/W1/items",
+            "exchange=NSE&tradingsymbol=SBIN&weight=1.0003&group=GROUP%3Adefault",
+            "NSE:SBIN added to Core",
+        ),
+        // Expired, so the instrument master no longer has it.
+        (
+            &["remove", "Core", "NFO:NIFTY24JANFUT"],
+            "DELETE",
+            "/api/marketwatch/W1/items/ITEM:b",
+            "",
+            "NFO:NIFTY24JANFUT removed from Core",
+        ),
+    ] {
+        let setup = Setup::new();
+        mount_watchlists(&setup);
+        let write = setup.server.mock(|when, then| {
+            let when = when
+                .method(method)
+                .path(path)
+                .header("X-Kite-Version", "3.2.0");
+            if !body.is_empty() {
+                when.body(body);
+            }
+            then.status(200)
+                .json_body(json!({"status": "success", "data": {}}));
+        });
+        let mut args = [&["watchlist"], args].concat();
+        let dry = setup.run(kite, &args, true);
+        let request: Value = serde_json::from_slice(&dry.stdout).unwrap();
+        assert_eq!(request["dry_run"], true, "{args:?}");
+        assert_eq!(request["method"], method);
+        assert_eq!(request["path"], path);
+        write.assert_calls(0);
+
+        args.push("--confirm");
+        let sent = setup.run(kite, &args, false);
+        assert_eq!(setup.normalized(&sent.stdout), format!("✓ {done}\n"));
+        write.assert_calls(1);
+    }
 }
 
 #[test]
-fn test_watchlist_show() {
+fn watchlist_writes_that_would_go_wrong_are_refused() {
     let setup = Setup::new();
-    let (catalog, detail) = mount_watchlist_reads(&setup);
-    let human = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "show", "Tech Stocks"],
-        false,
-    );
-    assert_eq!(human.status.code(), Some(0));
-    let text = setup.normalized(&human.stdout);
-    assert!(text.contains("NSE:TCS"), "{text}");
-    assert!(text.contains("NSE:INFY"), "{text}");
-    assert_golden(&setup, "watchlist_show", &human);
-    let wire = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "show", "Tech Stocks"],
-        true,
-    );
-    assert_eq!(wire.status.code(), Some(0));
-    let value: Value = serde_json::from_slice(&wire.stdout).unwrap();
-    assert_eq!(value["name"], "Tech Stocks");
-    let groups = value["groups"].as_array().unwrap();
-    let items: usize = groups
-        .iter()
-        .map(|group| group["items"].as_array().map_or(0, Vec::len))
-        .sum();
-    assert_eq!(items, 2);
-    assert_json_golden(&setup, "json-watchlist_show", &wire);
-    catalog.assert_calls(2);
-    detail.assert_calls(2);
-}
-
-#[test]
-fn test_watchlist_create() {
-    let setup = Setup::new();
-    let (catalog, _detail) = mount_watchlist_reads(&setup);
-    let write = setup.server.mock(|when, then| {
-        when.method(POST)
-            .path("/api/marketwatch")
-            .header("X-Kite-Version", "3.2.0")
-            .form_urlencoded_tuple("name", "Test List");
-        then.status(200)
-            .body(r#"{"status":"success","data":{"id":"W9"}}"#);
-    });
-    let human = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "create", "Test List"],
-        false,
-    );
-    assert_eq!(human.status.code(), Some(0));
-    let text = setup.normalized(&human.stdout);
-    assert!(text.contains("watchlist created: Test List"), "{text}");
-    assert_golden(&setup, "watchlist_create", &human);
-    let wire = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "create", "Test List"],
-        true,
-    );
-    assert_eq!(wire.status.code(), Some(0));
-    let value: Value = serde_json::from_slice(&wire.stdout).unwrap();
-    assert_eq!(value["id"], "W9");
-    assert_eq!(value["name"], "Test List");
-    assert_json_golden(&setup, "json-watchlist_create", &wire);
-    write.assert_calls(2);
-    catalog.assert_calls(2);
-}
-
-#[test]
-fn test_watchlist_rename() {
-    let setup = Setup::new();
-    let (catalog, _detail) = mount_watchlist_reads(&setup);
-    let write = setup.server.mock(|when, then| {
-        when.method(PUT)
-            .path("/api/marketwatch/W1")
-            .header("X-Kite-Version", "3.2.0")
-            .form_urlencoded_tuple("name", "IT Stocks");
-        then.status(200).body(r#"{"status":"success","data":{}}"#);
-    });
-    let human = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "rename", "Tech Stocks", "IT Stocks"],
-        false,
-    );
-    assert_eq!(human.status.code(), Some(0));
-    let text = setup.normalized(&human.stdout);
-    assert!(
-        text.contains("watchlist renamed: Tech Stocks -> IT Stocks"),
-        "{text}"
-    );
-    assert_golden(&setup, "watchlist_rename", &human);
-    let wire = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "rename", "Tech Stocks", "IT Stocks"],
-        true,
-    );
-    assert_eq!(wire.status.code(), Some(0));
-    let value: Value = serde_json::from_slice(&wire.stdout).unwrap();
-    assert_eq!(value["id"], "W1");
-    assert_eq!(value["name"], "IT Stocks");
-    assert_json_golden(&setup, "json-watchlist_rename", &wire);
-    write.assert_calls(2);
-    catalog.assert_calls(2);
-}
-
-#[test]
-fn test_watchlist_delete() {
-    let setup = Setup::new();
-    let (catalog, _detail) = mount_watchlist_reads(&setup);
-    let write = setup.server.mock(|when, then| {
-        when.method(DELETE)
-            .path("/api/marketwatch/W2")
-            .header("X-Kite-Version", "3.2.0");
-        then.status(200).body(r#"{"status":"success","data":{}}"#);
-    });
-    let human = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "delete", "Long Term"],
-        false,
-    );
-    assert_eq!(human.status.code(), Some(0));
-    let text = setup.normalized(&human.stdout);
-    assert!(text.contains("watchlist deleted: Long Term"), "{text}");
-    assert_golden(&setup, "watchlist_delete", &human);
-    let wire = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "delete", "Long Term"],
-        true,
-    );
-    assert_eq!(wire.status.code(), Some(0));
-    let value: Value = serde_json::from_slice(&wire.stdout).unwrap();
-    assert_eq!(value["id"], "W2");
-    assert_json_golden(&setup, "json-watchlist_delete", &wire);
-    write.assert_calls(2);
-    catalog.assert_calls(2);
-}
-
-#[test]
-fn test_watchlist_add() {
-    let setup = Setup::new();
-    cache_watchlist_instruments(&setup);
-    let (catalog, detail) = mount_watchlist_reads(&setup);
-    let write = setup.server.mock(|when, then| {
-        when.method(POST)
-            .path("/api/marketwatch/W1/items")
-            .header("X-Kite-Version", "3.2.0")
-            .form_urlencoded_tuple("exchange", "NSE")
-            .form_urlencoded_tuple("tradingsymbol", "HCL")
-            .form_urlencoded_tuple("group", "GROUP:default");
-        then.status(200).body(r#"{"status":"success","data":{}}"#);
-    });
-    let human = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "add", "Tech Stocks", "NSE:HCL"],
-        false,
-    );
-    assert_eq!(human.status.code(), Some(0));
-    let text = setup.normalized(&human.stdout);
-    assert!(text.contains("added NSE:HCL to Tech Stocks"), "{text}");
-    assert_golden(&setup, "watchlist_add", &human);
-    let wire = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "add", "Tech Stocks", "NSE:HCL"],
-        true,
-    );
-    assert_eq!(wire.status.code(), Some(0));
-    let value: Value = serde_json::from_slice(&wire.stdout).unwrap();
-    assert_eq!(value["tradingsymbol"], "HCL");
-    assert_eq!(value["exchange"], "NSE");
-    assert_json_golden(&setup, "json-watchlist_add", &wire);
-    write.assert_calls(2);
-    catalog.assert_calls(2);
-    detail.assert_calls(2);
-}
-
-#[test]
-fn test_watchlist_remove() {
-    let setup = Setup::new();
-    cache_watchlist_instruments(&setup);
-    let (catalog, detail) = mount_watchlist_reads(&setup);
-    let write = setup.server.mock(|when, then| {
-        when.method(DELETE)
-            .path("/api/marketwatch/W1/items/ITEM:a")
-            .header("X-Kite-Version", "3.2.0");
-        then.status(200).body(r#"{"status":"success","data":{}}"#);
-    });
-    let human = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "remove", "Tech Stocks", "NSE:TCS"],
-        false,
-    );
-    assert_eq!(human.status.code(), Some(0));
-    let text = setup.normalized(&human.stdout);
-    assert!(text.contains("removed NSE:TCS from Tech Stocks"), "{text}");
-    assert_golden(&setup, "watchlist_remove", &human);
-    let wire = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["watchlist", "remove", "Tech Stocks", "NSE:TCS"],
-        true,
-    );
-    assert_eq!(wire.status.code(), Some(0));
-    let value: Value = serde_json::from_slice(&wire.stdout).unwrap();
-    assert_eq!(value["tradingsymbol"], "TCS");
-    assert_json_golden(&setup, "json-watchlist_remove", &wire);
-    write.assert_calls(2);
-    catalog.assert_calls(2);
-    detail.assert_calls(2);
+    mount_watchlists(&setup);
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    for (args, reason) in [
+        (["delete", "Nifty 50"].as_slice(), "Kite-curated"),
+        (&["add", "W2", "NSE:SBIN"], "Kite-curated"),
+        (&["create", "core"], "already named core"),
+        (&["create", "  "], "needs a name"),
+        (&["rename", "Core", "long term"], "already named long term"),
+        (&["rename", "Core", "Core"], "already named Core"),
+        (&["add", "Core", "NSE:INFY"], "already on Core"),
+        (&["add", "Core", "NSE:NOPE"], "instrument not found"),
+        (&["remove", "Core", "NSE:SBIN"], "not on Core"),
+        (&["remove", "Core", "SBIN"], "expected EXCHANGE:SYMBOL"),
+        (&["show", "Nope"], "no watchlist is named Nope"),
+    ] {
+        let mut full = [&["watchlist"], args].concat();
+        if args[0] != "show" {
+            full.push("--confirm");
+        }
+        let output = setup.run(kite, &full, false);
+        let error = setup.normalized(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {error}");
+        assert!(error.contains(reason), "{args:?}: {error}");
+    }
 }

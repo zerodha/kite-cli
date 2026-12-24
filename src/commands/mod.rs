@@ -18,7 +18,8 @@ mod watchlist;
 use crate::app::output::Output;
 use crate::app::runtime::Runtime;
 use crate::cli::{Cli, Commands, ConfirmArgs, LegacyQuotesCommands, StreamMode, TuiArgs};
-use anyhow::Result;
+use crate::instruments::{Instrument, InstrumentStore};
+use anyhow::{Context, Result};
 use kiteconnect::{Call, KiteConnect};
 use std::io::{self, IsTerminal};
 
@@ -95,8 +96,9 @@ async fn send_unless_dry_run<T>(
     confirm: &ConfirmArgs,
     build: impl Fn(KiteConnect) -> Call<T>,
     action: &str,
-    headline: &'static str,
+    headline: impl Into<String>,
 ) -> Result<Output> {
+    let headline = headline.into();
     let call = build(KiteConnect::builder("dry-run").build()?);
     let request =
         crate::util::dry_run_request(call.request(), &format!("add --confirm to {action}"));
@@ -107,14 +109,32 @@ async fn send_unless_dry_run<T>(
     } else {
         rt.with_session(|api| build(api).raw())
             .await
-            .map_err(|error| write_error(error, "check the account state with `kite orders list`, `kite gtt list`, `kite alerts list`, or `kite portfolio positions` before retrying"))?
+            .map_err(|error| write_error(error, "check the account state with `kite orders list`, `kite gtt list`, `kite alerts list`, `kite watchlist list`, or `kite portfolio positions` before retrying"))?
     };
     Ok(Output::view(value, move |value, doc| {
-        crate::app::render::write_result(value, headline, &summary, doc);
+        crate::app::render::write_result(value, &headline, &summary, doc);
         if form.get("old_product").is_some() && value["dry_run"] != true {
             crate::app::render::generic(&form, doc);
         }
     }))
+}
+
+/// Splits `EXCHANGE:SYMBOL`.
+fn split_instrument(requested: &str) -> Result<(&str, &str)> {
+    requested
+        .split_once(':')
+        .map(|(exchange, symbol)| (exchange.trim(), symbol.trim()))
+        .filter(|(exchange, symbol)| !exchange.is_empty() && !symbol.is_empty())
+        .with_context(|| format!("expected EXCHANGE:SYMBOL, got `{requested}`"))
+}
+
+fn find_instrument<'a>(store: &'a InstrumentStore, requested: &str) -> Result<&'a Instrument> {
+    let (exchange, symbol) = split_instrument(requested)?;
+    store
+        .by_exact_symbol(symbol)
+        .into_iter()
+        .find(|instrument| instrument.exchange.eq_ignore_ascii_case(exchange))
+        .with_context(|| format!("instrument not found: {requested}"))
 }
 
 pub(super) fn write_error(error: anyhow::Error, check: &str) -> anyhow::Error {

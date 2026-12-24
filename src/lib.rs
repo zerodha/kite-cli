@@ -8,3 +8,4 @@ pub mod orders;
 pub mod positions;
 pub mod tui;
 pub mod util;
+mod watchlists;

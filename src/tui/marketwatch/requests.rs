@@ -1,129 +1,43 @@
-use super::{Catalog, Detail, GroupId, ItemId, Mutation, WatchId};
+use super::{Catalog, Detail, Mutation, WatchId};
 use crate::tui::data::api_err;
 use kiteconnect::KiteConnect;
 use kiteconnect::Request;
 use serde::Deserialize;
 
-const MARKETWATCH_VERSION: &str = "3.2.0";
-
 async fn call(client: &KiteConnect, request: Request) -> Result<serde_json::Value, String> {
-    client
-        .call(request.kite_version(MARKETWATCH_VERSION))
-        .raw()
-        .await
-        .map_err(api_err)
+    client.call(request).raw().await.map_err(api_err)
 }
 
 pub async fn fetch_catalog(client: &KiteConnect) -> Result<Catalog, String> {
-    let value = call(client, Request::get("/api/marketwatch")).await?;
+    let value = call(client, Catalog::request()).await?;
     serde_json::from_value(value).map_err(|err| format!("bad marketwatch list payload: {err}"))
 }
 
 pub async fn fetch_detail(client: &KiteConnect, watch: &WatchId) -> Result<Detail, String> {
-    let value = call(client, Request::get(items_path(watch))).await?;
+    let value = call(client, Detail::request(watch)).await?;
     serde_json::from_value(value).map_err(|err| format!("bad marketwatch items payload: {err}"))
 }
 
-async fn add_item(
-    client: &KiteConnect,
-    watch: &WatchId,
-    exchange: &str,
-    tradingsymbol: &str,
-    weight: f64,
-    group: &GroupId,
-) -> Result<(), String> {
-    let form = vec![
-        ("exchange".to_string(), exchange.to_string()),
-        ("tradingsymbol".to_string(), tradingsymbol.to_string()),
-        ("weight".to_string(), weight.to_string()),
-        ("group".to_string(), group.to_string()),
-    ];
-    call(client, Request::post(items_path(watch)).form(form))
-        .await
-        .map(drop)
-}
-
-async fn delete_item(client: &KiteConnect, watch: &WatchId, item: &ItemId) -> Result<(), String> {
-    call(
-        client,
-        Request::delete(format!("{}/{item}", items_path(watch))),
-    )
-    .await
-    .map(drop)
-}
-
-async fn reorder_items(
-    client: &KiteConnect,
-    watch: &WatchId,
-    form: Vec<(String, String)>,
-) -> Result<(), String> {
-    call(client, Request::put(items_path(watch)).form(form))
-        .await
-        .map(drop)
-}
-
-async fn create_watch(client: &KiteConnect, name: &str, weight: usize) -> Result<WatchId, String> {
+/// Sends a change and returns the ID of the watchlist it created, if any.
+pub async fn apply(client: &KiteConnect, mutation: &Mutation) -> Result<Option<WatchId>, String> {
     #[derive(Deserialize)]
     struct Created {
         id: WatchId,
     }
-    let form = vec![
-        ("name".to_string(), name.to_string()),
-        ("weight".to_string(), weight.to_string()),
-    ];
-    let value = call(client, Request::post("/api/marketwatch").form(form)).await?;
+    let value = call(client, mutation.request()).await?;
+    if !matches!(mutation, Mutation::Create { .. }) {
+        return Ok(None);
+    }
     serde_json::from_value::<Created>(value)
-        .map(|created| created.id)
+        .map(|created| Some(created.id))
         .map_err(|err| format!("created watchlist but the server returned no id: {err}"))
 }
 
-async fn rename_watch(client: &KiteConnect, watch: &WatchId, name: &str) -> Result<(), String> {
-    call(
-        client,
-        Request::put(format!("/api/marketwatch/{watch}"))
-            .form(vec![("name".to_string(), name.to_string())]),
-    )
-    .await
-    .map(drop)
-}
-
-async fn delete_watch(client: &KiteConnect, watch: &WatchId) -> Result<(), String> {
-    call(client, Request::delete(format!("/api/marketwatch/{watch}")))
-        .await
-        .map(drop)
-}
-
-fn items_path(watch: &WatchId) -> String {
-    format!("/api/marketwatch/{watch}/items")
-}
-
-pub async fn apply(client: &KiteConnect, mutation: &Mutation) -> Result<Option<WatchId>, String> {
-    match mutation {
-        Mutation::Add {
-            watch,
-            exchange,
-            tradingsymbol,
-            weight,
-            group,
-            ..
-        } => add_item(client, watch, exchange, tradingsymbol, *weight, group)
-            .await
-            .map(|()| None),
-        Mutation::Remove { watch, item, .. } => {
-            delete_item(client, watch, item).await.map(|()| None)
-        }
-        Mutation::Reorder { watch, form } => reorder_items(client, watch, form.clone())
-            .await
-            .map(|()| None),
-        Mutation::Create { name, weight } => create_watch(client, name, *weight).await.map(Some),
-        Mutation::Rename { watch, name } => rename_watch(client, watch, name).await.map(|()| None),
-        Mutation::Delete { watch, .. } => delete_watch(client, watch).await.map(|()| None),
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::tui::marketwatch::tests::{catalog_body, client, detail_body, response};
+    use crate::tui::marketwatch::{GroupId, ItemId};
     use httpmock::prelude::*;
     use serde_json::json;
 
@@ -176,7 +90,7 @@ mod tests {
                 .path("/api/marketwatch/W1/items")
                 .header("Authorization", "token key:token")
                 .header("X-Kite-Version", "3.2.0")
-                .body("exchange=NSE&tradingsymbol=INFY&weight=1.0001&group=GROUP%3Adefault");
+                .body("exchange=NSE&tradingsymbol=WIPRO&weight=1.0003&group=GROUP%3Adefault");
             then.status(200).body(response(&json!({})));
         });
         let remove = server.mock(|when, then| {
@@ -217,28 +131,39 @@ mod tests {
         let watch = WatchId::from("W1");
         let detail: Detail = serde_json::from_value(detail_body()).unwrap();
 
-        add_item(
-            &client,
-            &watch,
-            "NSE",
-            "INFY",
-            detail.groups[0].items.first().unwrap().weight,
-            &GroupId::from("GROUP:default"),
-        )
-        .await
-        .unwrap();
-        delete_item(&client, &watch, &ItemId::from("ITEM:a"))
-            .await
-            .unwrap();
-        reorder_items(&client, &watch, detail.reorder_form())
-            .await
-            .unwrap();
+        let mutations = [
+            detail
+                .add(&watch, 0, "NSE", "WIPRO", "NSE:WIPRO".into())
+                .unwrap(),
+            Mutation::Remove {
+                watch: watch.clone(),
+                item: ItemId::from("ITEM:a"),
+                label: "NSE:INFY".into(),
+            },
+            Mutation::Reorder {
+                watch: watch.clone(),
+                form: detail.reorder_form(),
+            },
+            Mutation::Rename {
+                watch: watch.clone(),
+                name: "Long term".into(),
+            },
+            Mutation::Delete {
+                watch,
+                name: "Core".into(),
+            },
+        ];
+        for mutation in &mutations {
+            assert_eq!(apply(&client, mutation).await.unwrap(), None);
+        }
+        let swing = Mutation::Create {
+            name: "Swing".into(),
+            weight: 2,
+        };
         assert_eq!(
-            create_watch(&client, "Swing", 2).await.unwrap(),
-            WatchId::from("W9")
+            apply(&client, &swing).await.unwrap(),
+            Some(WatchId::from("W9"))
         );
-        rename_watch(&client, &watch, "Long term").await.unwrap();
-        delete_watch(&client, &watch).await.unwrap();
 
         add.assert();
         remove.assert();
@@ -286,16 +211,11 @@ mod tests {
                 .to_string(),
             );
         });
-        let err = add_item(
-            &client(&server),
-            &WatchId::from("W1"),
-            "NSE",
-            "INFY",
-            1.0001,
-            &GroupId::from("GROUP:default"),
-        )
-        .await
-        .unwrap_err();
+        let detail: Detail = serde_json::from_value(detail_body()).unwrap();
+        let add = detail
+            .add(&WatchId::from("W1"), 0, "NSE", "WIPRO", "NSE:WIPRO".into())
+            .unwrap();
+        let err = apply(&client(&server), &add).await.unwrap_err();
         assert!(
             err.contains("Maximum 250 instruments per watchlist."),
             "{err}"
@@ -309,9 +229,11 @@ mod tests {
             when.method(POST).path("/api/marketwatch");
             then.status(200).body(response(&json!({})));
         });
-        let err = create_watch(&client(&server), "Swing", 1)
-            .await
-            .unwrap_err();
+        let swing = Mutation::Create {
+            name: "Swing".into(),
+            weight: 1,
+        };
+        let err = apply(&client(&server), &swing).await.unwrap_err();
         assert!(err.contains("returned no id"), "{err}");
     }
 }

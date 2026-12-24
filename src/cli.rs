@@ -150,8 +150,7 @@ pub enum Commands {
         #[command(subcommand)]
         command: StreamCommands,
     },
-    /// Trading watchlists: list, inspect, create, rename, delete, and manage instruments.
-    #[command(alias = "watch")]
+    /// Watchlists shared with Kite web and the TUI.
     Watchlist {
         #[command(subcommand)]
         command: WatchlistCommands,
@@ -542,43 +541,51 @@ pub enum WatchlistCommands {
     /// List every watchlist on the account.
     #[command(alias = "ls")]
     List,
-    /// Show the instruments in one watchlist, by name or id.
+    /// Show the instruments in one watchlist.
     Show {
-        /// Watchlist name or id, for example `Core` or `W1`.
-        name: String,
+        /// Watchlist name or ID.
+        watchlist: String,
     },
-    /// Create a new watchlist.
+    /// Create a watchlist.
     Create {
-        /// Name for the new watchlist.
+        /// Name of the new watchlist.
         name: String,
+        #[command(flatten)]
+        confirm: ConfirmArgs,
     },
     /// Rename a watchlist.
     Rename {
-        /// Current watchlist name or id.
-        old: String,
-        /// New name for the watchlist.
-        new: String,
-    },
-    /// Delete a watchlist and its instruments.
-    Delete {
-        /// Watchlist name or id.
+        /// Watchlist name or ID.
+        watchlist: String,
+        /// New name.
         name: String,
+        #[command(flatten)]
+        confirm: ConfirmArgs,
     },
-    /// Add one instrument to a watchlist. Instruments are matched case-insensitively.
-    #[command(alias = "insert")]
+    /// Delete a watchlist and everything on it.
+    Delete {
+        /// Watchlist name or ID.
+        watchlist: String,
+        #[command(flatten)]
+        confirm: ConfirmArgs,
+    },
+    /// Add an instrument to a watchlist's first group.
     Add {
-        /// Watchlist name or id.
+        /// Watchlist name or ID.
         watchlist: String,
-        /// Instrument in EXCHANGE:SYMBOL form, for example NSE:INFY.
+        /// Instrument as EXCHANGE:SYMBOL, for example NSE:INFY.
         instrument: String,
+        #[command(flatten)]
+        confirm: ConfirmArgs,
     },
-    /// Remove one instrument from a watchlist. Instruments are matched case-insensitively.
-    #[command(alias = "rm")]
+    /// Remove an instrument from a watchlist.
     Remove {
-        /// Watchlist name or id.
+        /// Watchlist name or ID.
         watchlist: String,
-        /// Instrument in EXCHANGE:SYMBOL form, for example NSE:INFY.
+        /// Instrument as EXCHANGE:SYMBOL, for example NSE:INFY.
         instrument: String,
+        #[command(flatten)]
+        confirm: ConfirmArgs,
     },
 }
 

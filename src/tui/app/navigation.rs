@@ -604,7 +604,7 @@ pub(in crate::tui::app) mod tests {
             "a re-rank under an open ticket does not retarget it"
         );
 
-        app.set_chain_underlying_to(PaneId::DerivativesChain, "BANKNIFTY".to_string());
+        app.set_chain_underlying_to(PaneId::DerivativesChain, "BANKNIFTY".to_string(), None);
         let Some(Modal::Ticket(ticket)) = app.modals.last() else {
             panic!("the ticket is still open");
         };

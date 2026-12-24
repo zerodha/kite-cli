@@ -185,7 +185,7 @@ The default workspace at session start. It is strictly read-only.
 
 Builds a call/put strike ladder for a single underlying and expiry using the cached instrument master (requiring no extra HTTP calls to build the ladder).
 
-- **Select underlying:** Press `u` to cycle through built-in index underlyings (`NIFTY`, `BANKNIFTY`, `FINNIFTY`, `MIDCPNIFTY`, `SENSEX`, `BANKEX`). Press `/` to search for any F&O stock underlying; if the chosen instrument has no option contracts, the TUI notifies you and keeps the current chain.
+- **Select underlying:** Press `u` to cycle through built-in index underlyings (`NIFTY`, `BANKNIFTY`, `FINNIFTY`, `MIDCPNIFTY`, `SENSEX`, `BANKEX`). Press `/` to search for any F&O stock underlying; if the chosen instrument has no option contracts, the TUI notifies you and keeps the current chain. MCX and NCO list options under the same names, so for commodities the chain shows the exchange of the contract you pick, such as `GOLD MCX`.
 - **Navigate strikes and expiries:** Press `[` and `]` to switch expiry dates. Press `h` and `l` to focus the Call (`CE`) or Put (`PE`) side. Press `j` and `k` to move across strikes.
 - **Trade or alert on a leg:** Press `b` or `s` to open an order ticket for the focused option contract at the selected strike. The ticket starts with the product and order type you [last sent](#order-ticket) for futures and options. Press `a` to set a price alert on that option leg.
 - **Live streaming:** While the Option Chain workspace is visible, the underlying spot and the expiry's call and put contracts stream in `full` mode (providing live LTP, volume, OI, and bid/ask). Subscriptions populate outward from the at-the-money (ATM) strike up to Kite's 3,000-instrument WebSocket limit.

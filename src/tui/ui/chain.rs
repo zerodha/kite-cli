@@ -121,7 +121,7 @@ fn draw_header(
 ) {
     let sep = || Span::styled(" · ", format::dim());
     let mut spans = vec![Span::styled(
-        chain.underlying.clone(),
+        chain.title(),
         format::bold().fg(format::accent()),
     )];
 
@@ -461,6 +461,7 @@ mod tests {
         };
         app.set_chain_for_test(OptionChain {
             underlying: "NIFTY".into(),
+            exchange: "NFO".into(),
             expiries: vec!["2026-09-24".into()],
             expiry: Some("2026-09-24".into()),
             rows: (0..6)
@@ -771,6 +772,7 @@ mod tests {
         let mut no_strikes = chain_app();
         no_strikes.set_chain_for_test(OptionChain {
             underlying: "NIFTY".into(),
+            exchange: "NFO".into(),
             expiries: Vec::new(),
             expiry: None,
             rows: Vec::new(),

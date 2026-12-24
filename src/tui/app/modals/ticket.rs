@@ -313,6 +313,7 @@ mod tests {
         ));
         app.set_chain_for_test(OptionChain {
             underlying: "NIFTY".into(),
+            exchange: "NFO".into(),
             expiries: vec!["2026-12-29".into()],
             expiry: Some("2026-12-29".into()),
             rows: STRIKES

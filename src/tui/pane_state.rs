@@ -404,6 +404,8 @@ fn follow_row(follow: Option<&Follow>, rows: &[WatchItem]) -> Option<usize> {
 
 pub struct ChainPane {
     underlying: String,
+    /// Set when the user picked a contract; otherwise the chain chooses.
+    exchange: Option<String>,
     expiry: Option<String>,
     chain: Option<OptionChain>,
     spot_token: Option<u32>,
@@ -424,6 +426,7 @@ impl ChainPane {
     pub fn new(underlying: &str) -> Self {
         Self {
             underlying: underlying.to_string(),
+            exchange: None,
             expiry: None,
             chain: None,
             spot_token: None,
@@ -436,6 +439,10 @@ impl ChainPane {
 
     pub fn underlying(&self) -> &str {
         &self.underlying
+    }
+
+    pub fn exchange(&self) -> Option<&str> {
+        self.exchange.as_deref()
     }
 
     pub fn expiry(&self) -> Option<&str> {
@@ -465,8 +472,9 @@ impl ChainPane {
         self.awaits_spot = false;
     }
 
-    pub fn set_underlying(&mut self, underlying: String) {
+    pub fn set_underlying(&mut self, underlying: String, exchange: Option<String>) {
         self.underlying = underlying;
+        self.exchange = exchange;
         self.expiry = None;
     }
 
@@ -1048,6 +1056,7 @@ mod pane_tests {
     fn ladder(underlying: &str, expiry: &str, strikes: &[f64]) -> OptionChain {
         OptionChain {
             underlying: underlying.to_string(),
+            exchange: "NFO".into(),
             expiries: vec![expiry.to_string(), "2026-10-29".to_string()],
             expiry: Some(expiry.to_string()),
             rows: strikes

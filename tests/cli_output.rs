@@ -794,6 +794,26 @@ fn help_uses_platform_neutral_config_path() {
 }
 
 #[test]
+fn an_unrepresentable_stream_timeout_reports_an_error() {
+    let setup = Setup::new();
+    let output = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &[
+            "stream",
+            "ticks",
+            "--token",
+            "123",
+            "--timeout-seconds",
+            &u64::MAX.to_string(),
+        ],
+        true,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["error"]["message"], "--timeout-seconds is too large");
+}
+
+#[test]
 fn unreachable_ticker_fails_instead_of_reporting_zero_ticks() {
     let setup = Setup::new();
     let address = std::net::TcpListener::bind("127.0.0.1:0")
@@ -2495,6 +2515,20 @@ fn clearing_an_absent_cache_reports_no_deletion() {
     let value: Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(value["cleared"], false);
     assert!(value["path"].as_str().is_some());
+}
+
+#[test]
+fn resolving_a_symbol_on_a_conflicting_exchange_returns_no_matches() {
+    let setup = Setup::new();
+    cache_alert_instruments(&setup);
+    let result = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &["market", "resolve", "NSE:INFY", "--exchange", "BSE"],
+        true,
+    );
+    assert_eq!(result.status.code(), Some(1));
+    let value: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(value["matches"], json!([]));
 }
 
 #[test]

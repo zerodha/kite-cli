@@ -74,9 +74,6 @@ class InstallTests(unittest.TestCase):
                 "#!/bin/sh\ncase \"$1\" in -s) printf '%s\\n' \"$UNAME_SYSTEM\";; -m) printf '%s\\n' \"$UNAME_MACHINE\";; esac\n"
             )
             uname.chmod(0o755)
-            shasum = commands / "shasum"
-            shasum.write_text("#!/bin/sh\n[ \"$1\" = -a ] && shift 2\nexec sha256sum \"$@\"\n")
-            shasum.chmod(0o755)
             if managed_symlink:
                 (install_dir / "kite").symlink_to(root / "managed-kite")
             env = {

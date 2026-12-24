@@ -32,6 +32,16 @@ fn closed(reason: CloseReason) -> anyhow::Error {
     }
 }
 
+fn stream_deadline(seconds: u64) -> Result<Option<Instant>> {
+    if seconds == 0 {
+        return Ok(None);
+    }
+    Instant::now()
+        .checked_add(Duration::from_secs(seconds))
+        .map(Some)
+        .context("--timeout-seconds is too large")
+}
+
 async fn ticks(rt: &Runtime, args: StreamTicksArgs) -> Result<Output> {
     let (tokens, labels) = resolve_tokens(rt, &args).await?;
     if tokens.is_empty() {
@@ -40,6 +50,7 @@ async fn ticks(rt: &Runtime, args: StreamTicksArgs) -> Result<Output> {
         );
     }
 
+    let deadline = stream_deadline(args.timeout_seconds)?;
     let client = rt.client()?;
     let url =
         url::Url::parse(rt.resolve_credentials()?.ticker_url()?).context("invalid ticker URL")?;
@@ -50,9 +61,6 @@ async fn ticks(rt: &Runtime, args: StreamTicksArgs) -> Result<Output> {
         }
         return Err(error.into());
     }
-
-    let deadline = (args.timeout_seconds > 0)
-        .then(|| Instant::now() + Duration::from_secs(args.timeout_seconds));
 
     let mut connected = false;
     let mut connection_failure = None;
@@ -258,6 +266,11 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn zero_timeout_keeps_the_stream_open_without_a_deadline() {
+        assert_eq!(stream_deadline(0).unwrap(), None);
+    }
 
     #[test]
     fn tick_output_preserves_other_write_errors() {

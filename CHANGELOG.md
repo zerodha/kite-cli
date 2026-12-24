@@ -13,6 +13,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - The TUI option chain shows the spot price and chart for BSE indices: SENSEX, BANKEX, SENSEX50 and FOCIT. It looked for every index on NSE.
+- `kite market resolve` respects `--exchange` even for qualified symbols and applies `--limit` only to matching trading symbols.
+- Iceberg orders round up the quantity per leg without overflowing for large quantities.
+- `kite stream ticks` reports an error when `--timeout-seconds` exceeds the system clock's range.
 
 ## [0.2.9] - 2026-12-23
 

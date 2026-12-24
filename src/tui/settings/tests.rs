@@ -17,7 +17,7 @@ fn selected_watch_is_keyed_by_account() {
 fn empty_and_garbage_yield_defaults() {
     for raw in ["{}", "not json at all", ""] {
         let settings = from_json(raw);
-        assert_eq!(settings.theme(), super::preset("kite").unwrap());
+        assert_eq!(settings.theme(), Settings::default().theme());
         assert_eq!(settings.chart_interval(), None);
         assert_eq!(settings.default_product_index(), None);
         let polls = settings.poll_intervals();
@@ -310,10 +310,24 @@ fn clamps_poll_intervals() {
 }
 
 #[test]
-fn unset_theme_resolves_to_kite() {
+fn unset_theme_uses_the_terminal_default() {
+    let name = match std::env::var("TERM_PROGRAM").as_deref() {
+        _ if std::env::var("TERM").as_deref() == Ok("dumb") => "system",
+        Ok("Apple_Terminal") => match std::env::var("COLORTERM").as_deref() {
+            Ok("truecolor" | "24bit") => "kite",
+            _ => "system",
+        },
+        _ => "kite",
+    };
+    let expected = super::preset(name).unwrap();
+    assert_eq!(from_json("{}").theme(), expected);
+    assert_eq!(Settings::default().theme(), expected);
+}
+
+#[test]
+fn explicit_kite_preset_has_a_background_and_distinct_price_colors() {
     let kite = super::preset("kite").unwrap();
-    assert_eq!(from_json("{}").theme(), kite);
-    assert_eq!(Settings::default().theme(), kite);
+    assert_eq!(from_json(r#"{ "theme": "kite" }"#).theme(), kite);
     assert!(kite.background.is_some());
     assert_ne!(kite.up, kite.down);
 }
@@ -510,7 +524,7 @@ fn custom_object_parses_full_surface_keys() {
 #[test]
 fn theme_setting_garbage_yields_default() {
     let settings = from_json(r#"{ "theme": 42 }"#);
-    assert_eq!(settings.theme(), super::preset("kite").unwrap());
+    assert_eq!(settings.theme(), Settings::default().theme());
 }
 #[test]
 fn bom_and_duplicate_theme_keys_use_the_last_value() {

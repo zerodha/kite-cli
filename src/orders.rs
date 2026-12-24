@@ -196,7 +196,8 @@ pub fn iceberg_leg_quantity(
         ));
     }
     let per_leg = legs.max(1) * lot;
-    Ok((quantity + per_leg - 1) / per_leg * lot)
+    let lots = quantity / per_leg + i64::from(quantity % per_leg != 0);
+    Ok(lots * lot)
 }
 
 #[cfg(test)]
@@ -208,6 +209,7 @@ mod tests {
         for (quantity, legs, lot, per_leg) in [
             (100, 4, 1, 25),
             (101, 4, 1, 26),
+            (i64::MAX, 2, 1, 4_611_686_018_427_387_904),
             (750, 4, 75, 225),
             (750, 10, 75, 75),
             (9000, 3, 0, 3000),

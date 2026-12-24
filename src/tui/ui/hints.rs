@@ -425,7 +425,13 @@ pub(super) fn hints_for(
                         always(&["Ctrl-K:commands", "Tab:pane", "?:help"]),
                         trade(&["b:buy", "s:sell", "a:alert"]),
                         act(&["c:leg chart"]),
-                        nav(&["j/k:strike", "[ ]:expiry", "h/l:side", "u:underlying"]),
+                        nav(&[
+                            "j/k:strike",
+                            "[ ]:expiry",
+                            "h/l:side",
+                            "u:underlying",
+                            "o:OI units",
+                        ]),
                         show(&["r:refresh", "z:zoom", "=:dividers"]),
                         app(&["n:notes", "T:theme", "q:quit"]),
                     ]

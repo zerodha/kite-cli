@@ -188,9 +188,14 @@ fn draw_table(
 
     let rows = chain_rows(app, chain, call_focus, atm_row, &fit);
     let title = format!(
-        " {} option chain · {} strikes · {}CALLS {}PUTS ",
+        " {} option chain · {} strikes · OI: {} · {}CALLS {}PUTS ",
         chain.underlying,
         chain.rows.len(),
+        if app.option_oi_lots {
+            "lots"
+        } else {
+            "quantity"
+        },
         ui::focus_marker(call_focus),
         ui::focus_marker(!call_focus),
     );
@@ -333,8 +338,15 @@ fn chain_rows(
 ) -> Vec<Row<'static>> {
     let dash = || ".".to_string();
     let fmt_price = |value: Option<f64>| value.map_or_else(dash, format::price);
-    let fmt_oi = |value: Option<u64>| {
+    let fmt_oi = |value: Option<u64>, leg: Option<&OptionLeg>| {
         value
+            .and_then(|oi| {
+                if app.option_oi_lots {
+                    oi.checked_div(u64::from(leg?.lot_size))
+                } else {
+                    Some(oi)
+                }
+            })
             .filter(|oi| *oi > 0)
             .map_or_else(dash, format::compact_qty)
     };
@@ -379,7 +391,7 @@ fn chain_rows(
             let mut widget_row = fit_row(
                 fit,
                 &[
-                    &|| right(fmt_oi(call_tick.and_then(|t| t.oi))),
+                    &|| right(fmt_oi(call_tick.and_then(|t| t.oi), row.call.as_ref())),
                     &|| {
                         right_styled(
                             fmt_price(call_tick.and_then(|t| t.last_price)),
@@ -407,7 +419,7 @@ fn chain_rows(
                             put_ltp_style,
                         )
                     },
-                    &|| right(fmt_oi(put_tick.and_then(|t| t.oi))),
+                    &|| right(fmt_oi(put_tick.and_then(|t| t.oi), row.put.as_ref())),
                 ],
             );
             if is_atm {
@@ -692,6 +704,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn option_chain_oi_can_be_shown_in_lots() {
+        use kiteconnect::ticker::Tick;
+
+        let mut app = chain_app();
+        app.option_oi_lots = true;
+        for token in [1000, 2000] {
+            let mut tick = Tick::default();
+            tick.instrument_token = token;
+            tick.oi = Some(1_000);
+            app.ticks.insert(token, tick);
+        }
+
+        let text = rows(&app, 80, 20);
+        let (y, _) = find_once(&text, "24,000");
+        assert_eq!(text[y].matches("20").count(), 2, "{:?}", text[y]);
+        assert!(text.join("\n").contains("OI: lots"));
     }
 
     #[test]

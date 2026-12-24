@@ -137,6 +137,7 @@ impl App {
             bids_pane: pane_state::BidsPane::default(),
             trading_chart: chart(1, ChartBinding::SelectionOf(PaneId::TradingWatch)),
             derivatives_chain: pane_state::ChainPane::default(),
+            option_oi_lots: settings.option_oi_lots.unwrap_or(false),
             derivatives_chart: chart(2, ChartBinding::UnderlyingOf(PaneId::DerivativesChain)),
             derivatives_leg: chart(3, ChartBinding::SelectionOf(PaneId::DerivativesChain)),
             funds_scroll: Cell::new(0),

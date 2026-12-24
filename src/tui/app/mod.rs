@@ -344,6 +344,7 @@ pub struct App {
     pub trading_chart: ChartPane,
 
     pub derivatives_chain: pane_state::ChainPane,
+    pub(in crate::tui) option_oi_lots: bool,
 
     pub derivatives_chart: ChartPane,
 

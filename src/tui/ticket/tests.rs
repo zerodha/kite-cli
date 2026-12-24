@@ -1756,3 +1756,58 @@ fn an_oco_stop_loss_on_the_wrong_side_of_the_target_is_refused() {
         "SELL OCO stop loss trigger must be below the target trigger"
     );
 }
+
+#[test]
+fn an_sl_ticket_refuses_a_trigger_past_its_price() {
+    for (side, trigger, message) in [
+        (
+            Side::Buy,
+            "1510.00",
+            "trigger price cannot be higher than the price of a BUY SL order",
+        ),
+        (
+            Side::Sell,
+            "1490.00",
+            "trigger price cannot be lower than the price of a SELL SL order",
+        ),
+    ] {
+        let mut state = ticket();
+        state.side = side;
+        state.order_type = OrderType::Sl;
+        state.price = "1500.00".into();
+        state.trigger = trigger.into();
+        let issue = build_confirm(&state, Some(1505.0), 0).unwrap_err();
+        assert_eq!(issue.field, Some(TicketField::Trigger), "{side:?}");
+        assert_eq!(issue.message, message, "{side:?}");
+
+        state.trigger = "1500.00".into();
+        assert!(
+            build_confirm(&state, Some(1505.0), 0).is_ok(),
+            "{side:?}: a trigger at the price is accepted"
+        );
+    }
+}
+
+#[test]
+fn a_modify_into_sl_refuses_a_trigger_past_its_price() {
+    let mut state = ticket();
+    state.side = Side::Sell;
+    state.modify = Some(ModifyTarget {
+        parent_order_id: None,
+        order_id: "1".into(),
+        variety: "regular".into(),
+        quantity_editable: true,
+        order_type: OrderType::Limit,
+        product: "CNC".into(),
+        validity: "DAY".into(),
+    });
+    state.order_type = OrderType::Sl;
+    state.price = "1500.00".into();
+    state.trigger = "1490.00".into();
+    let issue = build_confirm(&state, None, 0).unwrap_err();
+    assert_eq!(issue.field, Some(TicketField::Trigger));
+    assert_eq!(
+        issue.message,
+        "trigger price cannot be lower than the price of a SELL SL order"
+    );
+}

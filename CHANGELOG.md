@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-24
+
 ### Added
 
 - Inspect NFO and BFO option chains with `kite options chain`, including JSON snapshots and watch mode.

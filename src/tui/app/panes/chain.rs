@@ -435,8 +435,8 @@ mod tests {
         app.on_ws(TickerEvent::Ticks(vec![ltp_tick(256_265, 24_300.0)]));
         app.on_event(AppEvent::Timer);
         assert_eq!(
-            app.candle_requests.queued(),
-            [SeriesKey::new(1003, ChartInterval::M5)]
+            app.candle_requests.inflight(),
+            Some(SeriesKey::new(1003, ChartInterval::M5))
         );
     }
 
@@ -620,7 +620,8 @@ mod tests {
         assert!(app.candles.contains(first), "kept while the gap lasts");
         app.on_ws(TickerEvent::Connected);
         assert!(!app.candles.contains(first) && !app.candles.contains(second));
-        assert_eq!(app.candle_requests.queued(), [second], "only the shown leg");
+        assert_eq!(app.candle_requests.inflight(), Some(second));
+        assert_eq!(app.candle_requests.queued(), [], "only the shown leg");
 
         settle(&mut app, &mut events).await;
         any.assert_calls_async(3).await;
@@ -714,8 +715,7 @@ mod tests {
 
         app.on_key(char_key('c'));
         let key = SeriesKey::new(1003, ChartInterval::M5);
-        assert_eq!(app.candle_requests.queued(), [key]);
-        assert_eq!(app.candle_requests.inflight(), None, "still debounced");
+        assert_eq!(app.candle_requests.inflight(), Some(key), "loads at once");
         assert!(screen(&app, 80, 24).contains("loading candles…"));
         settle(&mut app, &mut events).await;
         assert!(app.candles.contains(key));
@@ -728,11 +728,14 @@ mod tests {
 
         render(&app, 160, 45);
         app.on_event(AppEvent::Timer);
+        let [shown, next] = [1004, 1005].map(|token| SeriesKey::new(token, ChartInterval::M5));
         assert_eq!(
-            app.candle_requests.queued(),
-            [SeriesKey::new(1004, ChartInterval::M5)],
+            app.candle_requests.inflight(),
+            Some(shown),
             "a resize that reveals the pane asks for it"
         );
+        app.on_key(char_key('j'));
+        assert_eq!(app.candle_requests.queued(), [next]);
         app.on_key(char_key('z'));
         assert_eq!(
             app.candle_requests.queued(),
@@ -740,11 +743,11 @@ mod tests {
             "zooming the chain hides it"
         );
         settle(&mut app, &mut events).await;
-        any.assert_calls_async(1).await;
+        any.assert_calls_async(2).await;
     }
 
     #[tokio::test]
-    async fn walking_the_strikes_fetches_only_the_leg_it_stops_on() {
+    async fn walking_the_strikes_fetches_the_first_leg_and_the_one_it_stops_on() {
         let server = httpmock::MockServer::start_async().await;
         let any = mock_history(&server).await;
         let (mut app, mut events) = mock_app(&server);
@@ -761,21 +764,23 @@ mod tests {
         app.on_key(char_key('l'));
         app.candle_requests.hold_for_test();
         app.on_event(AppEvent::Timer);
+        let first = SeriesKey::new(1001, ChartInterval::M5);
         let last = SeriesKey::new(2005, ChartInterval::M5);
-        assert_eq!(app.candle_requests.inflight(), None, "nothing has settled");
+        assert_eq!(app.candle_requests.inflight(), Some(first));
         assert_eq!(app.candle_requests.queued(), [last]);
 
         settle(&mut app, &mut events).await;
+        settle(&mut app, &mut events).await;
         assert!(app.candles.contains(last));
-        any.assert_calls_async(1).await;
+        any.assert_calls_async(2).await;
 
         app.on_key(char_key('k'));
         settle(&mut app, &mut events).await;
-        any.assert_calls_async(2).await;
+        any.assert_calls_async(3).await;
 
         app.on_key(char_key('j'));
         settle(&mut app, &mut events).await;
-        any.assert_calls_async(2).await;
+        any.assert_calls_async(3).await;
     }
 
     #[test]

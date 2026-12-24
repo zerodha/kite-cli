@@ -92,6 +92,11 @@ pub fn spawn_fetch_candles(
     token: u32,
     interval: ChartInterval,
 ) {
+    // Many tests drive the app without a runtime and never read a reply.
+    #[cfg(test)]
+    if tokio::runtime::Handle::try_current().is_err() {
+        return;
+    }
     tokio::spawn(async move {
         let result = fetch_candles(&client, token, interval).await;
         send(

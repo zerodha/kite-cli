@@ -123,11 +123,10 @@ impl App {
         self.refresh_linked_charts();
         let wanted = self.demanded_series();
         self.candle_requests.retain(|key| wanted.contains(&key));
-        for key in wanted {
-            if !self.candles.contains(key) {
-                self.candle_requests.want(key, immediate);
-            }
-        }
+        let missing = wanted
+            .into_iter()
+            .filter(|key| !self.candles.contains(*key));
+        self.candle_requests.want_all(missing, immediate);
         if let Some(key) = self.derivatives_leg.key()
             && self.candles.contains(key)
         {

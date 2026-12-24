@@ -198,13 +198,14 @@ pub(super) fn draw_time_axis(
 mod tests {
     use super::super::panes::candle_cell;
     use super::super::test_support::candle;
-    use super::super::{AXIS_W, DOJI_GLYPH, candle_window, price_to_row, time_axis_rows};
+    use super::super::{AXIS_W, DOJI_GLYPH, VBLOCKS, candle_window, price_to_row, time_axis_rows};
     use super::{
         AxisTick, CANDLE_STRIDE, TICK_GAP, TICK_GLYPH, TickPlan, TickUnit, choose_ticks,
         time_axis_text,
     };
     use crate::tui::data::Candle;
     use crate::tui::format;
+    use ratatui::style::Modifier;
 
     const JULY_2026: u64 = 1_782_844_200;
     const SESSION_OPEN: u64 = 1_788_752_700;
@@ -354,11 +355,14 @@ mod tests {
         let body_row = price_to_row(100.0, 90.0, 110.0, rows);
         for row in 0..rows {
             let (glyph, _) = candle_cell(&doji, row, 90.0, 110.0, rows);
-            if row == body_row {
-                assert_eq!(glyph, DOJI_GLYPH);
-            } else {
-                assert_eq!(glyph, "│");
-            }
+            // The high and the low are at the middle of the first and last row.
+            let expected = match row {
+                0 => "╷",
+                4 => "╵",
+                _ if row == body_row => "┿",
+                _ => "│",
+            };
+            assert_eq!(glyph, expected, "row {row}");
         }
     }
 
@@ -373,10 +377,60 @@ mod tests {
     }
 
     #[test]
-    fn a_real_body_stays_solid_when_both_prices_quantize_to_one_row() {
+    fn a_body_too_small_to_measure_is_a_line_and_not_a_whole_row() {
         let candle = candle("2026-08-20 09:45:00", 100.0, 100.01, 100.0, 100.01, 0);
         let row = price_to_row(100.0, 90.0, 110.0, 5);
-        assert_eq!(candle_cell(&candle, row, 90.0, 110.0, 5).0, "█");
+        assert_eq!(candle_cell(&candle, row, 90.0, 110.0, 5).0, DOJI_GLYPH);
+    }
+
+    /// Prices are eighths of a row from the middle of the bottom row, and the
+    /// candle has no wicks, so the cells must add up to the body.
+    #[test]
+    fn a_body_is_drawn_to_an_eighth_of_a_row() {
+        let rows = 6;
+        let max = 40.0;
+        for open in 0..=40_u32 {
+            for close in 0..=40_u32 {
+                let (low, high) = (open.min(close), open.max(close));
+                let [open, close] = [open, close].map(f64::from);
+                let bar = candle(
+                    "2026-08-20 09:45:00",
+                    open,
+                    f64::from(high),
+                    f64::from(low),
+                    close,
+                    0,
+                );
+                let (mut filled, mut touching) = (0, true);
+                for row in 0..rows {
+                    let (glyph, style) = candle_cell(&bar, row, 0.0, max, rows);
+                    let reversed = style.add_modifier.contains(Modifier::REVERSED);
+                    let block = VBLOCKS.iter().position(|block| *block == glyph);
+                    filled += match (block, reversed) {
+                        (Some(at), false) => at + 1,
+                        (Some(at), true) => 7 - at,
+                        _ => 0,
+                    };
+                    touching &= !matches!(glyph, "▀" | "━");
+                }
+                let body = usize::try_from(high - low).unwrap();
+                if touching && body >= 8 {
+                    assert_eq!(filled, body, "{low}..{high}");
+                } else {
+                    assert!(body < 8, "{low}..{high}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_wick_leaves_no_gap_beside_a_body_that_barely_enters_the_cell() {
+        // The body fills two eighths of row 3 and all of row 4.
+        let bar = candle("2026-08-20 09:45:00", 4.0, 40.0, 0.0, 14.0, 0);
+        let glyphs: Vec<&str> = (0..6)
+            .map(|row| candle_cell(&bar, row, 0.0, 40.0, 6).0)
+            .collect();
+        assert_eq!(glyphs, ["╷", "│", "│", "│", "█", "╵"]);
     }
 
     #[test]

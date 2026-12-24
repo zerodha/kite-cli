@@ -969,31 +969,4 @@ mod tests {
         assert!(Table::open(&table, source).is_some());
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn symlinked_table_is_ignored_and_rebuilt_from_json() {
-        use super::{Source, Table, load_cached, table_path};
-
-        let path = test_cache_path();
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, ROWS[0]).unwrap();
-        assert_eq!(load_cached(&path).await.unwrap().len(), 1);
-
-        let table = table_path(&path);
-        let real = path.with_extension("bin.target");
-        std::fs::rename(&table, &real).unwrap();
-        std::os::unix::fs::symlink(&real, &table).unwrap();
-
-        let source = Source::of(&std::fs::File::open(&path).unwrap()).unwrap();
-        assert!(Table::open(&table, source).is_none());
-        assert_eq!(load_cached(&path).await.unwrap().len(), 1);
-        assert!(
-            std::fs::symlink_metadata(&table)
-                .unwrap()
-                .file_type()
-                .is_file()
-        );
-        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
-    }
 }

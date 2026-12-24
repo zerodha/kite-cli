@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `u` on the TUI option chain also cycles to SENSEX and BANKEX.
+
+### Fixed
+
+- The TUI option chain shows the spot price and chart for BSE indices: SENSEX, BANKEX, SENSEX50 and FOCIT. It looked for every index on NSE.
+
 ## [0.2.9] - 2026-12-23
 
 ### Added

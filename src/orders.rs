@@ -77,34 +77,29 @@ fn positive(value: Option<f64>) -> bool {
     value.is_some_and(|value| value > 0.0)
 }
 
-/// Which way a trigger sits past its price, when it does. A BUY stop fills at
-/// its price or lower once the trigger trades, so the trigger cannot be higher
-/// than the price; a SELL stop is the mirror image. Kite refuses either.
+/// The side, and how the trigger sits past the price, when it does. A BUY stop
+/// fills at its price or lower once the trigger trades, so the trigger cannot
+/// be higher than the price; a SELL stop is the mirror image. Kite refuses
+/// either.
 fn trigger_past_price(
     side: Option<TransactionType>,
-    price: Option<f64>,
-    trigger: Option<f64>,
-) -> Option<&'static str> {
-    let (price, trigger) = price.zip(trigger)?;
+    params: &OrderParams,
+) -> Option<(&'static str, &'static str)> {
+    let (price, trigger) = params.price.zip(params.trigger_price)?;
     match side? {
-        TransactionType::Buy => (trigger > price).then_some("higher"),
-        TransactionType::Sell => (trigger < price).then_some("lower"),
+        TransactionType::Buy => (trigger > price).then_some(("BUY", "higher")),
+        TransactionType::Sell => (trigger < price).then_some(("SELL", "lower")),
         _ => None,
     }
 }
 
-fn stop_trigger_past_price(side: &'static str, way: &str) -> OrderIssue {
-    OrderIssue::new(
-        OrderField::Trigger,
-        format!("{{field}} cannot be {way} than the price of a {side} SL order"),
-    )
-}
-
-fn side_label(side: Option<TransactionType>) -> &'static str {
-    match side {
-        Some(TransactionType::Sell) => "SELL",
-        _ => "BUY",
-    }
+fn check_stop_limit(side: Option<TransactionType>, params: &OrderParams) -> Result<(), OrderIssue> {
+    trigger_past_price(side, params).map_or(Ok(()), |(side, way)| {
+        Err(OrderIssue::new(
+            OrderField::Trigger,
+            format!("{{field}} cannot be {way} than the price of a {side} SL order"),
+        ))
+    })
 }
 
 fn omitted_protection() -> OrderIssue {
@@ -143,20 +138,17 @@ pub fn check_place(variety: Variety, params: &OrderParams) -> Result<(), OrderIs
             },
         ));
     }
-    let side = params.transaction_type;
     if cover
         && order_type == OrderType::Limit
-        && let Some(way) = trigger_past_price(side, params.price, params.trigger_price)
+        && let Some((_, way)) = trigger_past_price(params.transaction_type, params)
     {
         return Err(OrderIssue::new(
             OrderField::Trigger,
             format!("cover-order trigger cannot be {way} than price"),
         ));
     }
-    if order_type == OrderType::Sl
-        && let Some(way) = trigger_past_price(side, params.price, params.trigger_price)
-    {
-        return Err(stop_trigger_past_price(side_label(side), way));
+    if order_type == OrderType::Sl {
+        check_stop_limit(params.transaction_type, params)?;
     }
     if needs_protection(order_type)
         && params.market_protection.is_none()
@@ -200,16 +192,8 @@ pub fn check_modify(
     // the open order cannot change, so the pair can be checked when it is known.
     if let Some(order) = existing
         && order_type.unwrap_or(order.order_type) == OrderType::Sl
-        && let Some(way) = trigger_past_price(
-            Some(order.transaction_type),
-            params.price,
-            params.trigger_price,
-        )
     {
-        return Err(stop_trigger_past_price(
-            side_label(Some(order.transaction_type)),
-            way,
-        ));
+        check_stop_limit(Some(order.transaction_type), params)?;
     }
     if let Some(order_type) = order_type
         && needs_protection(order_type)

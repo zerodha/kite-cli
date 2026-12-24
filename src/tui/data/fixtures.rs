@@ -381,7 +381,7 @@ async fn cancelling_a_cover_leg_sends_its_parent_id() {
         .unwrap()
         .unwrap();
     assert!(
-        matches!(event, AppEvent::Data(DataEvent::OrdersCancelled(result)) if result.cancelled_order_ids == ["child"])
+        matches!(event, AppEvent::Data(DataEvent::OrdersCancelled(result)) if result.done == ["child"])
     );
     cancel.assert_calls_async(1).await;
 }

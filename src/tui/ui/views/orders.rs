@@ -74,8 +74,18 @@ fn quantity_pair(order: &Order) -> String {
     format!("{}/{}", order.filled_quantity, order.quantity)
 }
 
-fn order_checkbox(marked: bool) -> &'static str {
+pub(super) fn order_checkbox(marked: bool) -> &'static str {
     if marked { "[x]" } else { "[ ]" }
+}
+
+/// The checkbox of a row that can be marked for a batch action.
+pub(super) fn mark_cell(marked: bool) -> Cell<'static> {
+    let style = if marked {
+        Style::default().fg(format::up())
+    } else {
+        format::dim()
+    };
+    Cell::from(Span::styled(order_checkbox(marked), style))
 }
 
 fn order_row(

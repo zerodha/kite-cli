@@ -7,11 +7,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- See upcoming mainboard and SME IPOs in the TUI's IPO & Bids workspace. Select an upcoming IPO and press `Enter` to open its details on Zerodha.
 - See and change your watchlists with `kite watchlist`: `list`, `show`, `create`, `rename`, `delete`, `add` and `remove`. Changes are dry runs until you pass `--confirm`.
 - Build your own TUI workspaces. `:workspace new NAME` starts one from the panes on screen or from a template (Trade, Invest, Scalper, Simple, Blank), and puts it on `7`, `8` or `9`. Add, move, replace and remove its panes from `Ctrl-K`, or with `:pane right NAME`, `below`, `replace` and `remove`. Layouts are saved in `tui.json`.
 - Collapse and expand all position groups in the TUI with `U` on Positions, to see only each group's P&L and day P&L.
 - See your watchlist groups in the TUI. A watchlist with more than one group shows each group's name above its instruments, as Kite web does.
 - Show open interest in lots in the TUI option chain with `o`. The choice is saved in `tui.json`.
+- Delete several GTTs or alerts at once in the TUI, as Kite web does. Mark rows with `Space`, or all of them with `Ctrl-A`, then press `x` on GTT or `d` on Alerts to review and delete the batch.
 
 ### Changed
 
@@ -23,7 +25,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A watchlist change is refused when Kite sends a list or instrument without an ID, and an ID with unusual characters can no longer lead the request to another Kite API route.
 - Zooming the Overview's Indices pane shows its rows. It was empty.
+- `kite orders place` and the TUI order ticket refuse an SL order whose trigger is past its price, higher on a BUY or lower on a SELL, before sending it. Kite rejected these, and the dry run and the review had shown them as valid.
+
+### Security
+
+- Updated the TLS libraries. They no longer trust the compromised emSign certificate authority keys ([CVE-2026-111943](https://rustsec.org/advisories/RUSTSEC-2026-0382.html)), which could have let someone on your network read your Kite session. Other dependencies with published advisories are updated too.
 
 ## [0.2.11] - 2026-12-24
 

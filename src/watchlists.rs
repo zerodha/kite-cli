@@ -3,6 +3,7 @@
 
 use kiteconnect::Request;
 use serde::{Deserialize, Deserializer};
+use std::fmt::Write;
 
 /// The version Kite web sends to these routes.
 const API_VERSION: &str = "3.2.0";
@@ -164,8 +165,10 @@ impl Summary {
 }
 
 impl Detail {
-    pub fn request(watch: &WatchId) -> Request {
-        Request::get(format!("{PATH}/{watch}/items")).kite_version(API_VERSION)
+    /// # Errors
+    /// Returns an error if the ID cannot be part of a path.
+    pub fn request(watch: &WatchId) -> Result<Request, String> {
+        Ok(Request::get(format!("{}/items", watch_path(watch)?)).kite_version(API_VERSION))
     }
 
     /// # Errors
@@ -236,6 +239,31 @@ impl Item {
     }
 }
 
+/// An ID from Kite as one segment of a path, so that no ID can lead a request
+/// to another route.
+///
+/// # Errors
+/// Returns an error for an ID that cannot be a segment.
+fn segment(id: &str) -> Result<String, String> {
+    if matches!(id, "" | "." | "..") {
+        return Err(format!("Kite sent an invalid watchlist ID: {id:?}"));
+    }
+    let mut segment = String::with_capacity(id.len());
+    for byte in id.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b':' => {
+                segment.push(char::from(byte));
+            }
+            _ => write!(segment, "%{byte:02X}").expect("writing to a String"),
+        }
+    }
+    Ok(segment)
+}
+
+fn watch_path(watch: &WatchId) -> Result<String, String> {
+    Ok(format!("{PATH}/{}", segment(&watch.0)?))
+}
+
 fn server_id_text<'de, D>(deserializer: D) -> Result<String, D::Error>
 where
     D: Deserializer<'de>,
@@ -295,7 +323,10 @@ pub enum Mutation {
 
 impl Mutation {
     /// The request Kite web sends for this change.
-    pub fn request(&self) -> Request {
+    ///
+    /// # Errors
+    /// Returns an error if an ID cannot be part of a path.
+    pub fn request(&self) -> Result<Request, String> {
         let request = match self {
             Self::Add {
                 watch,
@@ -304,27 +335,29 @@ impl Mutation {
                 weight,
                 group,
                 ..
-            } => Request::post(format!("{PATH}/{watch}/items")).form([
+            } => Request::post(format!("{}/items", watch_path(watch)?)).form([
                 ("exchange", exchange.clone()),
                 ("tradingsymbol", tradingsymbol.clone()),
                 ("weight", weight.to_string()),
                 ("group", group.to_string()),
             ]),
-            Self::Remove { watch, item, .. } => {
-                Request::delete(format!("{PATH}/{watch}/items/{item}"))
-            }
+            Self::Remove { watch, item, .. } => Request::delete(format!(
+                "{}/items/{}",
+                watch_path(watch)?,
+                segment(&item.0)?
+            )),
             Self::Reorder { watch, form } => {
-                Request::put(format!("{PATH}/{watch}/items")).form(form.clone())
+                Request::put(format!("{}/items", watch_path(watch)?)).form(form.clone())
             }
             Self::Create { name, weight } => {
                 Request::post(PATH).form([("name", name.clone()), ("weight", weight.to_string())])
             }
             Self::Rename { watch, name } => {
-                Request::put(format!("{PATH}/{watch}")).form([("name", name.clone())])
+                Request::put(watch_path(watch)?).form([("name", name.clone())])
             }
-            Self::Delete { watch, .. } => Request::delete(format!("{PATH}/{watch}")),
+            Self::Delete { watch, .. } => Request::delete(watch_path(watch)?),
         };
-        request.kite_version(API_VERSION)
+        Ok(request.kite_version(API_VERSION))
     }
 
     pub fn watch(&self) -> Option<&WatchId> {
@@ -447,5 +480,74 @@ mod tests {
         assert_eq!(id("Nope"), None);
         let shared = catalog.find("Twin").unwrap_err();
         assert!(shared.contains("2 watchlists are named Twin"), "{shared}");
+    }
+
+    #[test]
+    fn path_segments_encode_delimiters_and_reject_empty_or_dot_ids() {
+        for (id, path) in [
+            ("W1", "W1"),
+            ("ITEM:a", "ITEM:a"),
+            (r"x\..\..\..\orders\123", "x%5C..%5C..%5C..%5Corders%5C123"),
+            ("1/items/2#", "1%2Fitems%2F2%23"),
+            ("1?foo=bar", "1%3Ffoo%3Dbar"),
+            (".\t.", ".%09."),
+            ("%2e%2e", "%252e%252e"),
+            ("a\r\nb", "a%0D%0Ab"),
+        ] {
+            assert_eq!(segment(id).as_deref(), Ok(path));
+        }
+
+        for invalid in ["", ".", ".."] {
+            assert!(Detail::request(&WatchId::from(invalid)).is_err());
+            assert!(
+                Mutation::Delete {
+                    watch: WatchId::from(invalid),
+                    name: "x".into(),
+                }
+                .request()
+                .is_err()
+            );
+            assert!(
+                Mutation::Remove {
+                    watch: WatchId::from("W1"),
+                    item: ItemId::from(invalid),
+                    label: "NSE:INFY".into(),
+                }
+                .request()
+                .is_err()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn traversal_watch_id_stays_inside_marketwatch_path() {
+        use httpmock::prelude::*;
+
+        let server = MockServer::start();
+        let orders = server.mock(|when, then| {
+            when.method(DELETE).path("/orders/123");
+            then.status(200).body(r#"{"status":"success","data":{}}"#);
+        });
+        let marketwatch = server.mock(|when, then| {
+            when.method(DELETE)
+                .path("/api/marketwatch/x%5C..%5C..%5C..%5Corders%5C123");
+            then.status(200).body(r#"{"status":"success","data":{}}"#);
+        });
+
+        let client = kiteconnect::KiteConnect::builder("key")
+            .access_token(kiteconnect::AccessToken::new("token").unwrap())
+            .base_url(server.base_url())
+            .build()
+            .unwrap();
+        let request = Mutation::Delete {
+            watch: WatchId::from(r"x\..\..\..\orders\123"),
+            name: "evil".into(),
+        }
+        .request()
+        .unwrap();
+        client.call(request).raw().await.unwrap();
+
+        orders.assert_calls(0);
+        marketwatch.assert_calls(1);
     }
 }

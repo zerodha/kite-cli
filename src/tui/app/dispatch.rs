@@ -82,6 +82,9 @@ impl App {
             PendingAction::DeleteGtt { trigger_id } => {
                 data::spawn_delete_gtt(client, tx, trigger_id);
             }
+            PendingAction::DeleteGtts { trigger_ids } => {
+                data::spawn_delete_gtts(client, tx, trigger_ids);
+            }
             PendingAction::PlaceGtt { params } => data::spawn_place_gtt(client, tx, *params),
             PendingAction::ModifyGtt { trigger_id, params } => {
                 data::spawn_modify_gtt(client, tx, trigger_id, *params);
@@ -89,6 +92,7 @@ impl App {
             PendingAction::DeleteAlert { uuid, label } => {
                 data::spawn_delete_alert(client, tx, uuid, label);
             }
+            PendingAction::DeleteAlerts { uuids } => data::spawn_delete_alerts(client, tx, uuids),
         }
         Ok(())
     }

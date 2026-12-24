@@ -46,7 +46,13 @@ fn ipo_row(
         &[
             &|| bid_symbol_cell(row.label(), row.is_sme().then_some("SME")),
             &|| Cell::from(format::pad_or_clip(&row.name, layout.width(1) as usize)),
-            &|| right(format::date_span(&row.start_at, &row.end_at)),
+            &|| {
+                if row.is_upcoming() && row.start_at.is_empty() && row.end_at.is_empty() {
+                    right("TBA".to_string())
+                } else {
+                    right(format::date_span(&row.start_at, &row.end_at))
+                }
+            },
             &|| {
                 right(match row.price_band() {
                     Some((low, high)) if low > 0.0 && (low - high).abs() > f64::EPSILON => {
@@ -87,7 +93,7 @@ fn ipo_row(
             &|| bid_status_cell(status),
         ],
     );
-    if open || row.status.is_empty() {
+    if open || row.status.is_empty() || row.is_upcoming() {
         cells
     } else {
         cells.style(format::dim())
@@ -152,13 +158,17 @@ pub(super) fn draw_ipo_table(
         .map(|row| ipo_row(row, &status(row), &fit, &layout))
         .collect::<Vec<_>>();
     let open = rows.iter().filter(|row| row.is_open()).count();
+    let mut title = format!("{} · {open} open", section.title());
+    if section == BidsSection::Ipo {
+        let upcoming = rows.iter().filter(|row| row.is_upcoming()).count();
+        if upcoming > 0 {
+            title = format!("{title} · {upcoming} upcoming");
+        }
+    }
     let table = Table::new(table_rows, fit_constraints(&fit, &layout))
         .header(fit_header(&fit, &IPO_LABELS))
         .column_spacing(layout.spacing)
-        .block(ui::focus_panel(
-            format!("{} · {open} open", section.title()),
-            focused,
-        ));
+        .block(ui::focus_panel(title, focused));
     selectable_table(
         frame,
         area,

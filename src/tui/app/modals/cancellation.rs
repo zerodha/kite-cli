@@ -4,14 +4,14 @@ use crate::tui::ticket::{ConfirmState, PendingAction};
 use crate::tui::workspace::PaneId;
 
 impl App {
-    pub(in crate::tui::app) fn on_orders_cancelled(&mut self, result: &data::CancelOrdersResult) {
+    pub(in crate::tui::app) fn on_orders_cancelled(&mut self, result: &data::BatchResult<String>) {
         self.pending_action = false;
         let level = if result.failures.is_empty() {
             ToastLevel::Success
         } else {
             ToastLevel::Error
         };
-        self.toast(level, result.summary());
+        self.toast(level, result.summary("order", "orders", "cancelled"));
 
         self.order_changed();
     }
@@ -94,22 +94,16 @@ impl App {
             .collect();
 
         let (title, lines) = if batch {
-            const PREVIEW_LIMIT: usize = 6;
-            let mut lines = Vec::with_capacity(PREVIEW_LIMIT + 2);
-            lines.push(("Orders".to_string(), orders.len().to_string()));
-            lines.extend(orders.iter().take(PREVIEW_LIMIT).map(|order| {
-                (
-                    "Order".to_string(),
+            let lines = batch_review_lines(
+                "Orders",
+                "Order",
+                orders.iter().map(|order| {
                     format!(
                         "{} · {}:{}",
                         order.order_id, order.exchange, order.tradingsymbol
-                    ),
-                )
-            }));
-            let hidden = orders.len().saturating_sub(PREVIEW_LIMIT);
-            if hidden > 0 {
-                lines.push(("More".to_string(), format!("… and {hidden} more")));
-            }
+                    )
+                }),
+            );
             let noun = if orders.len() == 1 { "order" } else { "orders" };
             (format!("Cancel {} {noun}", orders.len()), lines)
         } else {
@@ -137,6 +131,27 @@ impl App {
                 PendingAction::CancelOrders { targets },
             ))));
     }
+}
+
+/// The review of a batch: how many rows, the first few, and how many more.
+pub(in crate::tui::app) fn batch_review_lines(
+    count_label: &str,
+    row_label: &str,
+    rows: impl ExactSizeIterator<Item = String>,
+) -> Vec<(String, String)> {
+    const PREVIEW_LIMIT: usize = 6;
+    let count = rows.len();
+    let mut lines = Vec::with_capacity(PREVIEW_LIMIT + 2);
+    lines.push((count_label.to_string(), count.to_string()));
+    lines.extend(
+        rows.take(PREVIEW_LIMIT)
+            .map(|row| (row_label.to_string(), row)),
+    );
+    let hidden = count.saturating_sub(PREVIEW_LIMIT);
+    if hidden > 0 {
+        lines.push(("More".to_string(), format!("… and {hidden} more")));
+    }
+    lines
 }
 
 #[cfg(test)]

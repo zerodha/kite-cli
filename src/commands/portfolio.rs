@@ -99,8 +99,8 @@ fn has_mtf_shares(row: &serde_json::Value) -> bool {
 )]
 fn holdings(value: &serde_json::Value, mtf: bool, doc: &mut Doc) {
     use crate::tui::data::{
-        holding_average_price, holding_has_pnl, holding_live_day_pnl, holding_live_pnl,
-        holding_mtf_part, holding_total_quantity,
+        holding_has_pnl, holding_live_day_pnl, holding_live_pnl, holding_mtf_part,
+        holding_total_quantity,
     };
     let Some(rows) = value.as_array().filter(|rows| !rows.is_empty()) else {
         doc.empty(if mtf {
@@ -138,7 +138,7 @@ fn holdings(value: &serde_json::Value, mtf: bool, doc: &mut Doc) {
             .filter(|holding| holding_has_pnl(holding, None))
             .map(|holding| {
                 let quantity = holding_total_quantity(holding) as f64;
-                let cost = holding_average_price(holding) * quantity;
+                let cost = holding.average_price * quantity;
                 let value = holding.last_price * quantity;
                 let pnl = holding_live_pnl(holding, None);
                 let day = holding_live_day_pnl(holding, None);
@@ -156,7 +156,7 @@ fn holdings(value: &serde_json::Value, mtf: bool, doc: &mut Doc) {
             quantity.map_or_else(|| "–".into(), render::qty),
             holding.as_ref().map_or_else(
                 || render::price_field(if mtf { &row["mtf"] } else { row }, "average_price"),
-                |holding| render::price(holding_average_price(holding), ""),
+                |holding| render::price(holding.average_price, ""),
             ),
             render::price_field(row, "last_price"),
             values.map_or_else(|| "–".into(), |(_, value, _)| render::price(value, "")),

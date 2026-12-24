@@ -171,7 +171,7 @@ The default workspace at session start. It is strictly read-only.
 
 - **Trade:** Press `b` or `s` to open the order ticket. Pressing `s` pre-fills the free (unpledged) quantity.
 - **GTT stop-loss / target:** Press `g` to open a `SELL` GTT ticket pre-filled with the holding's free quantity.
-- **MTF filter:** Press `u` to list only MTF holdings, with their MTF quantity and average price, and press it again to list everything. Tickets opened from the filtered list use the `MTF` product and quantity. The full list applies the `CNC` average to MTF shares too, as Kite Web does.
+- **MTF filter:** Press `u` to list only MTF holdings, with their MTF quantity and average price, and press it again to list everything. Tickets opened from the filtered list use the `MTF` product and quantity. The full list shows one average price for all the shares of a holding.
 - **CDSL authorisation and alerts:** On the Holdings pane, `a` opens the CDSL TPIN/OTP authorisation flow (for accounts requiring sell consent), `B` opens the price-alert form for the selected holding, and `A` jumps to the Alerts workspace pane.
 - **Sort and chart:** Press `S` to cycle the sort order. Press `c` to toggle an inline candlestick chart.
 

@@ -75,12 +75,13 @@ pub fn holdings_order(
                 reason = "display sorting uses the same approximate quantity as the rendered value"
             )]
             let qty = crate::tui::data::holding_total_quantity(h) as f64;
-            let average = crate::tui::data::holding_average_price(h);
             match mode {
                 HoldingsSort::PnlAbs => crate::tui::data::holding_live_pnl(h, Some(ltp)),
                 HoldingsSort::Value => ltp * qty,
 
-                HoldingsSort::ChgPct if average > 0.0 => (ltp - average) / average * 100.0,
+                HoldingsSort::ChgPct if h.average_price > 0.0 => {
+                    (ltp - h.average_price) / h.average_price * 100.0
+                }
                 HoldingsSort::DayPct if h.close_price > 0.0 => {
                     (ltp - h.close_price) / h.close_price * 100.0
                 }

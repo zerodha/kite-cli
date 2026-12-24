@@ -6,7 +6,7 @@ use super::table::{
     symbol_cell, symbol_cells, totals_strip,
 };
 use crate::tui::app::{App, HoldingsSort};
-use crate::tui::data::{BookTotals, Holding, holding_average_price};
+use crate::tui::data::{BookTotals, Holding};
 
 use crate::tui::format;
 use crate::tui::ui::columns::{self, FitCol, col, fit_constraints, fit_row, table_budget};
@@ -63,7 +63,7 @@ fn holdings_columns(app: &App, holdings: &[Cow<'_, Holding>], sortable: &[usize]
         HOLDINGS_AVG,
         holdings
             .iter()
-            .map(|holding| format::price(holding_average_price(holding)).len()),
+            .map(|holding| format::price(holding.average_price).len()),
     );
     columns::floor_to_cells(
         &mut cols,
@@ -198,7 +198,6 @@ fn holdings_rows(
     let mut totals = BookTotals::default();
     let mut rows = Vec::with_capacity(holdings.len());
     for holding in holdings {
-        let average = holding_average_price(holding);
         let qty = crate::tui::data::holding_total_quantity(holding);
         let ltp = holding_ltp(app, holding);
         #[expect(
@@ -207,7 +206,7 @@ fn holdings_rows(
         )]
         let value = ltp * qty as f64;
         let pnl = crate::tui::data::holding_live_pnl(holding, Some(ltp));
-        let pnl_pct = holding_pnl_pct(average, qty, ltp);
+        let pnl_pct = holding_pnl_pct(holding.average_price, qty, ltp);
         let day_pct = if holding.close_price > 0.0 {
             Some((ltp - holding.close_price) / holding.close_price * 100.0)
         } else {
@@ -220,7 +219,7 @@ fn holdings_rows(
                 reason = "holding totals are display-only f64 arithmetic"
             )]
             let qty = qty as f64;
-            totals.invested += average * qty;
+            totals.invested += holding.average_price * qty;
             totals.current += value;
             totals.pnl += pnl;
             totals.day_pnl += crate::tui::data::holding_live_day_pnl(holding, Some(ltp));
@@ -231,7 +230,7 @@ fn holdings_rows(
             &[
                 &|| symbol_cell(&holding.exchange, &holding.tradingsymbol, sym_w),
                 &|| right(qty.to_string()),
-                &|| right(format::price(average)),
+                &|| right(format::price(holding.average_price)),
                 &|| right(format::price(ltp)),
                 &|| {
                     right(format::fit_money(
@@ -421,7 +420,7 @@ mod holdings_tests {
 
     /// The figures are Kite Web's for the same holding: 10 CNC shares and 1 MTF share.
     #[test]
-    fn mtf_shares_use_the_cnc_average_until_the_mtf_filter_is_on() {
+    fn the_mtf_filter_swaps_the_overall_average_for_the_mtf_one() {
         let mut idea = holding("IDEA", 1, 10, [11.1436, 10.86, 10.83]);
         idea.mtf = Some(mtf(1, 12.0));
         let mut app = app_with(vec![holding("TCS", 2, 5, [100.0, 110.0, 100.0]), idea]);
@@ -442,17 +441,6 @@ mod holdings_tests {
             "{row}"
         );
         assert!(!row_text(&app, 3).contains("NSE:"));
-    }
-
-    #[test]
-    fn an_mtf_only_holding_without_a_cnc_average_uses_its_mtf_average() {
-        let mut row = holding("INFY", 1, 0, [0.0, 110.0, 100.0]);
-        row.mtf = Some(mtf(50, 100.0));
-        let row = row_text(&app_with(vec![row]), 2);
-        assert!(
-            row.contains("NSE:INFY 50 100.00 110.00 ₹5,500.00 +500.00 +10.00% +10.00%"),
-            "{row}"
-        );
     }
 
     #[test]

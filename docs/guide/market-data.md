@@ -145,6 +145,34 @@ Each download also saves `instruments.bin`, a compact table of the same data, so
 - **Linux:** `~/.cache/kite/instruments.json` (or `$XDG_CACHE_HOME/kite/instruments.json`)
 - **macOS:** `~/Library/Caches/kite/instruments.json`
 
+## Watchlists
+
+`kite watchlist` reads and changes the watchlists you see on Kite web and in the TUI.
+
+```text
+$ kite watchlist show Core
+Core
+INSTRUMENT         GROUP     TOKEN
+NSE:INFY           Default  408065
+NFO:NIFTY24JANFUT  Default    9999
+NSE:NIFTY 50       Indices  256265
+```
+
+`kite watchlist list` names every list. Give a list by its name, in any case, or by its ID when two share a name. These commands change a list, and are dry runs until you add `--confirm`:
+
+```bash
+kite watchlist create Swing --confirm
+kite watchlist add Swing NSE:INFY --confirm
+kite watchlist remove Swing NSE:INFY --confirm
+kite watchlist rename Swing "Swing trades" --confirm
+kite watchlist delete "Swing trades" --confirm
+```
+
+- A dry run needs a session, because it looks up the list first.
+- `add` puts the instrument at the end of the first group. It stops if the instrument is already on the list.
+- `remove` also works for a contract that has expired.
+- Kite's curated lists cannot be changed.
+
 ## Live ticks
 
 `kite stream ticks` connects to Kite's WebSocket ticker and streams live market ticks as they arrive:

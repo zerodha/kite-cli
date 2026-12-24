@@ -9,7 +9,7 @@ description: Use the `kite` CLI to inspect a Zerodha Kite account and market dat
 
 ## Safety rules
 
-1. **Never send a write without explicit approval.** Order, GTT, alert, conversion and raw `post`/`put`/`delete` commands are dry runs unless `--confirm` is passed. Run the dry run first, show the user the exact request, and add `--confirm` only after the user approves that specific request in this conversation. One approval covers one request.
+1. **Never send a write without explicit approval.** Order, GTT, alert, watchlist, conversion and raw `post`/`put`/`delete` commands are dry runs unless `--confirm` is passed. Run the dry run first, show the user the exact request, and add `--confirm` only after the user approves that specific request in this conversation. One approval covers one request.
 2. **Never sign in for the user.** `kite auth login` asks for a user ID, password and 2FA code. Do not run it, and never ask for, type, pipe or store those values. If a command fails with `MissingSession` or `session expired`, ask the user to run `kite auth login` in their own terminal.
 3. **Never print credentials.** Do not read or print `config.json`, the access token, or `KITE_ACCESS_TOKEN` / `KITE_API_KEY`.
 4. **Do not log out** (`kite auth logout`) unless the user asks.
@@ -55,6 +55,7 @@ Sessions expire every day. A failed `doctor` usually means the user must run `ki
 | Historical candles | `kite --json historical candles --instrument-token 408065 --interval day --from "2026-01-01 00:00:00" --to "2026-03-31 23:59:59"` |
 | GTT triggers | `kite --json gtt list` |
 | Price alerts | `kite --json alerts list` |
+| Watchlists | `kite --json watchlist list`, `kite --json watchlist show NAME` |
 | Mutual funds | `kite --json mf holdings`, `kite --json mf sips`, `kite --json mf orders` |
 | Order margin and charges | `kite --json margins orders ...`, `kite --json margins charges ...` (see `--help`) |
 | Any other GET endpoint | `kite --json request get /path -q key=value` |
@@ -83,7 +84,7 @@ kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY \
 
 This prints the exact request and sends nothing. With `--json`, the dry run is an object with `"dry_run": true`, `method`, `path` and `body`. Show it to the user. After the user approves, run the identical command with `--confirm`.
 
-Writes that follow this rule: `orders place|modify|cancel`, `portfolio convert`, `gtt place|modify|delete`, `alerts create|modify|enable|disable|delete`, `request post|put|delete`.
+Writes that follow this rule: `orders place|modify|cancel`, `portfolio convert`, `gtt place|modify|delete`, `alerts create|modify|enable|disable|delete`, `watchlist create|rename|delete|add|remove`, `request post|put|delete`.
 
 If a confirmed write times out, its outcome is unknown. Check `kite --json orders list` (or the matching list command) before you retry, so the order is not placed twice.
 

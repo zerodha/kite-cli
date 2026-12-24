@@ -150,6 +150,11 @@ pub enum Commands {
         #[command(subcommand)]
         command: StreamCommands,
     },
+    /// Watchlists shared with Kite web and the TUI.
+    Watchlist {
+        #[command(subcommand)]
+        command: WatchlistCommands,
+    },
     /// Interactive terminal trading UI: watchlist, positions, orders, holdings.
     Tui(TuiArgs),
     /// Authenticated raw Kite API escape hatch.
@@ -529,6 +534,59 @@ pub enum StreamCommands {
     Ticks(StreamTicksArgs),
     /// Terminal UI for live ticks.
     Tui(TuiArgs),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum WatchlistCommands {
+    /// List every watchlist on the account.
+    #[command(alias = "ls")]
+    List,
+    /// Show the instruments in one watchlist.
+    Show {
+        /// Watchlist name or ID.
+        watchlist: String,
+    },
+    /// Create a watchlist.
+    Create {
+        /// Name of the new watchlist.
+        name: String,
+        #[command(flatten)]
+        confirm: ConfirmArgs,
+    },
+    /// Rename a watchlist.
+    Rename {
+        /// Watchlist name or ID.
+        watchlist: String,
+        /// New name.
+        name: String,
+        #[command(flatten)]
+        confirm: ConfirmArgs,
+    },
+    /// Delete a watchlist and everything on it.
+    Delete {
+        /// Watchlist name or ID.
+        watchlist: String,
+        #[command(flatten)]
+        confirm: ConfirmArgs,
+    },
+    /// Add an instrument to a watchlist's first group.
+    Add {
+        /// Watchlist name or ID.
+        watchlist: String,
+        /// Instrument as EXCHANGE:SYMBOL, for example NSE:INFY.
+        instrument: String,
+        #[command(flatten)]
+        confirm: ConfirmArgs,
+    },
+    /// Remove an instrument from a watchlist.
+    Remove {
+        /// Watchlist name or ID.
+        watchlist: String,
+        /// Instrument as EXCHANGE:SYMBOL, for example NSE:INFY.
+        instrument: String,
+        #[command(flatten)]
+        confirm: ConfirmArgs,
+    },
 }
 
 #[derive(Subcommand, Debug)]

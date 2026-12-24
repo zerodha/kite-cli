@@ -34,6 +34,7 @@ Commands:
   alerts       Server-side price alerts. ATO basket creation and editing stay in the TUI
   mf           Mutual fund orders, SIPs, holdings, and instrument master
   stream       WebSocket live tick stream helpers
+  watchlist    Watchlists shared with Kite web and the TUI
   tui          Interactive terminal trading UI: watchlist, positions, orders, holdings
   request      Authenticated raw Kite API escape hatch
   help         Print this message or the help of the given subcommand(s)
@@ -1823,6 +1824,167 @@ Options:
       --token <TOKEN>       Optional instrument tokens for an ephemeral watchlist (not persisted)
       --tokens <TOKENS>...  Instrument tokens, separated by spaces or commas. Repeatable
   -h, --help                Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+### `kite watchlist`
+
+```text
+Watchlists shared with Kite web and the TUI
+
+Usage: kite watchlist [OPTIONS] <COMMAND>
+
+Commands:
+  list    List every watchlist on the account
+  show    Show the instruments in one watchlist
+  create  Create a watchlist
+  rename  Rename a watchlist
+  delete  Delete a watchlist and everything on it
+  add     Add an instrument to a watchlist's first group
+  remove  Remove an instrument from a watchlist
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help  Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+#### `kite watchlist list`
+
+```text
+List every watchlist on the account
+
+Usage: kite watchlist list [OPTIONS]
+
+Options:
+  -h, --help  Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+#### `kite watchlist show`
+
+```text
+Show the instruments in one watchlist
+
+Usage: kite watchlist show [OPTIONS] <WATCHLIST>
+
+Arguments:
+  <WATCHLIST>  Watchlist name or ID
+
+Options:
+  -h, --help  Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+#### `kite watchlist create`
+
+```text
+Create a watchlist
+
+Usage: kite watchlist create [OPTIONS] <NAME>
+
+Arguments:
+  <NAME>  Name of the new watchlist
+
+Options:
+      --dry-run  Show the request without sending it
+      --confirm  Required to execute a live write/delete
+  -h, --help     Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+#### `kite watchlist rename`
+
+```text
+Rename a watchlist
+
+Usage: kite watchlist rename [OPTIONS] <WATCHLIST> <NAME>
+
+Arguments:
+  <WATCHLIST>  Watchlist name or ID
+  <NAME>       New name
+
+Options:
+      --dry-run  Show the request without sending it
+      --confirm  Required to execute a live write/delete
+  -h, --help     Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+#### `kite watchlist delete`
+
+```text
+Delete a watchlist and everything on it
+
+Usage: kite watchlist delete [OPTIONS] <WATCHLIST>
+
+Arguments:
+  <WATCHLIST>  Watchlist name or ID
+
+Options:
+      --dry-run  Show the request without sending it
+      --confirm  Required to execute a live write/delete
+  -h, --help     Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+#### `kite watchlist add`
+
+```text
+Add an instrument to a watchlist's first group
+
+Usage: kite watchlist add [OPTIONS] <WATCHLIST> <INSTRUMENT>
+
+Arguments:
+  <WATCHLIST>   Watchlist name or ID
+  <INSTRUMENT>  Instrument as EXCHANGE:SYMBOL, for example NSE:INFY
+
+Options:
+      --dry-run  Show the request without sending it
+      --confirm  Required to execute a live write/delete
+  -h, --help     Print help
+
+Global options:
+      --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+      --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+#### `kite watchlist remove`
+
+```text
+Remove an instrument from a watchlist
+
+Usage: kite watchlist remove [OPTIONS] <WATCHLIST> <INSTRUMENT>
+
+Arguments:
+  <WATCHLIST>   Watchlist name or ID
+  <INSTRUMENT>  Instrument as EXCHANGE:SYMBOL, for example NSE:INFY
+
+Options:
+      --dry-run  Show the request without sending it
+      --confirm  Required to execute a live write/delete
+  -h, --help     Print help
 
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted

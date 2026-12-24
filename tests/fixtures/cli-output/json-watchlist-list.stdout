@@ -1,0 +1,27 @@
+[
+  {
+    "items": [
+      {
+        "id": "W1",
+        "is_static": false,
+        "name": "Core"
+      },
+      {
+        "id": "W2",
+        "is_static": true,
+        "name": "Nifty 50"
+      }
+    ],
+    "name": "Favorites"
+  },
+  {
+    "items": [
+      {
+        "id": "W3",
+        "is_static": false,
+        "name": "Long term"
+      }
+    ],
+    "name": "Others"
+  }
+]

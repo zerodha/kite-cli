@@ -16,7 +16,7 @@ Start with [Getting started](getting-started.md) to install `kite`, sign in to y
 | :--- | :--- |
 | [Portfolio and funds](portfolio.md) | Holdings, P&L calculations, excluded holdings warnings, net/day positions, auctions, and margins |
 | [Orders](orders.md) | Dry-run previews, placing/modifying/cancelling orders, GTT triggers, position conversion, and margin/charge calculators |
-| [Market data](market-data.md) | Live LTP/OHLC/quotes, 5-level depth, historical candles, instrument search/cache, and WebSocket tick streaming |
+| [Market data](market-data.md) | Live LTP/OHLC/quotes, 5-level depth, historical candles, instrument search/cache, watchlists, and WebSocket tick streaming |
 | [Price alerts](alerts.md) | Creating and managing simple alerts, cross-instrument conditions, and alert-to-order (ATO) baskets |
 | [Mutual funds](mutual-funds.md) | Viewing mutual fund holdings, recent orders, active/paused SIPs, and searching schemes |
 

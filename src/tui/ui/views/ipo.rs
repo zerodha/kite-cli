@@ -47,7 +47,7 @@ fn ipo_row(
             &|| bid_symbol_cell(row.label(), row.is_sme().then_some("SME")),
             &|| Cell::from(format::pad_or_clip(&row.name, layout.width(1) as usize)),
             &|| {
-                if row.status == "upcoming" && row.start_at.is_empty() && row.end_at.is_empty() {
+                if row.is_upcoming() && row.start_at.is_empty() && row.end_at.is_empty() {
                     right("TBA".to_string())
                 } else {
                     right(format::date_span(&row.start_at, &row.end_at))
@@ -93,7 +93,7 @@ fn ipo_row(
             &|| bid_status_cell(status),
         ],
     );
-    if open || row.status.is_empty() || row.status == "upcoming" {
+    if open || row.status.is_empty() || row.is_upcoming() {
         cells
     } else {
         cells.style(format::dim())
@@ -160,7 +160,7 @@ pub(super) fn draw_ipo_table(
     let open = rows.iter().filter(|row| row.is_open()).count();
     let mut title = format!("{} · {open} open", section.title());
     if section == BidsSection::Ipo {
-        let upcoming = rows.iter().filter(|row| row.status == "upcoming").count();
+        let upcoming = rows.iter().filter(|row| row.is_upcoming()).count();
         if upcoming > 0 {
             title = format!("{title} · {upcoming} upcoming");
         }

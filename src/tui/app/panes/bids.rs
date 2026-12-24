@@ -38,7 +38,7 @@ impl App {
             && !self.bids_pane.application_focus()
             && let Some(index) = self.bids_pane.target(&self.bids_row_keys())
             && let Some(row) = self.bids.ipo.as_ref().and_then(|rows| rows.get(index))
-            && row.status == "upcoming"
+            && row.is_upcoming()
             && let Some(url) = row.ipo_url.as_deref()
         {
             return url;

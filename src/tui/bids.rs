@@ -161,6 +161,10 @@ impl BidStatus {
     }
 }
 
+/// The status of an issue that has not opened. Kite has no such status for
+/// bids, so it is set here.
+const UPCOMING: &str = "upcoming";
+
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Instrument {
     #[serde(skip)]
@@ -260,6 +264,10 @@ impl Instrument {
         matches!(self.status.as_str(), "ongoing" | "preapply")
     }
 
+    pub fn is_upcoming(&self) -> bool {
+        self.status == UPCOMING
+    }
+
     pub fn price_band(&self) -> Option<(f64, f64)> {
         let category = self.investor_types.first()?;
         (category.max_price > 0.0).then_some((category.min_price, category.max_price))
@@ -312,7 +320,8 @@ pub enum Event {
         result: Result<Vec<Instrument>, String>,
     },
     Applications(Result<Vec<Application>, String>),
-    CalendarUnavailable,
+    /// The bids still loaded, but the widget with the upcoming IPOs did not.
+    CalendarFailed(String),
 }
 
 pub async fn fetch_instruments(
@@ -332,54 +341,72 @@ pub async fn fetch_instruments(
     flatten_grouped(value)
 }
 
-async fn fetch_ipos(client: &KiteConnect) -> Result<(Vec<Instrument>, bool), String> {
+/// The IPOs, and why the upcoming ones are missing when their widget fails.
+async fn fetch_ipos(client: &KiteConnect) -> Result<(Vec<Instrument>, Option<String>), String> {
     let (bids, calendar) = tokio::join!(
         fetch_instruments(client, Section::Ipo),
         fetch_calendar(client)
     );
     let mut rows = bids?;
-    let available = calendar.is_ok();
-    if let Ok(issues) = calendar {
-        merge_calendar(&mut rows, issues);
-    }
+    let failure = match calendar {
+        Ok(issues) => {
+            merge_calendar(&mut rows, issues);
+            None
+        }
+        Err(error) => Some(error),
+    };
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
     prepare_ipos(&mut rows, &crate::tui::format::datetime_ist_string(now));
-    Ok((rows, available))
+    Ok((rows, failure))
 }
 
+/// Marks the issues that have not opened yet and puts the list in reading
+/// order: open first, then upcoming by opening date, with unannounced dates
+/// last.
 fn prepare_ipos(rows: &mut [Instrument], now_ist: &str) {
     // Kite sends local IST timestamps in YYYY-MM-DD HH:MM:SS order.
     for row in &mut *rows {
         if !row.is_open() && row.start_at.as_str() > now_ist {
-            "upcoming".clone_into(&mut row.status);
+            UPCOMING.clone_into(&mut row.status);
         }
     }
-    rows.sort_by_key(|row| match row.status.as_str() {
-        "ongoing" => 0,
-        "preapply" => 1,
-        "upcoming" => 2,
-        _ => 3,
+    rows.sort_by_cached_key(|row| match row.status.as_str() {
+        "ongoing" => (0, None),
+        "preapply" => (1, None),
+        // The two sources write the time differently, so only the date counts.
+        UPCOMING => {
+            let date = row.start_at.get(..10).map(str::to_owned);
+            (if date.is_some() { 2 } else { 3 }, date)
+        }
+        _ => (4, None),
     });
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct CalendarIssue {
+    #[serde(deserialize_with = "null_default")]
     url: String,
+    #[serde(deserialize_with = "null_default")]
     tradingsymbol: String,
+    #[serde(deserialize_with = "null_default")]
     name: String,
-    #[serde(rename = "type")]
+    #[serde(rename = "type", deserialize_with = "null_default")]
     kind: String,
+    #[serde(deserialize_with = "null_default")]
     upcoming: bool,
+    #[serde(deserialize_with = "null_default")]
     closed: bool,
     #[serde(deserialize_with = "null_default")]
     start_date: String,
     #[serde(deserialize_with = "null_default")]
     end_date: String,
+    #[serde(deserialize_with = "null_default")]
     price_from: String,
+    #[serde(deserialize_with = "null_default")]
     price_to: String,
 }
 
@@ -431,7 +458,7 @@ fn merge_calendar(rows: &mut Vec<Instrument>, issues: Vec<CalendarIssue>) {
             symbol: issue.tradingsymbol,
             name: issue.name,
             sub_type: issue.kind,
-            status: "upcoming".into(),
+            status: UPCOMING.into(),
             start_at: issue.start_date,
             end_at: issue.end_date,
             investor_types: vec![InvestorType {
@@ -480,28 +507,21 @@ pub fn spawn_refresh_instruments(
     section: Section,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
+        let send = |event| crate::tui::data::send(&tx, crate::tui::data::DataEvent::Bids(event));
         let result = if section == Section::Ipo {
             match fetch_ipos(&client).await {
-                Ok((rows, available)) => {
-                    if !available {
-                        crate::tui::data::send(
-                            &tx,
-                            crate::tui::data::DataEvent::Bids(Event::CalendarUnavailable),
-                        )
-                        .await;
+                Ok((rows, failure)) => {
+                    if let Some(error) = failure {
+                        send(Event::CalendarFailed(error)).await;
                     }
                     Ok(rows)
                 }
-                Err(err) => Err(err),
+                Err(error) => Err(error),
             }
         } else {
             fetch_instruments(&client, section).await
         };
-        crate::tui::data::send(
-            &tx,
-            crate::tui::data::DataEvent::Bids(Event::Instruments { section, result }),
-        )
-        .await;
+        send(Event::Instruments { section, result }).await;
     })
 }
 
@@ -576,8 +596,8 @@ mod tests {
                  "url":"https://example.com/ipo/43/later"}
             ])));
         });
-        let (rows, available) = super::fetch_ipos(&client(&server)).await.unwrap();
-        assert!(available);
+        let (rows, failure) = super::fetch_ipos(&client(&server)).await.unwrap();
+        assert_eq!(failure, None);
         assert_eq!(
             rows.iter()
                 .map(super::Instrument::label)
@@ -600,6 +620,42 @@ mod tests {
         assert_eq!(rows[1].min_qty, 0);
         assert_eq!(rows[1].min_amount(), None);
         assert_eq!(rows[2].price_band(), None);
+    }
+
+    #[test]
+    fn upcoming_issues_are_in_opening_order_across_both_sources() {
+        let issue = |symbol: &str, status: &str, start_at: &str| super::Instrument {
+            symbol: symbol.into(),
+            status: status.into(),
+            start_at: start_at.into(),
+            ..Default::default()
+        };
+        let mut rows = vec![
+            issue("OLD", "closed", "2026-01-05 10:00:00"),
+            issue("BID", "closed", "2026-12-30 10:00:00"),
+            issue("TBA", "upcoming", ""),
+            issue("SAMEDAY", "upcoming", "2026-12-30T00:00:00+05:30"),
+            issue("FIRST", "upcoming", "2026-12-28T00:00:00+05:30"),
+            issue("NOW", "ongoing", "2026-12-23 10:00:00"),
+        ];
+        super::prepare_ipos(&mut rows, "2026-12-24 12:00:00");
+        let order: Vec<_> = rows.iter().map(super::Instrument::label).collect();
+        assert_eq!(order, ["NOW", "FIRST", "BID", "SAMEDAY", "TBA", "OLD"]);
+    }
+
+    #[test]
+    fn a_null_in_one_widget_issue_keeps_the_others() {
+        let issues = serde_json::from_value(json!([
+            {"tradingsymbol": "BARE", "upcoming": true, "closed": null, "url": null, "name": null,
+             "type": null, "price_from": null, "price_to": null},
+            {"tradingsymbol": null, "upcoming": null},
+            {"tradingsymbol": "NEXT", "upcoming": true}
+        ]))
+        .unwrap();
+        let mut rows = Vec::new();
+        super::merge_calendar(&mut rows, issues);
+        let symbols: Vec<_> = rows.iter().map(super::Instrument::label).collect();
+        assert_eq!(symbols, ["BARE", "NEXT"]);
     }
 
     #[test]
@@ -652,8 +708,8 @@ mod tests {
             ])));
         });
         let client = client(&server);
-        let (ipos, available) = super::fetch_ipos(&client).await.unwrap();
-        assert!(!available);
+        let (ipos, failure) = super::fetch_ipos(&client).await.unwrap();
+        assert!(failure.is_some());
         assert_eq!(
             ipos.iter()
                 .map(super::Instrument::label)

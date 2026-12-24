@@ -225,7 +225,7 @@ Builds a call/put strike ladder for a single underlying and expiry using the cac
 ### IPO & Bids
 
 - **Bids:** Displays IPOs, government securities (G-Secs), auctions, corporate actions, and Social Stock Exchange (SSE) IPOs. Press `[` and `]` (or click a section tab) to switch sections:
-  - The **IPO** section lists ongoing issues first, followed by pre-apply, upcoming and closed issues. `TBA` means the dates haven't been announced. The IPO widget returns up to 20 issues across all statuses. For issues listed only in the widget, `QTY` and `MIN AMT` stay blank until the bids API provides the minimum quantity.
+  - The **IPO** section lists ongoing issues first, followed by pre-apply, upcoming and closed issues. Upcoming issues are in opening order. `TBA` means the dates haven't been announced. The IPO widget returns up to 20 issues across all statuses. For issues listed only in the widget, `QTY` and `MIN AMT` stay blank until the bids API provides the minimum quantity.
   - Press `a` to switch between IPO issues and your submitted applications.
   - Select an upcoming IPO and press `Enter` to open its details page on Zerodha. If the link is missing or you select any other row, `Enter` opens the active section on Kite Web.
   - Press `s` in the **Auctions** section to open a pre-configured `SELL` / `CNC` / `LIMIT` / `DAY` order ticket for the selected auction holding.

@@ -91,7 +91,14 @@ pub use panes::orders::{OrdersSort, lists_only_open_orders};
 pub use panes::positions::PositionsSort;
 pub use panes::{Book, SortTarget};
 
-pub const CHAIN_UNDERLYINGS: [&str; 4] = ["NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY"];
+pub const CHAIN_UNDERLYINGS: [&str; 6] = [
+    "NIFTY",
+    "BANKNIFTY",
+    "FINNIFTY",
+    "MIDCPNIFTY",
+    "SENSEX",
+    "BANKEX",
+];
 pub const FLASH_TTL: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -264,6 +271,8 @@ pub struct App {
     pub(in crate::tui) position_groups: PositionGroups,
     pub holdings: Option<Vec<Holding>>,
     pub holdings_error: Option<String>,
+    /// Whether Portfolio Holdings lists only the MTF part of each holding.
+    holdings_mtf: bool,
 
     pub auctions: Option<Vec<AuctionHolding>>,
     pub bids: bids::State,

@@ -252,21 +252,19 @@ pub(in crate::tui::app) fn resolve_chain_spot_token(
     store: &InstrumentStore,
     underlying: &str,
 ) -> Option<u32> {
-    if let Some(symbol) = crate::instruments::index_symbol(underlying) {
-        return store
-            .resolve(symbol, Some("NSE"), 10)
-            .into_iter()
-            .find(|inst| inst.tradingsymbol == symbol && inst.exchange == "NSE")
-            .map(|inst| inst.instrument_token);
-    }
-
-    store
-        .resolve(underlying, Some("NSE"), 10)
-        .into_iter()
-        .find(|inst| {
-            inst.exchange == "NSE"
-                && inst.segment == "NSE"
-                && inst.tradingsymbol.eq_ignore_ascii_case(underlying)
+    let symbol = match underlying {
+        "SENSEX50" => "SNSX50",
+        _ => crate::instruments::index_symbol(underlying).unwrap_or(underlying),
+    };
+    let listed = store.by_exact_symbol(symbol);
+    // SENSEX, BANKEX and FOCIT are BSE indices, so an index matches on any exchange.
+    listed
+        .iter()
+        .find(|inst| inst.is_index())
+        .or_else(|| {
+            listed
+                .iter()
+                .find(|inst| inst.exchange == "NSE" && inst.segment == "NSE")
         })
         .map(|inst| inst.instrument_token)
 }
@@ -274,8 +272,8 @@ pub(in crate::tui::app) fn resolve_chain_spot_token(
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        H, W, chain_inst, char_key, click, ltp_tick, mock_app, position, region_of, render, screen,
-        test_app, text_at,
+        H, W, chain_inst, char_key, click, ltp_tick, master_inst, mock_app, position, region_of,
+        render, screen, test_app, text_at,
     };
     use super::super::super::{App, Modal, ui};
     use super::underlying_name_of;
@@ -438,6 +436,47 @@ mod tests {
             app.candle_requests.queued(),
             [SeriesKey::new(1003, ChartInterval::M5)]
         );
+    }
+
+    #[test]
+    fn every_index_underlying_charts_its_spot() {
+        use crate::tui::instruments::InstrumentStore;
+        // (underlying, exchange, segment, spot symbol, token), as the instrument list has them.
+        let spots = [
+            ("NIFTY", "NSE", "INDICES", "NIFTY 50", 256_265),
+            ("BANKNIFTY", "NSE", "INDICES", "NIFTY BANK", 260_105),
+            ("SENSEX", "BSE", "INDICES", "SENSEX", 265),
+            ("BANKEX", "BSE", "INDICES", "BANKEX", 274_441),
+            ("SENSEX50", "BSE", "INDICES", "SNSX50", 286_729),
+            ("FOCIT", "BSE", "INDICES", "BSE FOCUSED IT", 421_641),
+            ("RELIANCE", "NSE", "NSE", "RELIANCE", 738_561),
+        ];
+        let mut rows = vec![master_inst("BSE", "BSE", "RELIANCE", 128_083_204)];
+        for (at, (underlying, exchange, segment, symbol, token)) in spots.iter().enumerate() {
+            rows.push(master_inst(exchange, segment, symbol, *token));
+            let mut leg = chain_inst(&format!("{underlying}CE"), underlying, "BFO-OPT");
+            leg.instrument_token = 1000 + u32::try_from(at).unwrap();
+            leg.instrument_type = "CE".into();
+            leg.strike = Some(100.0);
+            leg.expiry = Some("2099-12-31".into());
+            rows.push(leg);
+        }
+        let mut app = test_app();
+        app.set_workspace(Preset::Derivatives);
+        app.instruments = Some(std::sync::Arc::new(InstrumentStore::new(rows)));
+        for (underlying, exchange, _, _, token) in spots {
+            app.set_chain_underlying_to(PaneId::DerivativesChain, underlying.into());
+            assert_eq!(
+                app.derivatives_chain.spot_token(),
+                Some(token),
+                "{underlying}"
+            );
+            let text = screen(&app, 160, 45);
+            assert!(
+                text.contains(&format!("Chart | {exchange}:{underlying} | 5m")),
+                "{text}"
+            );
+        }
     }
 
     #[test]

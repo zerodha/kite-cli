@@ -32,7 +32,11 @@ impl App {
                 let token = chain.spot_token()?;
                 let underlying = chain.underlying();
                 Some(ChartTarget {
-                    exchange: "NSE".to_string(),
+                    exchange: self
+                        .instruments
+                        .as_ref()
+                        .and_then(|store| store.by_token(token))
+                        .map_or_else(|| "NSE".to_string(), |inst| inst.exchange.clone()),
                     tradingsymbol: underlying.to_string(),
                     instrument_token: token,
                     row_identity: format!("underlying:{underlying}"),

@@ -12,6 +12,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Add group membership and P&L to positions JSON with `--group-by` and `--include-groups`.
 - Generate shell scripts with `kite completions`.
 
+## [0.2.10] - 2026-12-24
+
+### Added
+
+- List only MTF holdings, with their MTF quantity and average price, as Kite web's MTF filter does. Press `u` on the TUI Holdings pane, or pass `--mtf` to `kite portfolio holdings`.
+- `u` on the TUI option chain also cycles to SENSEX and BANKEX.
+
+### Fixed
+
+- The TUI option chain shows the spot price and chart for BSE indices: SENSEX, BANKEX, SENSEX50 and FOCIT. It looked for every index on NSE.
+- `kite market resolve` respects `--exchange` even for qualified symbols and applies `--limit` only to matching trading symbols.
+- Iceberg orders round up the quantity per leg without overflowing for large quantities.
+- `kite stream ticks` reports an error when `--timeout-seconds` exceeds the system clock's range.
+
 ## [0.2.9] - 2026-12-23
 
 ### Added

@@ -182,7 +182,16 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 ],
             ),
             group("Chart", chart_bindings()),
-            group("Table", vec![b("S", "cycle sort")]),
+            group(
+                "Table",
+                vec![
+                    b("S", "cycle sort"),
+                    b(
+                        "u",
+                        "show only MTF holdings, with their MTF quantity and average",
+                    ),
+                ],
+            ),
             this_pane_group(),
             seam_group(),
         ],

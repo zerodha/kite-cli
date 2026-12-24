@@ -290,7 +290,7 @@ pub enum PortfolioCommands {
     Summary,
     /// Long-term equity holdings.
     #[command(alias = "h")]
-    Holdings,
+    Holdings(HoldingsArgs),
     /// Short-term positions, returned as net/day groups.
     #[command(alias = "pos")]
     Positions(PositionsArgs),
@@ -674,6 +674,14 @@ pub struct OrderCancelArgs {
     pub order_id: String,
     #[command(flatten)]
     pub confirm: ConfirmArgs,
+}
+
+#[derive(Args, Debug)]
+pub struct HoldingsArgs {
+    /// Show only MTF holdings, with their MTF quantity and average price.
+    /// JSON output keeps their full records.
+    #[arg(long)]
+    pub mtf: bool,
 }
 
 #[derive(Args, Debug)]

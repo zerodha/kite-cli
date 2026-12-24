@@ -68,6 +68,23 @@ pub fn holding_free_quantity(row: &Holding) -> i64 {
     row.quantity + row.t1_quantity
 }
 
+/// The MTF part of a holding as a row of its own, with the MTF quantity and
+/// average price, as Kite Web's MTF filter shows it.
+pub fn holding_mtf_part(row: &Holding) -> Option<Holding> {
+    let mtf = row
+        .mtf
+        .as_ref()
+        .filter(|mtf| mtf.quantity > 0 || mtf.used_quantity > 0)?;
+    let mut part = row.clone();
+    part.quantity = mtf.quantity;
+    part.used_quantity = mtf.used_quantity;
+    part.t1_quantity = 0;
+    part.collateral_quantity = 0;
+    part.average_price = mtf.average_price;
+    part.mtf = None;
+    Some(part)
+}
+
 pub fn holding_mark(row: &Holding, live_ltp: Option<f64>) -> f64 {
     live_ltp.unwrap_or(row.last_price)
 }

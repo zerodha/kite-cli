@@ -260,6 +260,15 @@ impl InstrumentStore {
 
     #[must_use]
     pub fn search(&self, query: &str, limit: usize) -> Vec<&Instrument> {
+        self.ranked_matches(query, limit, |_, _| true)
+    }
+
+    fn ranked_matches(
+        &self,
+        query: &str,
+        limit: usize,
+        include: impl Fn(usize, &str) -> bool,
+    ) -> Vec<&Instrument> {
         let (exchange, needle) = split_query(query);
         if needle.is_empty() {
             return Vec::new();
@@ -272,10 +281,11 @@ impl InstrumentStore {
             .instruments
             .iter()
             .enumerate()
-            .filter(|(_, inst)| {
+            .filter(|&(idx, inst)| {
                 exchange
                     .as_deref()
                     .is_none_or(|ex| inst.exchange.eq_ignore_ascii_case(ex))
+                    && include(idx, needle)
             })
             .filter_map(|(idx, inst)| {
                 self.match_rank(idx, needle, spaced_strike)
@@ -323,15 +333,11 @@ impl InstrumentStore {
 
     #[must_use]
     pub fn resolve(&self, symbol: &str, exchange: Option<&str>, limit: usize) -> Vec<&Instrument> {
-        let query = match exchange {
-            Some(exchange) if !symbol.contains(':') => format!("{exchange}:{symbol}"),
-            _ => symbol.to_string(),
-        };
-        let (_, needle) = split_query(&query);
-        self.search(&query, limit)
-            .into_iter()
-            .filter(|inst| compact_upper(&inst.tradingsymbol).contains(&needle))
-            .collect()
+        let exchange = exchange.map(str::trim);
+        self.ranked_matches(symbol, limit, |idx, needle| {
+            exchange.is_none_or(|ex| self.instruments[idx].exchange.eq_ignore_ascii_case(ex))
+                && self.symbol_key(idx).contains(needle)
+        })
     }
 }
 
@@ -514,6 +520,10 @@ mod tests {
         assert_eq!(store.search("infy", 10)[0].tradingsymbol, "INFY");
         assert_eq!(store.search("nfo:infy", 10)[0].exchange, "NFO");
         assert_eq!(store.resolve("NSE:INFY", None, 10)[0].tradingsymbol, "INFY");
+        assert_eq!(
+            store.resolve("nse:infy", Some("NSE"), 1)[0].instrument_token,
+            408_065
+        );
     }
 
     /// Callers that already hold an exact symbol (the alerts API names
@@ -739,6 +749,20 @@ mod tests {
                 "BANKNIFTY26SEP45000PE",
             ]
         );
+    }
+
+    #[test]
+    fn resolve_applies_the_limit_after_excluding_expiry_aliases() {
+        let store = InstrumentStore::new(vec![
+            opt(1, "NIFTY2690824000CE", "CE", 24000.0, "2099-09-08"),
+            opt(2, "NIFTY26SEP24000CE", "CE", 24000.0, "2099-09-29"),
+        ]);
+        assert_eq!(store.search("sep24000ce", 1)[0].instrument_token, 1);
+        for limit in [0, 1] {
+            let matches = store.resolve("sep24000ce", Some("NFO"), limit);
+            assert_eq!(matches.len(), 1);
+            assert_eq!(matches[0].instrument_token, 2);
+        }
     }
 
     #[test]

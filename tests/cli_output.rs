@@ -254,6 +254,36 @@ fn human_fixture_goldens_and_json_bytes() {
     }
 }
 
+#[test]
+fn the_mtf_filter_lists_mtf_quantity_and_average_and_keeps_full_json_records() {
+    let args = ["portfolio", "holdings", "--mtf"];
+    let setup = Setup::new();
+    let body = fixture("holdings.json");
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/portfolio/holdings");
+        then.status(200).body(&body);
+    });
+    let human = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+    assert_eq!(human.status.code(), Some(0));
+    assert_golden(&setup, "holdings-mtf", &human);
+    let wire = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
+    let records: Value = serde_json::from_slice(&wire.stdout).unwrap();
+    let all: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(records, json!([all["data"][0]]));
+
+    let setup = Setup::new();
+    let mut none = all;
+    none["data"].as_array_mut().unwrap().remove(0);
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/portfolio/holdings");
+        then.status(200).json_body(none);
+    });
+    let empty = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+    assert_eq!(empty.status.code(), Some(0));
+    assert_eq!(empty.stdout, b"");
+    assert_eq!(empty.stderr, b"No MTF holdings.\n");
+}
+
 fn assert_golden(setup: &Setup, name: &str, output: &Output) {
     for (stream, bytes) in [("stdout", &output.stdout), ("stderr", &output.stderr)] {
         let actual = setup.normalized(bytes);
@@ -761,6 +791,26 @@ fn help_uses_platform_neutral_config_path() {
         assert!(help.contains("kite config path"));
         assert!(!help.contains("~/.config/kite/config.json"));
     }
+}
+
+#[test]
+fn an_unrepresentable_stream_timeout_reports_an_error() {
+    let setup = Setup::new();
+    let output = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &[
+            "stream",
+            "ticks",
+            "--token",
+            "123",
+            "--timeout-seconds",
+            &u64::MAX.to_string(),
+        ],
+        true,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["error"]["message"], "--timeout-seconds is too large");
 }
 
 #[test]
@@ -2487,6 +2537,20 @@ fn clearing_an_absent_cache_reports_no_deletion() {
     let value: Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(value["cleared"], false);
     assert!(value["path"].as_str().is_some());
+}
+
+#[test]
+fn resolving_a_symbol_on_a_conflicting_exchange_returns_no_matches() {
+    let setup = Setup::new();
+    cache_alert_instruments(&setup);
+    let result = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &["market", "resolve", "NSE:INFY", "--exchange", "BSE"],
+        true,
+    );
+    assert_eq!(result.status.code(), Some(1));
+    let value: Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(value["matches"], json!([]));
 }
 
 #[test]

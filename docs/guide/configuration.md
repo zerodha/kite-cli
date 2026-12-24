@@ -116,10 +116,10 @@ Setting `KITE_ACCESS_TOKEN` in your environment instructs `kite` to use that tok
 | `config.json` | Session token and API settings, located in the OS config directory or at `--config` / `KITE_CONFIG` |
 | `tui.json` | TUI theme, layout splits, and preferences (always in the OS default config directory; see [TUI settings](tui.md#settings-tuijson)) |
 | `notes.json` | Local trading notes created in the TUI (always in the OS default config directory) |
-| `instruments.json` | Cached instrument master in the OS cache directory (`~/.cache/kite/` on Linux, `~/Library/Caches/kite/` on macOS) |
+| `instruments.json`, `instruments.bin` | Cached instrument master, and a faster copy built from it, in the OS cache directory (`~/.cache/kite/` on Linux, `~/Library/Caches/kite/` on macOS) |
 
-- **Permissions** — On Unix, `config.json`, `tui.json`, and `notes.json` are created with mode `0600` (accessible only by your user). `instruments.json` contains public data and uses default OS file permissions.
-- **Atomic writes** — All four files are written to a sibling temporary file and atomically renamed into place so an interrupted write never leaves a corrupted or partial file.
+- **Permissions** — On Unix, `config.json`, `tui.json`, and `notes.json` are created with mode `0600` (accessible only by your user). `instruments.json` and `instruments.bin` contain public data and use default OS file permissions.
+- **Atomic writes** — These files are written to a sibling temporary file and atomically renamed into place so an interrupted write never leaves a corrupted or partial file.
 
 > [!CAUTION]
 > `config.json` contains a live access token. Never share it or commit it to version control. If `config.json` is ever exposed, run `kite auth logout` immediately and verify that revocation succeeded.

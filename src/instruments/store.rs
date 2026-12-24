@@ -1,7 +1,7 @@
 use super::IST_OFFSET_SECS;
+use super::table::{Col, Table, letters};
 use serde::{Deserialize, Serialize};
-use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::sync::OnceLock;
 use std::time::SystemTime;
 
 /// The instrument master fields used by the CLI. The full payload stays in the cache.
@@ -53,34 +53,56 @@ impl Instrument {
     }
 }
 
-/// Uppercase, whitespace-free keys and derivative aliases for one instrument.
-/// Read the stored symbol and interned name through the store's key accessors.
-struct SearchKey {
-    /// `None` reuses the row's already-compact tradingsymbol.
-    symbol_upper: Option<Box<str>>,
-    /// Index into the distinct compacted names in [`InstrumentStore::name_pool`].
-    name_upper: usize,
-    /// Human-friendly month and day-month aliases for derivative symbols.
-    /// The web interface exposes these as the optional search name for weekly
-    /// contracts because their compact symbols carry numeric dates.
-    month_alias: Option<Box<str>>,
-    date_alias: Option<Box<str>>,
-    contract_alias: Option<Box<str>>,
+/// What a search matches for one instrument, before any text is joined. A
+/// derivative also matches three aliases: its name with the suffix (`NIFTY` +
+/// `25000CE`), and with the expiry's month or day and month between the two.
+pub(super) struct SearchParts {
+    pub symbol: String,
+    pub name: String,
+    /// The strike and type of an option, or `FUT`.
+    pub suffix: Option<String>,
+    /// The expiry as `month * 100 + day`, or 0 without expiry aliases.
+    pub month_day: u32,
+    /// Every letter in the symbol, name and aliases.
+    pub letters: u64,
 }
 
-/// Uppercase `text` with every whitespace character removed. See [`SearchKey`].
-fn compact_upper(text: &str) -> String {
+pub(super) fn search_parts(inst: &Instrument) -> SearchParts {
+    let symbol = compact_upper(&inst.tradingsymbol);
+    let name = compact_upper(&inst.name);
+    let suffix = derivative_suffix(inst, &symbol, &name);
+    let expiry = suffix
+        .as_ref()
+        .and_then(|_| iso_month_day(inst.expiry.as_deref()?));
+    let mut all = letters(&symbol) | letters(&name);
+    if let Some(suffix) = &suffix {
+        all |= letters(suffix);
+    }
+    if let Some((month, day)) = expiry {
+        all |= letters(MONTH_NAMES[usize::from(month) - 1]) | letters(&day.to_string());
+    }
+    SearchParts {
+        symbol,
+        name,
+        suffix,
+        month_day: expiry.map_or(0, |(month, day)| u32::from(month) * 100 + u32::from(day)),
+        letters: all,
+    }
+}
+
+/// Uppercase `text` with every whitespace character removed.
+pub(super) fn compact_upper(text: &str) -> String {
     text.chars()
         .filter(|c| !c.is_whitespace())
         .map(|c| c.to_ascii_uppercase())
         .collect()
 }
 
-const MONTH_NAMES: [&str; 12] = [
+pub(super) const MONTH_NAMES: [&str; 12] = [
     "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",
 ];
 
-fn derivative_suffix(
+pub(super) fn derivative_suffix(
     inst: &Instrument,
     compact_symbol: &str,
     compact_name: &str,
@@ -95,20 +117,7 @@ fn derivative_suffix(
     }
 }
 
-fn expiry_aliases(
-    inst: &Instrument,
-    compact_name: &str,
-    suffix: &str,
-) -> Option<(Box<str>, Box<str>)> {
-    let (month, day) = iso_month_day(inst.expiry.as_deref()?)?;
-    let month = MONTH_NAMES[month as usize - 1];
-    Some((
-        format!("{compact_name}{month}{suffix}").into_boxed_str(),
-        format!("{compact_name}{day}{month}{suffix}").into_boxed_str(),
-    ))
-}
-
-fn iso_month_day(expiry: &str) -> Option<(u8, u8)> {
+pub(super) fn iso_month_day(expiry: &str) -> Option<(u8, u8)> {
     if !is_iso_date(expiry) {
         return None;
     }
@@ -125,137 +134,93 @@ fn iso_month_day(expiry: &str) -> Option<(u8, u8)> {
 /// Comparing the start first keeps the typed underlying ahead of a substring
 /// in another underlying whose expiry digits give it a shorter fuzzy span.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct MatchRank {
+pub(super) struct MatchRank {
     tier: u8,
     start: usize,
     span: usize,
 }
 
 impl MatchRank {
-    const fn new(tier: u8, start: usize, span: usize) -> Self {
+    pub(super) const fn new(tier: u8, start: usize, span: usize) -> Self {
         Self { tier, start, span }
     }
 }
 
 pub struct InstrumentStore {
-    pub(super) instruments: Vec<Instrument>,
-    keys: Vec<SearchKey>,
-    /// The distinct compacted names, indexed by [`SearchKey::name_upper`].
-    name_pool: Vec<Box<str>>,
-    by_token: HashMap<u32, usize>,
+    table: Table,
+    /// Rows handed out so far. Most commands need a handful of the 130,000.
+    rows: Box<[OnceLock<Box<Instrument>>]>,
 }
 
 impl std::fmt::Debug for InstrumentStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("InstrumentStore")
-            .field("len", &self.instruments.len())
+            .field("len", &self.len())
             .finish_non_exhaustive()
     }
 }
 
 impl InstrumentStore {
     #[must_use]
-    pub fn new(mut instruments: Vec<Instrument>) -> Self {
-        instruments.shrink_to_fit();
-
-        let by_token = instruments
-            .iter()
-            .enumerate()
-            .map(|(idx, inst)| (inst.instrument_token, idx))
-            .collect();
-
-        let mut name_pool: Vec<Box<str>> = Vec::new();
-        let mut name_ids: HashMap<Box<str>, usize> = HashMap::new();
-        let mut keys = Vec::with_capacity(instruments.len());
-        for inst in &instruments {
-            let compact_symbol = compact_upper(&inst.tradingsymbol);
-            let compact_name = compact_upper(&inst.name);
-            let suffix = derivative_suffix(inst, &compact_symbol, &compact_name);
-            let (month_alias, date_alias) = suffix
-                .as_deref()
-                .and_then(|suffix| expiry_aliases(inst, &compact_name, suffix))
-                .map_or((None, None), |(month, date)| (Some(month), Some(date)));
-            let contract_alias = suffix.map(|suffix| format!("{compact_name}{suffix}").into());
-            let name_upper = if let Some(id) = name_ids.get(compact_name.as_str()) {
-                *id
-            } else {
-                let id = name_pool.len();
-                let interned: Box<str> = compact_name.into_boxed_str();
-                name_pool.push(interned.clone());
-                name_ids.insert(interned, id);
-                id
-            };
-            keys.push(SearchKey {
-                symbol_upper: (compact_symbol != inst.tradingsymbol)
-                    .then(|| compact_symbol.into_boxed_str()),
-                name_upper,
-                month_alias,
-                date_alias,
-                contract_alias,
-            });
-        }
-        name_pool.shrink_to_fit();
-
-        Self {
-            instruments,
-            keys,
-            name_pool,
-            by_token,
-        }
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "callers hand over the parsed master"
+    )]
+    pub fn new(instruments: Vec<Instrument>) -> Self {
+        Self::from_table(Table::build(&instruments))
     }
 
-    /// The compacted-uppercase tradingsymbol of row `idx`. See [`SearchKey`].
-    fn symbol_key(&self, idx: usize) -> &str {
-        self.keys[idx]
-            .symbol_upper
-            .as_deref()
-            .unwrap_or(&self.instruments[idx].tradingsymbol)
+    pub(super) fn from_table(table: Table) -> Self {
+        let rows = (0..table.len()).map(|_| OnceLock::new()).collect();
+        Self { table, rows }
     }
 
-    /// The compacted-uppercase name of row `idx`. See [`SearchKey`].
-    fn name_key(&self, idx: usize) -> &str {
-        &self.name_pool[self.keys[idx].name_upper]
+    pub(super) fn table_mut(&mut self) -> &mut Table {
+        &mut self.table
     }
 
-    fn match_rank(&self, idx: usize, needle: &str, spaced_strike: bool) -> Option<MatchRank> {
-        let symbol = self.symbol_key(idx);
-        if symbol == needle {
-            return Some(MatchRank::new(0, 0, needle.len()));
-        }
-        if !spaced_strike && symbol.starts_with(needle) {
-            return Some(MatchRank::new(1, 0, needle.len()));
-        }
-        let key = &self.keys[idx];
-        let (semantic, expiry_bearing) = match key.contract_alias.as_deref() {
-            Some(contract) => (
-                [Some(contract), key.month_alias.as_deref()],
-                [Some(symbol), key.date_alias.as_deref()],
-            ),
-            None => ([Some(symbol), None], [None, None]),
-        };
-        key_rank(2, needle, semantic.into_iter().flatten())
-            .or_else(|| key_rank(4, needle, expiry_bearing.into_iter().flatten()))
-            .or_else(|| key_rank(6, needle, [self.name_key(idx)].into_iter()))
+    fn row(&self, row: usize) -> &Instrument {
+        self.rows[row].get_or_init(|| Box::new(self.table.instrument(row)))
     }
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.instruments.len()
+        self.table.len()
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.instruments.is_empty()
+        self.len() == 0
     }
 
     #[must_use]
     pub fn by_token(&self, token: u32) -> Option<&Instrument> {
-        self.by_token.get(&token).map(|idx| &self.instruments[*idx])
+        self.table.by_token(token).map(|row| self.row(row))
     }
 
     #[must_use]
     pub fn into_vec(self) -> Vec<Instrument> {
-        self.instruments
+        (0..self.len())
+            .map(|row| self.table.instrument(row))
+            .collect()
+    }
+
+    /// Every instrument whose `name` matches, ignoring case, in master order.
+    pub(super) fn named(&self, name: &str) -> impl Iterator<Item = &Instrument> {
+        // Contracts on one underlying sit together, so most rows repeat the last name.
+        let mut last = (u32::MAX, false);
+        (0..self.len())
+            .filter(move |&row| {
+                let id = self.table.get(Col::Name, row);
+                if id != last.0 {
+                    last = (
+                        id,
+                        self.table.text(Col::Name, row).eq_ignore_ascii_case(name),
+                    );
+                }
+                last.1
+            })
+            .map(|row| self.row(row))
     }
 
     #[must_use]
@@ -274,47 +239,56 @@ impl InstrumentStore {
             return Vec::new();
         }
         let needle = needle.as_str();
-
         let spaced_strike = spaces_a_number(query);
 
-        let mut scored: Vec<(MatchRank, usize, &Instrument)> = self
-            .instruments
-            .iter()
-            .enumerate()
-            .filter(|&(idx, inst)| {
+        let table = &self.table;
+        let mut left: Vec<usize> = table
+            .rows_with(letters(needle))
+            .filter(|&row| {
                 exchange
                     .as_deref()
-                    .is_none_or(|ex| inst.exchange.eq_ignore_ascii_case(ex))
-                    && include(idx, needle)
-            })
-            .filter_map(|(idx, inst)| {
-                self.match_rank(idx, needle, spaced_strike)
-                    .map(|rank| (rank, idx, inst))
+                    .is_none_or(|ex| table.text(Col::Exchange, row).eq_ignore_ascii_case(ex))
+                    && include(row, needle)
             })
             .collect();
+        let mut scored: Vec<(MatchRank, usize)> = Vec::new();
+        let mut matcher = Matcher::new(table, needle, spaced_strike);
+        for stage in Stage::ALL {
+            left.retain(|&row| match matcher.rank(stage, row) {
+                Some(rank) => {
+                    scored.push((rank, row));
+                    false
+                }
+                None => true,
+            });
+            // Every later stage ranks below this one, so it cannot enter the results.
+            if limit > 0 && scored.len() >= limit {
+                break;
+            }
+        }
 
         let today = today_ist();
-        let cmp = |a: &(MatchRank, usize, &Instrument), b: &(MatchRank, usize, &Instrument)| {
-            a.0.cmp(&b.0)
-                .then_with(|| instrument_kind_rank(a.2).cmp(&instrument_kind_rank(b.2)))
-                .then_with(|| compare_expiry(a.2, b.2, &today))
-                .then_with(|| exchange_rank(&a.2.exchange).cmp(&exchange_rank(&b.2.exchange)))
-                .then_with(|| a.2.tradingsymbol.len().cmp(&b.2.tradingsymbol.len()))
-                .then_with(|| a.2.tradingsymbol.cmp(&b.2.tradingsymbol))
-                .then_with(|| a.1.cmp(&b.1))
-        };
-
-        let count = if limit == 0 {
-            scored.len()
-        } else {
-            limit.min(scored.len())
-        };
-        if count < scored.len() {
-            scored.select_nth_unstable_by(count, cmp);
-            scored.truncate(count);
+        let mut sorted: Vec<_> = scored
+            .into_iter()
+            .map(|(rank, row)| {
+                let symbol = table.text(Col::Symbol, row);
+                (
+                    rank,
+                    instrument_kind_rank(table.text(Col::Segment, row), table.text(Col::Kind, row)),
+                    expiry_sort_key(table.optional(Col::Expiry, row), &today),
+                    exchange_rank(table.text(Col::Exchange, row)),
+                    symbol.len(),
+                    symbol,
+                    row,
+                )
+            })
+            .collect();
+        if limit > 0 && limit < sorted.len() {
+            sorted.select_nth_unstable(limit);
+            sorted.truncate(limit);
         }
-        scored.sort_unstable_by(cmp);
-        scored.into_iter().map(|(_, _, inst)| inst).collect()
+        sorted.sort_unstable();
+        sorted.into_iter().map(|(.., row)| self.row(row)).collect()
     }
 
     /// All exact symbol matches, ignoring case and whitespace, without a limit.
@@ -323,38 +297,146 @@ impl InstrumentStore {
     #[must_use]
     pub fn by_exact_symbol(&self, symbol: &str) -> Vec<&Instrument> {
         let needle = compact_upper(symbol);
-        self.instruments
-            .iter()
-            .enumerate()
-            .filter(|(idx, _)| self.symbol_key(*idx) == needle)
-            .map(|(_, inst)| inst)
+        self.table
+            .rows_with(letters(&needle))
+            .filter(|&row| self.table.text(Col::SymbolKey, row) == needle)
+            .map(|row| self.row(row))
             .collect()
     }
 
     #[must_use]
     pub fn resolve(&self, symbol: &str, exchange: Option<&str>, limit: usize) -> Vec<&Instrument> {
         let exchange = exchange.map(str::trim);
-        self.ranked_matches(symbol, limit, |idx, needle| {
-            exchange.is_none_or(|ex| self.instruments[idx].exchange.eq_ignore_ascii_case(ex))
-                && self.symbol_key(idx).contains(needle)
+        self.ranked_matches(symbol, limit, |row, needle| {
+            exchange.is_none_or(|ex| self.table.text(Col::Exchange, row).eq_ignore_ascii_case(ex))
+                && self.table.text(Col::SymbolKey, row).contains(needle)
         })
     }
 }
 
-/// Compare expiry dates for otherwise comparable contracts.
+/// The ways a query can match, best first. A row takes the first that applies,
+/// and every rank from one stage sorts before every rank from the next.
+#[derive(Clone, Copy)]
+enum Stage {
+    /// The whole symbol, or its start.
+    Symbol,
+    /// Inside the symbol, or a derivative's name with its strike or month.
+    Contract,
+    ContractLetters,
+    /// Inside a derivative's symbol, or its name with the day and month.
+    Expiry,
+    ExpiryLetters,
+    Name,
+    NameLetters,
+}
+
+impl Stage {
+    const ALL: [Self; 7] = [
+        Self::Symbol,
+        Self::Contract,
+        Self::ContractLetters,
+        Self::Expiry,
+        Self::ExpiryLetters,
+        Self::Name,
+        Self::NameLetters,
+    ];
+}
+
+struct Matcher<'a> {
+    table: &'a Table,
+    needle: &'a str,
+    spaced_strike: bool,
+    /// Holds each alias while it is matched.
+    alias: String,
+}
+
+impl<'a> Matcher<'a> {
+    fn new(table: &'a Table, needle: &'a str, spaced_strike: bool) -> Self {
+        Self {
+            table,
+            needle,
+            spaced_strike,
+            alias: String::new(),
+        }
+    }
+
+    fn rank(&mut self, stage: Stage, row: usize) -> Option<MatchRank> {
+        let (table, needle) = (self.table, self.needle);
+        let symbol = table.text(Col::SymbolKey, row);
+        let suffix = table.optional(Col::Suffix, row);
+        let name = || table.text(Col::NameKey, row);
+        let month_day = match table.get(Col::MonthDay, row) {
+            0 => None,
+            packed => Some((MONTH_NAMES[packed as usize / 100 - 1], packed % 100)),
+        };
+        let find: fn(u8, &str, &str) -> Option<MatchRank> = match stage {
+            Stage::ContractLetters | Stage::ExpiryLetters | Stage::NameLetters => find_letters,
+            _ => find_whole,
+        };
+        let tier = stage as u8 + 1;
+        match (stage, suffix) {
+            (Stage::Symbol, _) if symbol == needle => Some(MatchRank::new(0, 0, needle.len())),
+            (Stage::Symbol, _) => (!self.spaced_strike && symbol.starts_with(needle))
+                .then(|| MatchRank::new(1, 0, needle.len())),
+            (Stage::Name | Stage::NameLetters, _) => find(tier, needle, name()),
+            (Stage::Contract | Stage::ContractLetters, None) => find(tier, needle, symbol),
+            (Stage::Expiry | Stage::ExpiryLetters, None) => None,
+            (Stage::Contract | Stage::ContractLetters, Some(suffix)) => {
+                let contract = find(tier, needle, self.join(name(), None, "", suffix));
+                let month = month_day.and_then(|(month, _)| {
+                    find(tier, needle, self.join(name(), None, month, suffix))
+                });
+                best(contract, month)
+            }
+            (_, Some(suffix)) => {
+                let date = month_day.and_then(|(month, day)| {
+                    find(tier, needle, self.join(name(), Some(day), month, suffix))
+                });
+                best(find(tier, needle, symbol), date)
+            }
+        }
+    }
+
+    fn join(&mut self, name: &str, day: Option<u32>, month: &str, suffix: &str) -> &str {
+        self.alias.clear();
+        self.alias.push_str(name);
+        if let Some(day) = day {
+            if day >= 10 {
+                self.alias.extend(char::from_digit(day / 10, 10));
+            }
+            self.alias.extend(char::from_digit(day % 10, 10));
+        }
+        self.alias.push_str(month);
+        self.alias.push_str(suffix);
+        &self.alias
+    }
+}
+
+fn best(a: Option<MatchRank>, b: Option<MatchRank>) -> Option<MatchRank> {
+    a.into_iter().chain(b).min()
+}
+
+fn find_whole(tier: u8, needle: &str, key: &str) -> Option<MatchRank> {
+    key.find(needle)
+        .map(|start| MatchRank::new(tier, start, needle.len()))
+}
+
+fn find_letters(tier: u8, needle: &str, key: &str) -> Option<MatchRank> {
+    if needle.len() < 2 {
+        return None;
+    }
+    subsequence_span(needle, key).map(|(start, span)| MatchRank::new(tier, start, span))
+}
+
+/// Return one stable ordering key for an expiry, nearest first.
 ///
 /// The daily master normally contains only live derivatives, but test fixtures,
 /// stale caches, and a session that crosses midnight can include a past row.
 /// Put the nearest expiry on or after today first, then past expiries,
-/// malformed values, and absent expiries.
-fn compare_expiry(a: &Instrument, b: &Instrument, today: &str) -> Ordering {
-    expiry_sort_key(a, today).cmp(&expiry_sort_key(b, today))
-}
-
-/// Return one stable ordering key for an expiry. A key is required instead of
-/// a pairwise fallback because valid, past, and malformed rows can be mixed.
-fn expiry_sort_key<'a>(inst: &'a Instrument, today: &str) -> (u8, &'a str) {
-    match inst.expiry.as_deref() {
+/// malformed values, and absent expiries. A key is required instead of a
+/// pairwise fallback because valid, past, and malformed rows can be mixed.
+pub(super) fn expiry_sort_key<'a>(expiry: Option<&'a str>, today: &str) -> (u8, &'a str) {
+    match expiry {
         Some(expiry) if is_iso_date(expiry) => (u8::from(expiry < today), expiry),
         Some(expiry) => (2, expiry),
         None => (3, ""),
@@ -372,7 +454,7 @@ fn is_iso_date(value: &str) -> bool {
 }
 
 /// Today's date in IST as an ISO string.
-fn today_ist() -> String {
+pub(super) fn today_ist() -> String {
     let now = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs());
@@ -392,7 +474,7 @@ fn today_ist() -> String {
 
 /// Split a query into its optional `EXCHANGE:` prefix and the compacted needle.
 /// Compacting both halves ignores whitespace around the exchange separator.
-fn split_query(query: &str) -> (Option<String>, String) {
+pub(super) fn split_query(query: &str) -> (Option<String>, String) {
     let query = query.trim();
     match query.split_once(':') {
         Some((exchange, rest)) if !rest.trim().is_empty() => {
@@ -402,20 +484,7 @@ fn split_query(query: &str) -> (Option<String>, String) {
     }
 }
 
-fn key_rank<'a>(tier: u8, needle: &str, keys: impl Iterator<Item = &'a str>) -> Option<MatchRank> {
-    keys.filter_map(|key| {
-        if let Some(start) = key.find(needle) {
-            Some(MatchRank::new(tier, start, needle.len()))
-        } else if needle.len() >= 2 {
-            subsequence_span(needle, key).map(|(start, span)| MatchRank::new(tier + 1, start, span))
-        } else {
-            None
-        }
-    })
-    .min()
-}
-
-fn spaces_a_number(query: &str) -> bool {
+pub(super) fn spaces_a_number(query: &str) -> bool {
     let words = query.split_whitespace();
     words.clone().zip(words.skip(1)).any(|(prev, next)| {
         prev.ends_with(|c: char| c.is_ascii_alphabetic())
@@ -427,11 +496,11 @@ fn spaces_a_number(query: &str) -> bool {
 /// index, cash, and futures before the option strikes. Indices are spelled
 /// `instrument_type: "EQ"` in the master and are only told apart by their
 /// `INDICES` segment, so `NSE:NIFTY 50` outranks the NIFTY ETFs for `nifty`.
-fn instrument_kind_rank(inst: &Instrument) -> u8 {
-    if inst.is_index() {
+pub(super) fn instrument_kind_rank(segment: &str, kind: &str) -> u8 {
+    if segment.eq_ignore_ascii_case("INDICES") {
         return 0;
     }
-    match inst.instrument_type.as_str() {
+    match kind {
         "EQ" | "FUT" => 1,
         "CE" | "PE" => 2,
         _ => 3,
@@ -441,7 +510,7 @@ fn instrument_kind_rank(inst: &Instrument) -> u8 {
 /// Locate `needle` as a subsequence of `haystack`, returning the tightest
 /// `(start, span)` window that contains it: scan forward for the earliest end,
 /// then walk back from there for the latest start.
-fn subsequence_span(needle: &str, haystack: &str) -> Option<(usize, usize)> {
+pub(super) fn subsequence_span(needle: &str, haystack: &str) -> Option<(usize, usize)> {
     if needle.is_empty() {
         return None;
     }
@@ -1112,38 +1181,12 @@ mod tests {
         );
     }
 
-    /// `SearchKey` stores neither key as a plain `String`, an already-compact
-    /// symbol is read back off the instrument, and names are interned, so the
-    /// encoding has to be invisible: every key the store reports must be
-    /// byte-identical to the naive `compact_upper` it replaced.
     #[test]
-    fn the_deduped_search_keys_are_byte_identical_to_the_naive_ones() {
-        let rows = vec![
-            inst(256_265, "NSE", "NIFTY 50", "NIFTY 50"), // a symbol with a space
-            inst(408_065, "NSE", "infy", "INFOSYS"),      // a lowercase symbol
-            inst(1, "NFO", "NIFTY2671424400CE", "NIFTY"), // a repeated name
-            inst(2, "NFO", "NIFTY2671424500CE", "NIFTY"),
-        ];
-        let store = InstrumentStore::new(rows.clone());
-        for (idx, row) in rows.iter().enumerate() {
-            assert_eq!(
-                store.symbol_key(idx),
-                super::compact_upper(&row.tradingsymbol),
-                "symbol key {idx}"
-            );
-            assert_eq!(
-                store.name_key(idx),
-                super::compact_upper(&row.name),
-                "name key {idx}"
-            );
-        }
-
-        assert_eq!(store.name_pool.len(), 3);
-        assert!(store.keys[0].symbol_upper.is_some());
-        assert!(store.keys[1].symbol_upper.is_some());
-        assert!(store.keys[2].symbol_upper.is_none());
-        assert!(store.keys[3].symbol_upper.is_none());
-
+    fn a_lowercase_or_spaced_symbol_matches_either_spelling() {
+        let store = InstrumentStore::new(vec![
+            inst(256_265, "NSE", "NIFTY 50", "NIFTY 50"),
+            inst(408_065, "NSE", "infy", "INFOSYS"),
+        ]);
         assert_eq!(store.search("nifty50", 10)[0].tradingsymbol, "NIFTY 50");
         assert_eq!(store.search("INFY", 10)[0].tradingsymbol, "infy");
         assert_eq!(store.by_exact_symbol("Infy")[0].instrument_token, 408_065);

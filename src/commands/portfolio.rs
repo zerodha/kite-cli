@@ -10,9 +10,16 @@ use anyhow::Result;
 
 pub async fn handle(rt: &Runtime, command: PortfolioCommands) -> Result<Output> {
     match command {
-        PortfolioCommands::Holdings => {
-            let value = rt.with_session(|api| api.holdings().raw()).await?;
-            Ok(Output::view(value, holdings))
+        PortfolioCommands::Holdings(args) => {
+            let mut value = rt.with_session(|api| api.holdings().raw()).await?;
+            if args.mtf
+                && let Some(rows) = value.as_array_mut()
+            {
+                rows.retain(has_mtf_shares);
+            }
+            Ok(Output::view(value, move |value, doc| {
+                holdings(value, args.mtf, doc);
+            }))
         }
         PortfolioCommands::Positions(args) => positions(rt, args.group_by).await,
         PortfolioCommands::Auctions => {
@@ -79,16 +86,28 @@ fn auctions(value: &serde_json::Value, doc: &mut Doc) {
     );
 }
 
+/// Kite Web's MTF filter also lists a holding whose MTF shares were all sold today.
+fn has_mtf_shares(row: &serde_json::Value) -> bool {
+    ["quantity", "used_quantity"]
+        .iter()
+        .any(|key| row["mtf"][key].as_f64().is_some_and(|shares| shares > 0.0))
+}
+
 #[expect(
     clippy::cast_precision_loss,
     reason = "holding calculations use f64 quantities as the TUI does"
 )]
-fn holdings(value: &serde_json::Value, doc: &mut Doc) {
+fn holdings(value: &serde_json::Value, mtf: bool, doc: &mut Doc) {
     use crate::tui::data::{
-        holding_has_pnl, holding_live_day_pnl, holding_live_pnl, holding_total_quantity,
+        holding_has_pnl, holding_live_day_pnl, holding_live_pnl, holding_mtf_part,
+        holding_total_quantity,
     };
     let Some(rows) = value.as_array().filter(|rows| !rows.is_empty()) else {
-        doc.empty("No holdings.");
+        doc.empty(if mtf {
+            "No MTF holdings."
+        } else {
+            "No holdings."
+        });
         return;
     };
     let mut table = Table::new(vec![
@@ -104,7 +123,15 @@ fn holdings(value: &serde_json::Value, doc: &mut Doc) {
     let (mut invested, mut current, mut day_pnl, mut previous) = (0.0, 0.0, 0.0, 0.0);
     let mut excluded = 0;
     for row in rows {
-        let holding = serde_json::from_value::<kiteconnect::Holding>(row.clone()).ok();
+        let holding = serde_json::from_value::<kiteconnect::Holding>(row.clone())
+            .ok()
+            .and_then(|holding| {
+                if mtf {
+                    holding_mtf_part(&holding)
+                } else {
+                    Some(holding)
+                }
+            });
         let quantity = holding.as_ref().map(holding_total_quantity);
         let values = holding
             .as_ref()
@@ -127,7 +154,10 @@ fn holdings(value: &serde_json::Value, doc: &mut Doc) {
         table.row(vec![
             render::instrument(row).into(),
             quantity.map_or_else(|| "–".into(), render::qty),
-            render::price_field(row, "average_price"),
+            holding.as_ref().map_or_else(
+                || render::price_field(if mtf { &row["mtf"] } else { row }, "average_price"),
+                |holding| render::price(holding.average_price, ""),
+            ),
             render::price_field(row, "last_price"),
             values.map_or_else(|| "–".into(), |(_, value, _)| render::price(value, "")),
             values.map_or_else(|| "–".into(), |(_, _, pnl)| render::change(pnl)),
@@ -191,7 +221,7 @@ mod tests {
             serde_json::from_str(include_str!("../../mock_responses/holdings.json")).unwrap();
         fixture["data"][0]["mtf"]["quantity"] = serde_json::json!(0);
         let mut doc = Doc::default();
-        holdings(&fixture["data"], &mut doc);
+        holdings(&fixture["data"], false, &mut doc);
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         doc.write(

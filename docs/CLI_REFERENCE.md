@@ -612,6 +612,7 @@ Long-term equity holdings
 Usage: kite portfolio holdings [OPTIONS]
 
 Options:
+      --mtf   Show only MTF holdings, with their MTF quantity and average price. JSON output keeps their full records
   -h, --help  Print help
 
 Global options:

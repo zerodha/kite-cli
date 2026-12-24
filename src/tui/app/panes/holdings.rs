@@ -1,10 +1,12 @@
 use super::super::{App, Modal, Side, ToastLevel, cmp_desc};
+use super::Book;
 use crate::tui::data::{self, Holding};
 
 use crate::tui::pane_state::{self, HoldingKey};
 use crate::tui::ticket::{ConfirmState, PendingAction};
 use crate::tui::workspace::PaneId;
 use crossterm::event::{KeyCode, KeyEvent};
+use std::borrow::Cow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum HoldingsSort {
@@ -115,6 +117,33 @@ impl App {
         (pane == PaneId::PortfolioHoldings).then_some(&self.books.portfolio_holdings)
     }
 
+    pub fn holdings_mtf(&self) -> bool {
+        self.holdings_mtf
+    }
+
+    /// The holding as Portfolio Holdings lists it. `None` when the MTF filter
+    /// hides it.
+    pub fn listed_holding<'a>(&self, holding: &'a Holding) -> Option<Cow<'a, Holding>> {
+        if self.holdings_mtf {
+            data::holding_mtf_part(holding).map(Cow::Owned)
+        } else {
+            Some(Cow::Borrowed(holding))
+        }
+    }
+
+    pub(in crate::tui::app) fn set_holdings_mtf(&mut self, mtf: bool) {
+        self.holdings_mtf = mtf;
+        self.holdings_gen += 1;
+        self.reconcile_book(Book::Holdings);
+        if self
+            .selected_holding_in(PaneId::PortfolioHoldings)
+            .is_none()
+        {
+            self.set_selection_in(PaneId::PortfolioHoldings, 0);
+        }
+        self.hit.borrow_mut().invalidate();
+    }
+
     pub fn holdings_authorisation_available(&self) -> bool {
         self.profile
             .as_ref()
@@ -122,6 +151,10 @@ impl App {
     }
 
     pub(in crate::tui::app) fn key_holdings(&mut self, pane: PaneId, key: KeyEvent) {
+        if key.code == KeyCode::Char('u') {
+            self.set_holdings_mtf(!self.holdings_mtf);
+            return;
+        }
         if key.code == KeyCode::Char('a') {
             if self.trading_disabled() {
                 return;
@@ -159,10 +192,10 @@ impl App {
             return;
         };
         let free_quantity = data::holding_free_quantity(&holding);
-        let mtf_only =
-            free_quantity == 0 && holding.mtf.as_ref().is_some_and(|mtf| mtf.quantity > 0);
-        let product = if mtf_only { "MTF" } else { "CNC" };
-        let sell_quantity = if mtf_only {
+        let mtf = self.holdings_mtf
+            || free_quantity == 0 && holding.mtf.as_ref().is_some_and(|mtf| mtf.quantity > 0);
+        let product = if mtf { "MTF" } else { "CNC" };
+        let sell_quantity = if mtf {
             holding.mtf.as_ref().map_or(0, |mtf| mtf.quantity)
         } else {
             free_quantity
@@ -216,11 +249,23 @@ impl App {
         let Some(holdings) = self.holdings.as_deref() else {
             return Vec::new();
         };
+        let order = |sort| {
+            if !self.holdings_mtf {
+                return holdings_order(holdings, |token| self.live_ltp(token), sort);
+            }
+            let (natural, parts): (Vec<usize>, Vec<Holding>) = holdings
+                .iter()
+                .enumerate()
+                .filter_map(|(row, holding)| Some((row, data::holding_mtf_part(holding)?)))
+                .unzip();
+            holdings_order(&parts, |token| self.live_ltp(token), sort)
+                .into_iter()
+                .map(|row| natural[row])
+                .collect()
+        };
         match instance.sort() {
-            HoldingsSort::Symbol => instance.cached_order(self.holdings_gen, |sort| {
-                holdings_order(holdings, |token| self.live_ltp(token), sort)
-            }),
-            sort => holdings_order(holdings, |token| self.live_ltp(token), sort),
+            HoldingsSort::Symbol => instance.cached_order(self.holdings_gen, order),
+            sort => order(sort),
         }
     }
 
@@ -251,7 +296,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        H, W, char_key, holding, holdings_app, ltp_tick, press_at, region_of, render, test_app,
+        H, W, char_key, holding, holdings_app, ltp_tick, master_inst, press_at, region_of, render,
+        test_app,
     };
     use super::super::super::{HoldingsSort, Modal, ui};
     use super::{holdings_order, overview_holdings_order};
@@ -398,6 +444,60 @@ mod tests {
         let order = overview_holdings_order(&holdings, |_| None);
 
         assert_eq!(order, vec![0, 1, 2]);
+    }
+
+    fn mtf(quantity: i64) -> kiteconnect::MtfHolding {
+        let mut mtf = crate::tui::data::test_models::mtf();
+        mtf.quantity = quantity;
+        mtf.average_price = 100.0;
+        mtf
+    }
+
+    #[test]
+    fn the_mtf_filter_trades_the_mtf_shares_of_the_listed_row() {
+        let mut app = holdings_app();
+        app.instruments = Some(std::sync::Arc::new(
+            crate::tui::instruments::InstrumentStore::new(
+                (0u32..5)
+                    .map(|i| master_inst("NSE", "NSE", &format!("H{i}"), 100 + i))
+                    .collect(),
+            ),
+        ));
+        let holdings = app.holdings.as_mut().unwrap();
+        holdings[1].mtf = Some(mtf(3));
+        holdings[3].mtf = Some(mtf(7));
+        app.set_selection(0);
+
+        app.on_key(char_key('u'));
+        assert_eq!(app.holdings_order_in(PaneId::PortfolioHoldings), vec![3, 1]);
+        let sells = |app: &mut super::App| {
+            app.on_key(char_key('s'));
+            let Some(Modal::Ticket(ticket)) = app.modals.pop() else {
+                panic!("expected a ticket");
+            };
+            (
+                ticket.tradingsymbol.clone(),
+                ticket.qty.clone(),
+                crate::tui::app::PRODUCTS[ticket.product],
+            )
+        };
+        assert_eq!(sells(&mut app), ("H3".into(), "7".into(), "MTF"));
+
+        app.on_key(char_key('u'));
+        assert_eq!(app.holdings_order_in(PaneId::PortfolioHoldings).len(), 5);
+        assert_eq!(sells(&mut app), ("H3".into(), "1".into(), "CNC"));
+    }
+
+    #[tokio::test]
+    async fn opening_a_holding_from_overview_clears_the_mtf_filter() {
+        let mut app = holdings_app();
+        app.holdings.as_mut().unwrap()[1].mtf = Some(mtf(3));
+        app.on_key(char_key('u'));
+        app.show_pane(PaneId::OverviewHoldings);
+        app.set_selection(1);
+        app.enter_focused_pane();
+        let opened = app.selected_holding_in(PaneId::PortfolioHoldings).unwrap();
+        assert_eq!(opened.tradingsymbol, "H4");
     }
 
     #[test]

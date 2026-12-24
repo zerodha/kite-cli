@@ -183,6 +183,8 @@ pub enum DataEvent {
         result: Result<Vec<AlertTrigger>, String>,
     },
     Movers {
+        request: u64,
+        preset: Option<String>,
         universe: MoversUniverse,
         result: Result<Box<Movers>, String>,
     },

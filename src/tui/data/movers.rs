@@ -5,7 +5,7 @@ use crate::tui::format;
 use kiteconnect::KiteConnect;
 use serde::Deserialize;
 use serde_json::Value;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -62,9 +62,13 @@ impl MoversUniverse {
 }
 
 #[derive(Debug, Clone)]
-pub struct Movers {
-    pub gainers: Vec<ScreenerRow>,
-    pub losers: Vec<ScreenerRow>,
+pub enum Movers {
+    Pair {
+        gainers: Vec<ScreenerRow>,
+        losers: Vec<ScreenerRow>,
+    },
+    Preset(Vec<ScreenerRow>),
+    Closed,
 }
 
 pub const MOVERS_ROWS: usize = 5;
@@ -80,24 +84,24 @@ async fn fetch_screener_presets(client: &KiteConnect) -> Result<Vec<ScreenerPres
 }
 
 #[derive(Default)]
-pub struct MoverPresets(Mutex<Option<(MoverPreset, MoverPreset)>>);
+pub struct MoverPresets(OnceLock<Vec<ScreenerPreset>>);
 
 impl MoverPresets {
+    pub fn catalog(&self) -> Option<&[ScreenerPreset]> {
+        self.0.get().map(Vec::as_slice)
+    }
+
     async fn resolve_with<Fut>(&self, fetch: impl FnOnce() -> Fut) -> (MoverPreset, MoverPreset)
     where
         Fut: Future<Output = Result<Vec<ScreenerPreset>, String>>,
     {
-        if let Some(cached) = self.0.lock().ok().and_then(|slot| slot.clone()) {
-            return cached;
+        if let Some(cached) = self.catalog() {
+            return screener_api::mover_presets(cached);
         }
         let Ok(presets) = fetch().await else {
             return screener_api::mover_presets(&[]);
         };
-        let resolved = screener_api::mover_presets(&presets);
-        if let Ok(mut slot) = self.0.lock() {
-            *slot = Some(resolved.clone());
-        }
-        resolved
+        screener_api::mover_presets(self.0.get_or_init(|| presets))
     }
 
     async fn resolve(&self, client: &KiteConnect) -> (MoverPreset, MoverPreset) {
@@ -137,21 +141,37 @@ fn market_open(now: u64) -> bool {
 /// Outside market hours the screener answers without a `results` array, so
 /// that reads as an empty market. During the session it is still a bad payload.
 fn screener_rows(value: &Value, market_open: bool) -> Result<Vec<ScreenerRow>, String> {
-    let Some(results) = value.get("results").and_then(Value::as_array) else {
-        if market_open {
-            return Err("bad screener payload: no results array".to_string());
-        }
-        return Ok(Vec::new());
+    parse_rows(value, market_open, MOVERS_ROWS).map(Option::unwrap_or_default)
+}
+
+fn preset_rows(value: &Value, market_open: bool) -> Result<Movers, String> {
+    Ok(match parse_rows(value, market_open, MOVERS_ROWS * 2)? {
+        Some(rows) => Movers::Preset(rows),
+        None => Movers::Closed,
+    })
+}
+
+// Preserve the distinction between an empty scan and missing after-hours data.
+fn parse_rows(
+    value: &Value,
+    market_open: bool,
+    limit: usize,
+) -> Result<Option<Vec<ScreenerRow>>, String> {
+    let results = match value.get("results") {
+        Some(Value::Array(rows)) => rows,
+        None | Some(Value::Null) if !market_open => return Ok(None),
+        _ => return Err("bad screener payload: no results array".to_string()),
     };
     results
         .iter()
-        .take(MOVERS_ROWS)
+        .take(limit)
         .enumerate()
         .map(|(index, row)| {
             screener_row(row)
                 .map_err(|reason| format!("bad screener payload: row {index}: {reason}"))
         })
-        .collect()
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
 }
 
 fn screener_row(row: &Value) -> Result<ScreenerRow, String> {
@@ -172,8 +192,15 @@ async fn fetch_movers(
     client: &KiteConnect,
     universe: MoversUniverse,
     presets: &MoverPresets,
+    preset: Option<&str>,
 ) -> Result<Movers, String> {
     let (gainers_preset, losers_preset) = presets.resolve(client).await;
+    if let Some(key) = preset {
+        let value = screener_api::run_preset(client, key, universe.tag())
+            .await
+            .map_err(api_err)?;
+        return preset_rows(&value, market_open(now_unix()));
+    }
     let tags: Vec<String> = universe
         .tag()
         .map(|tag| vec![tag.to_string()])
@@ -182,7 +209,7 @@ async fn fetch_movers(
         fetch_screener_rows(client, &gainers_preset, &tags),
         fetch_screener_rows(client, &losers_preset, &tags),
     );
-    Ok(Movers {
+    Ok(Movers::Pair {
         gainers: gainers?,
         losers: losers?,
     })
@@ -193,12 +220,23 @@ pub fn spawn_refresh_movers(
     tx: mpsc::Sender<AppEvent>,
     universe: MoversUniverse,
     presets: Arc<MoverPresets>,
+    preset: Option<String>,
+    request: u64,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let result = fetch_movers(&client, universe, &presets)
+        let result = fetch_movers(&client, universe, &presets, preset.as_deref())
             .await
             .map(Box::new);
-        send(&tx, DataEvent::Movers { universe, result }).await;
+        send(
+            &tx,
+            DataEvent::Movers {
+                request,
+                universe,
+                preset,
+                result,
+            },
+        )
+        .await;
     })
 }
 
@@ -259,6 +297,21 @@ mod tests {
                 .expect_err(&format!("{broken} must not read as an empty market"));
             assert!(err.starts_with("bad screener payload"), "{err}");
         }
+    }
+
+    #[test]
+    fn after_hours_preset_distinguishes_no_matches_from_missing_data() {
+        assert!(
+            matches!(super::preset_rows(&json!({"results":[]}), false), Ok(super::Movers::Preset(rows)) if rows.is_empty())
+        );
+        for response in [json!({}), json!({"results":null})] {
+            assert!(matches!(
+                super::preset_rows(&response, false),
+                Ok(super::Movers::Closed)
+            ));
+            assert!(super::preset_rows(&response, true).is_err());
+        }
+        assert!(super::preset_rows(&json!({"results":"invalid"}), false).is_err());
     }
 
     #[test]
@@ -599,15 +652,21 @@ mod tests {
             tx,
             MoversUniverse::Nifty50,
             Arc::default(),
+            None,
+            42,
         )
         .await
         .expect("movers task");
 
         match next_event(&mut rx).await {
             DataEvent::Movers {
+                request: 42,
+                preset: None,
                 universe: MoversUniverse::Nifty50,
                 result: Ok(movers),
-            } => assert_eq!(movers.gainers[0].tradingsymbol, "INFY"),
+            } => assert!(
+                matches!(*movers, super::Movers::Pair { gainers, .. } if gainers[0].tradingsymbol == "INFY")
+            ),
             other => panic!("unexpected {other:?}"),
         }
         instruments.assert_calls_async(2).await;
@@ -631,12 +690,16 @@ mod tests {
             tx,
             MoversUniverse::Nifty50,
             Arc::default(),
+            None,
+            42,
         )
         .await
         .expect("movers task");
 
         match next_event(&mut rx).await {
             DataEvent::Movers {
+                request: 42,
+                preset: None,
                 universe: MoversUniverse::Nifty50,
                 result: Err(err),
             } => assert!(err.starts_with("bad screener payload: row 0:"), "{err}"),

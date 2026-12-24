@@ -22,7 +22,12 @@ pub(super) fn draw_palette(frame: &mut Frame, state: &PaletteState, app: &App) {
         frame,
         app,
         area,
-        " Commands ".to_string(),
+        if state.is_preset_picker() {
+            " Screener presets "
+        } else {
+            " Commands "
+        }
+        .to_string(),
         Style::default().fg(format::accent()),
     );
     let [input_area, context_area, results_area, hint_area] = Layout::vertical([
@@ -285,6 +290,7 @@ fn row_content(item: &ExecItem) -> Vec<Span<'static>> {
                 Span::styled(hint, format::dim()),
             ]
         }
+        ExecItem::MoversPreset { name, .. } => vec![Span::styled(name.clone(), format::bold())],
         ExecItem::Theme(name) => {
             let theme = settings::preset(name).unwrap_or(settings::Theme::DEFAULT);
             let marker = if theme == settings::theme() {

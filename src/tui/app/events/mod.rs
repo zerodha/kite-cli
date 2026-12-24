@@ -170,9 +170,24 @@ impl App {
                 result,
             } => self.on_alert_history(&uuid, request, result),
 
-            DataEvent::Movers { universe, result } => {
-                if universe == self.movers_universe {
+            DataEvent::Movers {
+                request,
+                universe,
+                preset,
+                result,
+            } => {
+                if request == self.movers_request
+                    && universe == self.movers_universe
+                    && preset == self.movers_preset
+                {
                     self.movers_inflight = false;
+                    if matches!(self.modals.last(), Some(Modal::Palette(state)) if state.is_preset_picker())
+                        && let Some(Modal::Palette(mut state)) = self.modals.pop()
+                    {
+                        let identity = state.selected_identity();
+                        self.rebuild_palette(&mut state, identity);
+                        self.modals.push(Modal::Palette(state));
+                    }
                     match result {
                         Ok(movers) => {
                             self.movers_failed = None;

@@ -24,7 +24,10 @@ const MOVERS_COLS: [FitCol; 4] = [
 ];
 
 pub(in crate::tui::ui) fn draw_movers(frame: &mut Frame, area: Rect, app: &App, focused: bool) {
-    let block = ui::focus_panel(format!("Movers · {}", app.movers_universe.label()), focused);
+    let block = ui::focus_panel(
+        format!("{} · {}", app.movers_label(), app.movers_universe.label()),
+        focused,
+    );
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -52,6 +55,12 @@ pub(in crate::tui::ui) fn draw_movers(frame: &mut Frame, area: Rect, app: &App, 
                 Some("Movers appear after the market opens at 9:15"),
                 None,
             ),
+            MoversState::NoMatches => (
+                ui::MessageTone::Normal,
+                "No matching instruments",
+                None,
+                None,
+            ),
             MoversState::Empty => (
                 ui::MessageTone::Normal,
                 "No movers in this universe yet",
@@ -70,11 +79,28 @@ pub(in crate::tui::ui) fn draw_movers(frame: &mut Frame, area: Rect, app: &App, 
     let symbol_w = fit.flex(MOVERS_SYM_MIN, MOVERS_SYM_MAX) as usize;
 
     let mut lines: Vec<Line> = vec![movers_header(&fit, symbol_w)];
-    for row in movers.gainers.iter().take(MOVERS_ROWS) {
-        lines.push(mover_row("▲", row, &fit, symbol_w));
-    }
-    for row in movers.losers.iter().take(MOVERS_ROWS) {
-        lines.push(mover_row("▼", row, &fit, symbol_w));
+    match movers {
+        Movers::Pair { gainers, losers } => {
+            for row in gainers.iter().take(MOVERS_ROWS) {
+                lines.push(mover_row("▲", row, &fit, symbol_w));
+            }
+            for row in losers.iter().take(MOVERS_ROWS) {
+                lines.push(mover_row("▼", row, &fit, symbol_w));
+            }
+        }
+        Movers::Closed => return,
+        Movers::Preset(rows) => {
+            for row in rows {
+                let arrow = if row.change_percent > 0.0 {
+                    "▲"
+                } else if row.change_percent < 0.0 {
+                    "▼"
+                } else {
+                    "·"
+                };
+                lines.push(mover_row(arrow, row, &fit, symbol_w));
+            }
+        }
     }
     frame.render_widget(Paragraph::new(lines), inner);
 }
@@ -91,6 +117,7 @@ enum MoversState<'a> {
     Loading,
     Failed(&'a str),
     Empty,
+    NoMatches,
     Closed,
 }
 
@@ -104,7 +131,9 @@ fn movers_state<'a>(
             Some(reason) => MoversState::Failed(reason),
             None => MoversState::Loading,
         }),
-        Some(movers) if movers.gainers.is_empty() && movers.losers.is_empty() => {
+        Some(Movers::Closed) => Some(MoversState::Closed),
+        Some(Movers::Preset(rows)) if rows.is_empty() => Some(MoversState::NoMatches),
+        Some(Movers::Pair { gainers, losers }) if gainers.is_empty() && losers.is_empty() => {
             Some(if market_open {
                 MoversState::Empty
             } else {
@@ -216,7 +245,7 @@ mod tests {
             other => panic!("a failed fetch must not keep claiming it is loading: {other:?}"),
         }
 
-        let empty = Movers {
+        let empty = Movers::Pair {
             gainers: Vec::new(),
             losers: Vec::new(),
         };
@@ -225,13 +254,13 @@ mod tests {
             Some(MoversState::Empty)
         ));
 
-        let gainers_only = Movers {
+        let gainers_only = Movers::Pair {
             gainers: vec![screener_row("LGEINDIA", 1621.4, 9.59, 241_000.0)],
             losers: Vec::new(),
         };
         assert!(movers_state(Some(&gainers_only), None, true).is_none());
         assert!(movers_state(Some(&gainers_only), Some("boom"), true).is_none());
-        let losers_only = Movers {
+        let losers_only = Movers::Pair {
             gainers: Vec::new(),
             losers: vec![screener_row("ZEEL", 100.0, -5.72, 1_000.0)],
         };
@@ -322,7 +351,7 @@ mod tests {
     #[test]
     fn movers_panel_title_names_the_universe() {
         let mut app = test_app();
-        app.movers = Some(Movers {
+        app.movers = Some(Movers::Pair {
             gainers: vec![ScreenerRow {
                 tradingsymbol: "LGEINDIA".into(),
                 last_price: 1621.4,
@@ -344,7 +373,7 @@ mod tests {
     fn movers_panel_shows_volume_so_an_illiquid_row_is_obvious() {
         let mut app = test_app();
         app.movers_universe = MoversUniverse::All;
-        app.movers = Some(Movers {
+        app.movers = Some(Movers::Pair {
             gainers: vec![ScreenerRow {
                 tradingsymbol: "PHLSRG-SF".into(),
                 last_price: 200.05,
@@ -367,7 +396,7 @@ mod tests {
     #[test]
     fn movers_panel_keeps_a_five_digit_percent_whole() {
         let mut app = test_app();
-        app.movers = Some(Movers {
+        app.movers = Some(Movers::Pair {
             gainers: vec![screener_row("RELISTED", 12.45, 12_350.0, 100.0)],
             losers: Vec::new(),
         });
@@ -423,7 +452,7 @@ mod tests {
 
     fn one_mover_app() -> App {
         let mut app = test_app();
-        app.movers = Some(Movers {
+        app.movers = Some(Movers::Pair {
             gainers: vec![ScreenerRow {
                 tradingsymbol: "LGEINDIA".into(),
                 last_price: 1_621.4,
@@ -480,7 +509,7 @@ mod tests {
     #[test]
     fn movers_rows_stay_aligned_at_every_width() {
         let mut app = one_mover_app();
-        app.movers = Some(Movers {
+        app.movers = Some(Movers::Pair {
             gainers: vec![ScreenerRow {
                 tradingsymbol: "LGEINDIA".into(),
                 last_price: 1_621.4,
@@ -507,8 +536,31 @@ mod tests {
     }
 
     #[test]
+    fn empty_presets_show_no_matches_even_after_hours() {
+        let mut app = test_app();
+        app.movers = Some(Movers::Preset(Vec::new()));
+        for open in [false, true] {
+            assert!(matches!(
+                movers_state(app.movers.as_ref(), None, open),
+                Some(MoversState::NoMatches)
+            ));
+        }
+        assert!(
+            movers_panel_rows(&app)
+                .join("")
+                .contains("No matching instruments")
+        );
+        app.movers = Some(Movers::Closed);
+        assert!(
+            movers_panel_rows(&app)
+                .join("")
+                .contains("Market is closed")
+        );
+    }
+
+    #[test]
     fn an_empty_market_outside_hours_reads_as_closed_not_broken() {
-        let empty = Movers {
+        let empty = Movers::Pair {
             gainers: Vec::new(),
             losers: Vec::new(),
         };
@@ -525,7 +577,7 @@ mod tests {
     #[test]
     fn an_empty_movers_universe_is_not_reported_as_loading() {
         let mut app = test_app();
-        app.movers = Some(Movers {
+        app.movers = Some(Movers::Pair {
             gainers: Vec::new(),
             losers: Vec::new(),
         });

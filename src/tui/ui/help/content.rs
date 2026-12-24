@@ -367,14 +367,18 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
             seam_group(),
         ],
         PaneId::OverviewMovers => vec![
-            flat_group(vec![
-                b(
-                    "u",
-                    "cycle movers universe (Nifty 50/100/500/F&O, then all, illiquid)",
-                ),
-                b("j / k", "scroll the screener"),
-                b("r", "refresh"),
-            ]),
+            group(
+                "Screener",
+                vec![
+                    b(
+                        "u",
+                        "cycle movers universe (Nifty 50/100/500/F&O, then all, illiquid)",
+                    ),
+                    b("p / Shift-P", "next / previous screener preset"),
+                    b("Ctrl-P", "choose a preset or restore gainers and losers"),
+                    b("r", "refresh"),
+                ],
+            ),
             seam_group(),
         ],
         PaneId::TradingWatch => vec![

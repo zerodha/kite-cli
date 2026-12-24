@@ -260,10 +260,12 @@ pub struct App {
 
     pub movers: Option<Movers>,
 
+    pub movers_preset: Option<String>,
     pub movers_universe: MoversUniverse,
 
     pub chart_maximized: bool,
 
+    movers_request: u64,
     movers_inflight: bool,
 
     mover_presets: Arc<data::MoverPresets>,

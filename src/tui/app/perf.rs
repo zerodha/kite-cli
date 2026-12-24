@@ -266,7 +266,7 @@ fn movers() -> Movers {
         change_percent,
         volume: 1e6,
     };
-    Movers {
+    Movers::Pair {
         gainers: (0..5).map(|n| row(n, 5.0 - f64::from(n))).collect(),
         losers: (5..10).map(|n| row(n, f64::from(n) - 11.0)).collect(),
     }

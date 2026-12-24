@@ -24,6 +24,15 @@ impl App {
         self.modals.push(Modal::Palette(state));
     }
 
+    pub(in crate::tui::app) fn open_movers_presets(&mut self) {
+        let mut state = PaletteState {
+            mode: state::PaletteMode::MoversPresets,
+            ..PaletteState::from_pane(self.focused_pane())
+        };
+        self.rebuild_palette(&mut state, None);
+        self.modals.push(Modal::Palette(state));
+    }
+
     pub(in crate::tui::app) fn open_watchlist_manager(&mut self) {
         self.open_palette_with_input("wl ".to_string());
     }
@@ -130,6 +139,21 @@ impl App {
     }
 
     pub fn palette_context(&self, state: &PaletteState) -> String {
+        if state.is_preset_picker() {
+            let Some(catalog) = self.mover_presets.catalog() else {
+                return if self.movers_inflight {
+                    "Loading presets…".into()
+                } else {
+                    "Presets unavailable. Esc then r to retry".into()
+                };
+            };
+            if let Some(ExecItem::MoversPreset { key: Some(key), .. }) = state.selected_item()
+                && let Some(preset) = catalog.iter().find(|p| p.key == *key)
+            {
+                return preset.description.clone();
+            }
+            return format!("Type to filter · {}", self.movers_universe.label());
+        }
         if state.choice_needed() {
             return "Choose exchange/contract with arrows or click".to_string();
         }

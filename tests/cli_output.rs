@@ -2949,10 +2949,14 @@ fn a_group_total_is_null_when_a_position_lacks_the_value() {
     let setup = Setup::new();
     let cache = setup.cache_path();
     fs::create_dir_all(cache.parent().unwrap()).unwrap();
-    fs::write(&cache, fixture("instruments.json")).unwrap();
+    let listed = json!({
+        "instrument_token": 1, "tradingsymbol": "INFY", "name": "INFOSYS", "exchange": "NSE",
+        "segment": "NSE", "instrument_type": "EQ", "lot_size": 1, "tick_size": 0.05
+    });
+    fs::write(&cache, json!([listed]).to_string()).unwrap();
     // Neither row is in the instrument list, so both are in `Others`.
     let row = |fields: Value| {
-        let mut row = json!({"instrument_token": 1, "quantity": 1, "average_price": 12});
+        let mut row = json!({"instrument_token": 2, "quantity": 1, "average_price": 12});
         row.as_object_mut()
             .unwrap()
             .extend(fields.as_object().unwrap().clone());

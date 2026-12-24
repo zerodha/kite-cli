@@ -70,11 +70,9 @@ impl InstrumentStore {
         today: &str,
     ) -> OptionChain {
         let mut options: Vec<&Instrument> = self
-            .instruments
-            .iter()
+            .named(underlying)
             .filter(|inst| {
-                inst.name.eq_ignore_ascii_case(underlying)
-                    && inst.segment.ends_with("-OPT")
+                inst.segment.ends_with("-OPT")
                     && matches!(inst.instrument_type.as_str(), "CE" | "PE")
                     && inst.strike.is_some()
                     && inst.expiry.as_deref().is_some_and(|exp| !exp.is_empty())

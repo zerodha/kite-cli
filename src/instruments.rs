@@ -1,6 +1,9 @@
 mod cache;
 mod chain;
+#[cfg(test)]
+mod reference;
 mod store;
+mod table;
 
 pub use cache::{
     CacheInfo, cache_info, cache_is_fresh, cache_path, clear_cache, load, load_store_from_path,

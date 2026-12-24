@@ -225,8 +225,9 @@ Builds a call/put strike ladder for a single underlying and expiry using the cac
 ### IPO & Bids
 
 - **Bids:** Displays IPOs, government securities (G-Secs), auctions, corporate actions, and Social Stock Exchange (SSE) IPOs. Press `[` and `]` (or click a section tab) to switch sections:
-  - Press `a` in the **IPO** section to toggle between open issues and your submitted applications.
-  - Press `Enter` to open the active section on Kite Web in your browser to apply or bid.
+  - The **IPO** section lists ongoing issues first, followed by pre-apply, upcoming and closed issues. Upcoming issues are in opening order. `TBA` means the dates haven't been announced. The IPO widget returns up to 20 issues across all statuses. For issues listed only in the widget, `QTY` and `MIN AMT` stay blank until the bids API provides the minimum quantity.
+  - Press `a` to switch between IPO issues and your submitted applications.
+  - Select an upcoming IPO and press `Enter` to open its details page on Zerodha. If the link is missing or you select any other row, `Enter` opens the active section on Kite Web.
   - Press `s` in the **Auctions** section to open a pre-configured `SELL` / `CNC` / `LIMIT` / `DAY` order ticket for the selected auction holding.
   - Press `r` to refresh the active section.
 
@@ -538,8 +539,8 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 | `o` | Option Chain | Show open interest in lots / quantity |
 | `c` | Option Chain | Go to the selected contract's chart; press again to return to the chain |
 | `[` / `]` | Bids | Previous / next section |
-| `a` | Bids (IPO) | Toggle between open IPO issues and your applications |
-| `Enter` | Bids | Open active section on Kite Web |
+| `a` | Bids (IPO) | Toggle between IPO issues and your applications |
+| `Enter` | Bids | Open upcoming IPO details if available, otherwise open the active section on Kite Web |
 | `s` | Bids (Auctions) | Open sell order ticket for selected auction holding |
 
 ---

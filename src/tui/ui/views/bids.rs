@@ -187,7 +187,7 @@ pub fn draw_bids_pane(
                 frame,
                 instruments,
                 "IPO instruments",
-                BookState::Empty("No active IPOs"),
+                BookState::Empty("No IPOs available"),
                 focused,
             );
         } else {
@@ -320,6 +320,11 @@ mod bids_render_tests {
                 ..Default::default()
             },
             Instrument {
+                symbol: "NEXTIPO".into(),
+                status: "upcoming".into(),
+                ..Default::default()
+            },
+            Instrument {
                 symbol: "OLDIPO".into(),
                 name: "Old Issue".into(),
                 status: "closed".into(),
@@ -334,7 +339,9 @@ mod bids_render_tests {
             ..Default::default()
         }]);
         let rows = rendered(&app);
-        assert!(rows.contains("IPO · 1 open"), "{rows}");
+        assert!(rows.contains("IPO · 1 open · 1 upcoming"), "{rows}");
+        assert!(rows.contains("NEXTIPO"), "{rows}");
+        assert_eq!(rows.matches("upcoming").count(), 2, "{rows}");
         assert!(rows.contains("ACME SME"), "{rows}");
         assert!(rows.contains("7–9 Sep"), "{rows}");
         assert!(rows.contains("118–124"), "{rows}");

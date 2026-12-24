@@ -73,6 +73,9 @@ impl App {
                 self.reconcile_bids();
             }
             DataEvent::Marketwatch(event) => self.on_marketwatch(event),
+            DataEvent::Bids(bids::Event::CalendarFailed(error)) => {
+                self.toast_error(format!("upcoming IPOs: {error}"));
+            }
             DataEvent::Bids(bids::Event::Applications(result)) => {
                 if let Err(error) = &result {
                     self.handle_data_error(format!("IPO applications: {error}"));

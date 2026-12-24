@@ -26,6 +26,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Zooming the Overview's Indices pane shows its rows. It was empty.
 
+### Security
+
+- Updated the TLS libraries. They no longer trust the compromised emSign certificate authority keys ([CVE-2026-111943](https://rustsec.org/advisories/RUSTSEC-2026-0382.html)), which could have let someone on your network read your Kite session. Other dependencies with published advisories are updated too.
+
 ## [0.2.11] - 2026-12-24
 
 ### Added

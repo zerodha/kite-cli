@@ -58,11 +58,15 @@ impl App {
         )
     }
 
+    fn clear_movers_rows(&mut self) {
+        self.movers = None;
+        self.movers_failed = None;
+    }
+
     /// Clears the rows of the old preset or universe and loads the new ones.
     /// Kite sees one request at a time however fast the trader cycles.
     fn movers_selection_changed(&mut self) {
-        self.movers = None;
-        self.movers_failed = None;
+        self.clear_movers_rows();
         if self.movers_load == MoversLoad::Rows {
             self.movers_load = MoversLoad::OutdatedRows;
         }
@@ -76,6 +80,10 @@ impl App {
         result: Result<Vec<ScreenerPreset>, String>,
     ) {
         self.screener_presets = result.unwrap_or_default();
+        // Only a list the picker can use should suppress retries or reset a saved key.
+        if self.ordered_movers_presets().next().is_none() {
+            self.screener_presets.clear();
+        }
         if let Some(key) = &self.movers_preset
             && !self.screener_presets.is_empty()
             && !self.screener_presets.iter().any(|p| p.key == *key)
@@ -84,6 +92,7 @@ impl App {
                 format!("Kite no longer has the {key} preset. Showing gainers and losers");
             self.toast(ToastLevel::Info, message);
             self.set_movers_preset(None);
+            self.clear_movers_rows();
         }
         self.load_movers();
         if matches!(self.modals.last(), Some(Modal::Palette(state)) if state.is_preset_picker())
@@ -436,6 +445,50 @@ mod tests {
         app.on_data(DataEvent::ScreenerPresets(Ok(vec![preset("quality")])));
         assert_eq!(app.movers_preset, None);
         assert!(app.visible_toast().is_some_and(|t| t.text.contains("gone")));
+    }
+
+    #[tokio::test]
+    async fn unusable_presets_keep_the_saved_key_and_allow_retry() {
+        let mut app = focused_movers();
+        app.movers_preset = Some("quality".into());
+        let presets =
+            serde_json::from_str(r#"[{"key":null,"name":"Quality"},{"key":"other","name":null}]"#)
+                .unwrap();
+        app.on_screener_presets(Ok(presets));
+        assert_eq!(app.movers_preset.as_deref(), Some("quality"));
+        app.on_movers(Ok(Box::new(Movers::Preset(Vec::new()))));
+        app.refresh_movers();
+        assert_eq!(app.movers_load, MoversLoad::Presets);
+
+        // An unnamed ranking can still supply the query for the default pair.
+        let ranking = ScreenerPreset {
+            order_by: "change_percent".into(),
+            order: "desc".into(),
+            query: "change_percent>1".into(),
+            ..ScreenerPreset::default()
+        };
+        app.on_screener_presets(Ok(vec![ranking, preset("quality")]));
+        assert_eq!(app.ordered_movers_presets().count(), 1);
+        let (gainers, _) = super::screener::mover_presets(&app.screener_presets);
+        assert_eq!(gainers.query, "change_percent>1");
+    }
+
+    #[tokio::test]
+    async fn fallback_after_retry_clears_preset_rows_even_if_the_pair_fails() {
+        let mut app = focused_movers();
+        app.movers_preset = Some("quality".into());
+        app.on_screener_presets(Err("offline".into()));
+        app.on_movers(Ok(Box::new(Movers::Preset(vec![ScreenerRow {
+            tradingsymbol: "INFY".into(),
+            ..ScreenerRow::default()
+        }]))));
+        app.refresh_movers();
+        app.on_screener_presets(Ok(vec![preset("other")]));
+        assert_eq!(app.movers_preset, None);
+        assert!(app.movers.is_none());
+        app.on_movers(Err("pair failed".into()));
+        assert!(app.movers.is_none());
+        assert_eq!(app.movers_failed.as_deref(), Some("pair failed"));
     }
 
     #[tokio::test]

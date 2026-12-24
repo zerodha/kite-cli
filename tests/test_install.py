@@ -23,6 +23,7 @@ class InstallTests(unittest.TestCase):
         system: str = "Linux",
         machine: str = "x86_64",
         managed_symlink: bool = False,
+        directory_target: bool = False,
         use_default_destination: bool = False,
     ) -> tuple[subprocess.CompletedProcess[str], Path, tempfile.TemporaryDirectory]:
         class KeepTemp(tempfile.TemporaryDirectory):
@@ -76,6 +77,8 @@ class InstallTests(unittest.TestCase):
             uname.chmod(0o755)
             if managed_symlink:
                 (install_dir / "kite").symlink_to(root / "managed-kite")
+            if directory_target:
+                (install_dir / "kite").mkdir()
             env = {
                 "PATH": f"{commands}:{install_dir}:/usr/bin:/bin" if use_default_destination else f"{commands}:/usr/bin:/bin",
                 "HOME": str(home),
@@ -149,6 +152,15 @@ class InstallTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("refusing to replace symlink", result.stderr)
         self.assertTrue((install_dir / "kite").is_symlink())
+
+    def test_refuses_to_install_over_directory(self) -> None:
+        result, install_dir, temporary = self.run_installer(directory_target=True)
+        self.addCleanup(temporary.cleanup)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("install target is a directory", result.stderr)
+        self.assertNotIn("Installed kite", result.stdout)
+        self.assertEqual(list((install_dir / "kite").iterdir()), [])
+        self.assertEqual(list(install_dir.iterdir()), [install_dir / "kite"])
 
     def test_sh_installer_points_windows_to_powershell_installer(self) -> None:
         result, _, temporary = self.run_installer(system="Windows_NT")

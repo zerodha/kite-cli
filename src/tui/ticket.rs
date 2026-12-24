@@ -1724,6 +1724,10 @@ fn build_modify_confirm(
     let existing = Existing {
         exchange: wire(&state.exchange)?,
         order_type: target.order_type,
+        transaction_type: match state.side {
+            Side::Buy => TransactionType::Buy,
+            Side::Sell => TransactionType::Sell,
+        },
     };
     orders::check_modify(variety, &params, Some(existing)).map_err(|issue| ticket_issue(&issue))?;
     require_order_on_tick(state, &params)?;

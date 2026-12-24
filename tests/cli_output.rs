@@ -2993,11 +2993,15 @@ fn a_group_total_is_null_when_a_position_lacks_the_value() {
     );
 }
 
-#[test]
-fn a_failed_watch_ends_with_the_error_on_its_own_line() {
+/// Runs `options chain --watch --json` against a server whose first snapshot
+/// succeeds, and returns the lines it printed before failing.
+fn failed_watch(
+    setup: &Setup,
+    limited: bool,
+    after_snapshot: impl Fn() + Send + Sync + 'static,
+) -> Vec<Value> {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    let setup = Setup::new();
     let cache = setup.cache_path();
     fs::create_dir_all(cache.parent().unwrap()).unwrap();
     let leg = json!({
@@ -3006,34 +3010,38 @@ fn a_failed_watch_ends_with_the_error_on_its_own_line() {
         "expiry_date": "2099-01-01", "lot_size": 50, "tick_size": 0.05
     });
     fs::write(cache, json!([leg]).to_string()).unwrap();
+    let respond = |status: u16, body: Value| {
+        HttpMockResponse::builder()
+            .status(status)
+            .body(body.to_string())
+            .build()
+    };
     let calls = AtomicUsize::new(0);
     setup.server.mock(|when, then| {
         when.method(GET).path("/quote/ltp");
         then.respond_with(move |_| {
-            if calls.fetch_add(1, Ordering::SeqCst) > 0 {
-                return HttpMockResponse::builder()
-                    .status(429)
-                    .body(
-                        json!({"status": "error", "message": "Too many requests",
-                            "error_type": "NetworkException"})
-                        .to_string(),
-                    )
-                    .build();
+            if limited && calls.fetch_add(1, Ordering::SeqCst) > 0 {
+                return respond(
+                    429,
+                    json!({"status": "error", "message": "Too many requests",
+                        "error_type": "NetworkException"}),
+                );
             }
-            HttpMockResponse::builder()
-                .status(200)
-                .body(
-                    json!({"status": "success", "data": {"NSE:NIFTY 50": {"last_price": 100}}})
-                        .to_string(),
-                )
-                .build()
+            respond(
+                200,
+                json!({"status": "success", "data": {"NSE:NIFTY 50": {"last_price": 100}}}),
+            )
         });
     });
     setup.server.mock(|when, then| {
         when.method(GET).path("/quote");
-        then.status(200).json_body(
-            json!({"status": "success", "data": {"NFO:NIFTY100CE": {"oi": 1, "last_price": 5}}}),
-        );
+        then.respond_with(move |_| {
+            after_snapshot();
+            respond(
+                200,
+                json!({"status": "success", "data": {"NFO:NIFTY100CE": {"oi": 1, "last_price": 5}}}),
+            )
+        });
     });
     let out = setup.run(
         Path::new(env!("CARGO_BIN_EXE_kite")),
@@ -3041,20 +3049,30 @@ fn a_failed_watch_ends_with_the_error_on_its_own_line() {
         true,
     );
     assert_eq!(out.status.code(), Some(1), "{out:?}");
-    let lines: Vec<Value> = String::from_utf8(out.stdout)
+    String::from_utf8(out.stdout)
         .unwrap()
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
+        .collect()
+}
+
+#[test]
+fn a_failed_watch_ends_with_the_error_on_its_own_line() {
+    let setup = Setup::new();
+    let lines = failed_watch(&setup, true, || {});
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0]["spot"], 100.0);
     assert_eq!(lines[1]["ok"], false);
-    assert!(
-        lines[1]["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("Too many requests")
-    );
+    let message = lines[1]["error"]["message"].as_str().unwrap();
+    assert!(message.contains("Too many requests"), "{message}");
+
+    // A local I/O error is reported the same way as an API error.
+    let setup = Setup::new();
+    let config = setup.config.clone();
+    let lines = failed_watch(&setup, false, move || fs::write(&config, b"\xff").unwrap());
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["spot"], 100.0);
+    assert_eq!(lines[1]["ok"], false);
 }
 
 #[test]

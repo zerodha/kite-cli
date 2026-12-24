@@ -23,12 +23,18 @@ pub(super) async fn handle(rt: &Runtime, command: OptionsCommands) -> Result<Out
     } = command;
     match chain(rt, &underlying, &expiry, strikes, watch).await {
         // Watch mode promises one JSON object per line, errors included.
-        Err(error) if watch && rt.json && !error.is::<io::Error>() => {
+        Err(error) if watch && rt.json && !is_broken_pipe(&error) => {
             writeln!(io::stdout().lock(), "{}", output::error_payload(&error))?;
             Ok(Output::Failed)
         }
         result => result,
     }
+}
+
+fn is_broken_pipe(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<io::Error>()
+        .is_some_and(|error| error.kind() == io::ErrorKind::BrokenPipe)
 }
 
 async fn chain(

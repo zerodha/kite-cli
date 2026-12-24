@@ -1,4 +1,5 @@
 use super::book_state::loaded;
+use super::groups::{GroupedRows, header_cell};
 use super::headers::{positions_header_sort, positions_sort_targets};
 use super::inline_chart::{chart_split, draw_chart_panel};
 use super::table::{
@@ -230,33 +231,19 @@ fn group_row(
         })
         .reduce(|(pnl, day), (row_pnl, row_day)| (pnl + row_pnl, day + row_day));
 
-    let spanned: Vec<u16> = (0..POS_PNL)
-        .filter(|&idx| fit.shows(idx))
-        .map(|idx| layout.width(idx))
-        .collect();
-    let span = u16::try_from(spanned.len()).unwrap_or(u16::MAX);
-    let width = spanned.iter().sum::<u16>() + layout.spacing * span.saturating_sub(1);
     let prefix = if app.positions_collapsed() {
         "▸ "
     } else {
         ""
     };
-    let count = format!(" ({})", members.len());
-    let room = usize::from(width)
-        .saturating_sub(count.len())
-        .saturating_sub(format::display_width(prefix));
-    let label = if format::display_width(label) > room {
-        format!("{prefix}{}", format::pad_or_clip(label, room))
-    } else {
-        format!("{prefix}{label}")
-    };
-    let mut cells = vec![
-        Cell::from(Line::from(vec![
-            Span::styled(label, format::bold()),
-            Span::styled(count, format::dim()),
-        ]))
-        .column_span(span),
-    ];
+    let mut cells = vec![header_cell(
+        prefix,
+        label,
+        members.len(),
+        0..POS_PNL,
+        fit,
+        layout,
+    )];
     let total = |amount: Option<f64>| {
         let style = amount.map(format::change_style).unwrap_or_default();
         money_cell(amount, style.add_modifier(Modifier::BOLD))
@@ -270,18 +257,6 @@ fn group_row(
     Row::new(cells)
 }
 
-/// A group's positions in the drawn table. `list` rows count positions only,
-/// as the cursor does; `drawn` rows count the headers too.
-struct GroupRows {
-    list: usize,
-    drawn: usize,
-    len: usize,
-    /// Whether the positions are drawn, and not only the header.
-    open: bool,
-    /// 1 when a header is drawn above the positions, else 0.
-    headed: usize,
-}
-
 /// The table's rows: every position in `display` order, with a header above
 /// each group while the table is grouped.
 fn grouped_rows(
@@ -290,63 +265,21 @@ fn grouped_rows(
     display: &[usize],
     fit: &columns::ColumnFit,
     layout: &columns::TableLayout,
-) -> (Vec<Row<'static>>, Vec<GroupRows>) {
+) -> GroupedRows {
     let sym_w = layout.width(0);
-    let mut rows = Vec::with_capacity(display.len());
-    let mut groups = Vec::new();
-    let mut list = 0;
-    let position_groups = &app.position_groups;
+    let mut rows = GroupedRows::default();
+    let groups = &app.position_groups;
     let open = !app.positions_collapsed();
-    for members in display.chunk_by(|&a, &b| position_groups.of(a) == position_groups.of(b)) {
-        let group = position_groups.of(members[0]);
-        if let Some(group) = group {
-            let label = position_groups.label(group);
-            rows.push(group_row(app, label, positions, members, fit, layout));
-        }
-        groups.push(GroupRows {
-            list,
-            drawn: rows.len(),
-            len: members.len(),
-            open,
-            headed: usize::from(group.is_some()),
-        });
-        if open {
-            rows.extend(
-                members
-                    .iter()
-                    .map(|&i| position_row(app, &positions[i], fit, sym_w)),
-            );
-        }
-        list += members.len();
+    for members in display.chunk_by(|&a, &b| groups.of(a) == groups.of(b)) {
+        let header = groups
+            .of(members[0])
+            .map(|group| group_row(app, groups.label(group), positions, members, fit, layout));
+        let members = members
+            .iter()
+            .map(|&i| position_row(app, &positions[i], fit, sym_w));
+        rows.push(header, open, members);
     }
-    (rows, groups)
-}
-
-/// Records click targets for the positions drawn in `rect`, whose first row is
-/// row `offset` of the table. A header gets none, so a click on one cannot pick
-/// a position. In a collapsed table a click on a header picks its group.
-fn push_group_hits(hits: &PaneHits<'_>, rect: Rect, offset: usize, groups: &[GroupRows]) {
-    let cells = |rows: usize| u16::try_from(rows).unwrap_or(u16::MAX);
-    let bottom = offset + usize::from(rect.height);
-    for group in groups {
-        let (first, len) = if group.open {
-            (group.drawn, group.len)
-        } else {
-            (group.drawn - group.headed, group.headed)
-        };
-        let from = first.max(offset);
-        let to = (first + len).min(bottom);
-        if from < to {
-            hits.push_rows(
-                Rect {
-                    y: rect.y + cells(from - offset),
-                    height: cells(to - from),
-                    ..rect
-                },
-                group.list + from - first,
-            );
-        }
-    }
+    rows
 }
 
 pub fn draw_positions_pane(
@@ -394,24 +327,11 @@ pub fn draw_positions_pane(
             POS_SYM_MAX,
         )],
     );
-    let (rows, groups) = grouped_rows(app, positions, list.display, &fit, &layout);
-    let selected = list.selected.and_then(|selected| {
-        let group = groups
-            .iter()
-            .find(|group| selected < group.list + group.len)?;
-        if !group.open {
-            return Some(group.drawn - group.headed);
-        }
-        let row = group.drawn + selected - group.list;
-        if selected == group.list {
-            // Scrolling up to a group's first position shows its header.
-            let top = list.viewport.get().min(row - group.headed);
-            list.viewport.set(top);
-        }
-        Some(row)
-    });
-
-    let count = rows.len();
+    let mut rows = grouped_rows(app, positions, list.display, &fit, &layout);
+    let selected = list
+        .selected
+        .and_then(|selected| rows.cursor(selected, list.viewport));
+    let count = rows.count();
     let (header, marked) =
         columns::fit_header_sorted(&fit, &layout, &POS_LABELS, positions_header_sort(list.sort));
     let name = app.positions_grouping_label().map_or_else(
@@ -419,7 +339,7 @@ pub fn draw_positions_pane(
         |label| format!("Positions · {label}"),
     );
     let title = sorted_title(&name, list.sort.label(), marked);
-    let table = Table::new(rows, fit_constraints(&fit, &layout))
+    let table = Table::new(rows.take_rows(), fit_constraints(&fit, &layout))
         .header(header)
         .column_spacing(layout.spacing)
         .block(list.panel(&title));
@@ -437,7 +357,7 @@ pub fn draw_positions_pane(
         },
     );
     if let Some((rect, offset)) = drawn {
-        push_group_hits(hits, rect, offset, &groups);
+        rows.push_hits(hits, rect, offset);
     }
     if let Some(chart_area) = chart_area {
         draw_chart_panel(

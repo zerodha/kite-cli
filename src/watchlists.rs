@@ -91,6 +91,8 @@ pub struct Group {
     #[serde(default)]
     pub id: GroupId,
     #[serde(default, deserialize_with = "null_default")]
+    pub name: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub weight: f64,
     #[serde(default)]
     pub items: Vec<Item>,
@@ -393,6 +395,7 @@ mod tests {
         );
         let empty = Group {
             id: GroupId::from("GROUP:new"),
+            name: "New".to_string(),
             weight: 7.0,
             items: Vec::new(),
         };

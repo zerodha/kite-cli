@@ -877,4 +877,123 @@ mod tests {
         );
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
+
+    #[tokio::test]
+    async fn corrupt_table_invariants_with_valid_checksum_are_rejected() {
+        use super::super::table::{Col, test_offsets, test_recompute_checksum};
+        use super::{Source, Table, load_cached, table_path};
+
+        let path = test_cache_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let utf8_row = ROWS[0].replace("\"INFOSYS\"", "\"INFOSYS\u{00E9}\"");
+        let second_row = ROWS[1];
+        std::fs::write(&path, format!("{utf8_row}\n{second_row}\n")).unwrap();
+        assert_eq!(load_cached(&path).await.unwrap().len(), 2);
+
+        let table = table_path(&path);
+        let source = Source::of(&std::fs::File::open(&path).unwrap()).unwrap();
+        let saved = std::fs::read(&table).unwrap();
+        let rows = 2usize;
+        let strings = u32::from_le_bytes(saved[32..36].try_into().unwrap());
+        let text_len = u32::from_le_bytes(saved[36..40].try_into().unwrap());
+        let (col_base, offsets_at) = test_offsets(rows);
+        let col_at = |col: Col, row: usize| col_base + (col as usize * rows + row) * 4;
+        let put = |buf: &mut [u8], at: usize, value: u32| {
+            buf[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        };
+        let get = |buf: &[u8], at: usize| u32::from_le_bytes(buf[at..at + 4].try_into().unwrap());
+
+        let check_rejected = |label: &str, mutate: &dyn Fn(&mut [u8])| {
+            let mut damaged = saved.clone();
+            mutate(&mut damaged);
+            test_recompute_checksum(&mut damaged);
+            std::fs::write(&table, &damaged).unwrap();
+            assert!(Table::open(&table, source).is_none(), "{label}");
+        };
+
+        // OOB required and optional string IDs.
+        check_rejected("required string id == strings", &|b| {
+            put(b, col_at(Col::Symbol, 0), strings);
+        });
+        check_rejected("required string id > strings", &|b| {
+            put(b, col_at(Col::Symbol, 0), strings + 1);
+        });
+        check_rejected("optional string id == strings", &|b| {
+            put(b, col_at(Col::Expiry, 0), strings);
+        });
+
+        // Invalid text offsets: non-zero start, reversed, past text_len, short end, mid-UTF-8.
+        check_rejected("first offset non-zero", &|b| put(b, offsets_at, 1));
+        check_rejected("reversed offset", &|b| {
+            let first_end = get(b, offsets_at + 4);
+            put(b, offsets_at + 8, first_end - 1);
+        });
+        check_rejected("offset past text_len", &|b| {
+            put(b, offsets_at + strings as usize * 4, text_len + 1);
+        });
+        check_rejected("last offset shorter than text_len", &|b| {
+            put(b, offsets_at + strings as usize * 4, text_len - 1);
+        });
+        check_rejected("mid-UTF-8 offset", &|b| {
+            let name_id = get(b, col_at(Col::Name, 0)) as usize;
+            let name_end = get(b, offsets_at + (name_id + 1) * 4);
+            // "INFOSYSé" ends with a 2-byte UTF-8 sequence, so end - 1 is inside 'é'.
+            put(b, offsets_at + (name_id + 1) * 4, name_end - 1);
+        });
+
+        // OOB and unsorted ByToken indices.
+        check_rejected("ByToken out of bounds", &|b| {
+            put(b, col_at(Col::ByToken, 0), 2);
+        });
+        check_rejected("ByToken unsorted", &|b| {
+            let a = get(b, col_at(Col::ByToken, 0));
+            let c = get(b, col_at(Col::ByToken, 1));
+            put(b, col_at(Col::ByToken, 0), c);
+            put(b, col_at(Col::ByToken, 1), a);
+        });
+
+        // Out-of-range MonthDay values that would underflow/overflow MONTH_NAMES.
+        check_rejected("MonthDay month 0", &|b| {
+            put(b, col_at(Col::MonthDay, 0), 1);
+        });
+        check_rejected("MonthDay month 13", &|b| {
+            put(b, col_at(Col::MonthDay, 0), 1301);
+        });
+        check_rejected("MonthDay day 0", &|b| {
+            put(b, col_at(Col::MonthDay, 0), 100);
+        });
+
+        // Fallback to JSON restores a working table after rejection.
+        let store = load_cached(&path).await.unwrap();
+        assert_eq!(store.len(), 2);
+        assert!(Table::open(&table, source).is_some());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn symlinked_table_is_ignored_and_rebuilt_from_json() {
+        use super::{Source, Table, load_cached, table_path};
+
+        let path = test_cache_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, ROWS[0]).unwrap();
+        assert_eq!(load_cached(&path).await.unwrap().len(), 1);
+
+        let table = table_path(&path);
+        let real = path.with_extension("bin.target");
+        std::fs::rename(&table, &real).unwrap();
+        std::os::unix::fs::symlink(&real, &table).unwrap();
+
+        let source = Source::of(&std::fs::File::open(&path).unwrap()).unwrap();
+        assert!(Table::open(&table, source).is_none());
+        assert_eq!(load_cached(&path).await.unwrap().len(), 1);
+        assert!(
+            std::fs::symlink_metadata(&table)
+                .unwrap()
+                .file_type()
+                .is_file()
+        );
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
 }

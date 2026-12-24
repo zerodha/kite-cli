@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Opening `instruments.bin` now checks that it is a regular file within a size cap (ignoring symlinks) and validates text offsets, string IDs, `ByToken` indices and expiry dates before use, falling back cleanly to `instruments.json` when corrupt.
 - Zooming the Overview's Indices pane shows its rows. It was empty.
 
 ## [0.2.11] - 2026-12-24

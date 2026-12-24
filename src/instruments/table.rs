@@ -6,7 +6,7 @@ use super::Instrument;
 use super::store::{SearchParts, search_parts};
 use std::collections::HashMap;
 use std::fs::{File, Metadata};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -15,6 +15,7 @@ use std::time::SystemTime;
 const MAGIC: [u8; 8] = *b"KITEINS1";
 const HEADER: usize = 64;
 const CHECKSUM_AT: usize = 56;
+const MAX_TABLE_BYTES: u64 = 128 * 1024 * 1024;
 const NONE: u32 = u32::MAX;
 
 /// Columns of four-byte values, after the eight-byte ones.
@@ -240,7 +241,7 @@ impl Table {
     /// Read a table saved from `source`. `None` for a missing, outdated or
     /// damaged file, which the caller rebuilds.
     pub(super) fn open(path: &Path, source: Source) -> Option<Self> {
-        let mut bytes = std::fs::read(path).ok()?;
+        let mut bytes = read_regular_file(path)?;
         let (rows, strings, text_len) = parse_header(&bytes, source)?;
         let columns = HEADER
             .checked_add(rows.checked_mul(WIDE_COLS * 8 + COLS * 4)?)?
@@ -252,7 +253,70 @@ impl Table {
             return None;
         }
         let text = String::from_utf8(bytes.split_off(columns)).ok()?;
-        Some(Self { bytes, text, rows })
+        let table = Self { bytes, text, rows };
+        table.validate(strings).then_some(table)
+    }
+
+    fn validate(&self, strings: usize) -> bool {
+        let offsets_at = self.offsets_at();
+        let text_len = self.text.len();
+        if strings == 0 || u32_at(&self.bytes, offsets_at) != 0 {
+            return false;
+        }
+        let mut prev_offset = 0usize;
+        for id in 1..=strings {
+            let offset = u32_at(&self.bytes, offsets_at + id * 4) as usize;
+            if offset < prev_offset || offset > text_len || !self.text.is_char_boundary(offset) {
+                return false;
+            }
+            prev_offset = offset;
+        }
+        if prev_offset != text_len {
+            return false;
+        }
+
+        let required_text = [
+            Col::Symbol,
+            Col::Name,
+            Col::Exchange,
+            Col::Segment,
+            Col::Kind,
+            Col::SymbolKey,
+            Col::NameKey,
+        ];
+        let optional_text = [Col::Expiry, Col::Suffix];
+        let mut prev_token = 0u32;
+        for row in 0..self.rows {
+            for col in required_text {
+                if (self.get(col, row) as usize) >= strings {
+                    return false;
+                }
+            }
+            for col in optional_text {
+                let id = self.get(col, row);
+                if id != NONE && (id as usize) >= strings {
+                    return false;
+                }
+            }
+            let by_token = self.get(Col::ByToken, row) as usize;
+            if by_token >= self.rows {
+                return false;
+            }
+            let token = self.get(Col::Token, by_token);
+            if row > 0 && token < prev_token {
+                return false;
+            }
+            prev_token = token;
+
+            let month_day = self.get(Col::MonthDay, row);
+            if month_day != 0
+                && (!(1..=12).contains(&(month_day / 100))
+                    || !(1..=31).contains(&(month_day % 100)))
+            {
+                return false;
+            }
+        }
+        true
     }
 
     /// Write the table for `source` to `file`.
@@ -358,6 +422,39 @@ impl Table {
             max_order_quantity: number(Col::MaxOrder, MAX_ORDER),
         }
     }
+}
+
+fn read_regular_file(path: &Path) -> Option<Vec<u8>> {
+    let before = std::fs::symlink_metadata(path).ok()?;
+    if !before.file_type().is_file() || before.len() > MAX_TABLE_BYTES {
+        return None;
+    }
+    let file = File::open(path).ok()?;
+    let after = file.metadata().ok()?;
+    if !after.file_type().is_file()
+        || after.len() > MAX_TABLE_BYTES
+        || file_identity(&before) != file_identity(&after)
+    {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_TABLE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    (bytes.len() as u64 <= MAX_TABLE_BYTES).then_some(bytes)
+}
+
+#[cfg(test)]
+pub(super) fn test_offsets(rows: usize) -> (usize, usize) {
+    let col_base = HEADER + rows * WIDE_COLS * 8;
+    let offsets_at = col_base + rows * COLS * 4;
+    (col_base, offsets_at)
+}
+
+#[cfg(test)]
+pub(super) fn test_recompute_checksum(bytes: &mut [u8]) {
+    let sum = checksum(bytes);
+    bytes[CHECKSUM_AT..HEADER].copy_from_slice(&sum.to_le_bytes());
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> u32 {

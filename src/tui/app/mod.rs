@@ -273,7 +273,8 @@ pub struct App {
     positions_grouping: Option<PositionGrouping>,
     /// The groups of `positions.net`. Empty while the table is not grouped.
     pub(in crate::tui) position_groups: PositionGroups,
-    pub(in crate::tui) positions_groups_collapsed: bool,
+    /// Whether `U` hid the positions under their group headers.
+    positions_groups_collapsed: bool,
     pub holdings: Option<Vec<Holding>>,
     pub holdings_error: Option<String>,
     /// Whether Portfolio Holdings lists only the MTF part of each holding.

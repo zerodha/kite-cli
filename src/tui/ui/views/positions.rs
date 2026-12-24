@@ -236,7 +236,7 @@ fn group_row(
         .collect();
     let span = u16::try_from(spanned.len()).unwrap_or(u16::MAX);
     let width = spanned.iter().sum::<u16>() + layout.spacing * span.saturating_sub(1);
-    let prefix = if app.positions_groups_collapsed {
+    let prefix = if app.positions_collapsed() {
         "▸ "
     } else {
         ""
@@ -276,6 +276,8 @@ struct GroupRows {
     list: usize,
     drawn: usize,
     len: usize,
+    /// Whether the positions are drawn, and not only the header.
+    open: bool,
     /// 1 when a header is drawn above the positions, else 0.
     headed: usize,
 }
@@ -294,20 +296,21 @@ fn grouped_rows(
     let mut groups = Vec::new();
     let mut list = 0;
     let position_groups = &app.position_groups;
+    let open = !app.positions_collapsed();
     for members in display.chunk_by(|&a, &b| position_groups.of(a) == position_groups.of(b)) {
         let group = position_groups.of(members[0]);
         if let Some(group) = group {
             let label = position_groups.label(group);
             rows.push(group_row(app, label, positions, members, fit, layout));
         }
-        let collapsed = app.positions_groups_collapsed && group.is_some();
         groups.push(GroupRows {
             list,
             drawn: rows.len(),
-            len: if collapsed { 0 } else { members.len() },
+            len: members.len(),
+            open,
             headed: usize::from(group.is_some()),
         });
-        if !collapsed {
+        if open {
             rows.extend(
                 members
                     .iter()
@@ -321,13 +324,18 @@ fn grouped_rows(
 
 /// Records click targets for the positions drawn in `rect`, whose first row is
 /// row `offset` of the table. A header gets none, so a click on one cannot pick
-/// a position.
+/// a position. In a collapsed table a click on a header picks its group.
 fn push_group_hits(hits: &PaneHits<'_>, rect: Rect, offset: usize, groups: &[GroupRows]) {
     let cells = |rows: usize| u16::try_from(rows).unwrap_or(u16::MAX);
     let bottom = offset + usize::from(rect.height);
     for group in groups {
-        let from = group.drawn.max(offset);
-        let to = (group.drawn + group.len).min(bottom);
+        let (first, len) = if group.open {
+            (group.drawn, group.len)
+        } else {
+            (group.drawn - group.headed, group.headed)
+        };
+        let from = first.max(offset);
+        let to = (first + len).min(bottom);
         if from < to {
             hits.push_rows(
                 Rect {
@@ -335,7 +343,7 @@ fn push_group_hits(hits: &PaneHits<'_>, rect: Rect, offset: usize, groups: &[Gro
                     height: cells(to - from),
                     ..rect
                 },
-                group.list + from - group.drawn,
+                group.list + from - first,
             );
         }
     }
@@ -387,21 +395,21 @@ pub fn draw_positions_pane(
         )],
     );
     let (rows, groups) = grouped_rows(app, positions, list.display, &fit, &layout);
-    let selected = list
-        .selected
-        .filter(|_| !app.positions_groups_collapsed)
-        .and_then(|selected| {
-            let group = groups
-                .iter()
-                .find(|group| selected < group.list + group.len)?;
-            let row = group.drawn + selected - group.list;
-            if selected == group.list {
-                // Scrolling up to a group's first position shows its header.
-                let top = list.viewport.get().min(row - group.headed);
-                list.viewport.set(top);
-            }
-            Some(row)
-        });
+    let selected = list.selected.and_then(|selected| {
+        let group = groups
+            .iter()
+            .find(|group| selected < group.list + group.len)?;
+        if !group.open {
+            return Some(group.drawn - group.headed);
+        }
+        let row = group.drawn + selected - group.list;
+        if selected == group.list {
+            // Scrolling up to a group's first position shows its header.
+            let top = list.viewport.get().min(row - group.headed);
+            list.viewport.set(top);
+        }
+        Some(row)
+    });
 
     let count = rows.len();
     let (header, marked) =

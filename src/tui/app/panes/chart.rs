@@ -3,7 +3,7 @@ use super::super::{
 };
 use super::holdings::holding_identity;
 use super::orders::order_identity;
-use super::positions::position_identity;
+use super::positions::{COLLAPSED, position_identity};
 use crate::tui::indicators::ChartIndicator;
 use crate::tui::pane_state::{ChartBinding, ChartId, ChartPane};
 use crate::tui::settings;
@@ -134,6 +134,10 @@ impl App {
         let Some(binding) = ChartBinding::of_book(pane) else {
             return;
         };
+        if pane == PaneId::PortfolioPositions && self.positions_collapsed() {
+            self.toast(ToastLevel::Info, COLLAPSED);
+            return;
+        }
         let Some(target) = self.resolve_chart_binding(binding) else {
             self.toast(ToastLevel::Error, "chart unavailable for this row");
             return;

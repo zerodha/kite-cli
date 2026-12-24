@@ -85,37 +85,55 @@ pub struct CancelOrderTarget {
     pub order_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CancelOrderFailure {
-    pub order_id: String,
-    pub error: String,
+/// What happened to a batch that takes one request per row.
+#[derive(Debug, PartialEq, Eq)]
+pub struct BatchResult<K> {
+    pub done: Vec<K>,
+    /// Each row that failed, and why.
+    pub failures: Vec<(K, String)>,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct CancelOrdersResult {
-    pub cancelled_order_ids: Vec<String>,
-    pub failures: Vec<CancelOrderFailure>,
-}
-
-impl CancelOrdersResult {
-    pub fn summary(&self) -> String {
-        let cancelled = self.cancelled_order_ids.len();
-        let cancelled_label = if cancelled == 1 { "order" } else { "orders" };
-        if self.failures.is_empty() {
-            return format!(
-                "{cancelled} {cancelled_label} cancelled: {}",
-                self.cancelled_order_ids.join(", ")
-            );
+impl<K: std::fmt::Display> BatchResult<K> {
+    /// Sends the writes one at a time, 100 ms apart to stay within Kite's rate
+    /// limit. A failure does not stop the rest.
+    async fn of<T>(
+        writes: impl IntoIterator<Item = (K, impl Future<Output = kiteconnect::Result<T>>)>,
+    ) -> Self {
+        let mut result = Self {
+            done: Vec::new(),
+            failures: Vec::new(),
+        };
+        let mut writes = writes.into_iter().peekable();
+        while let Some((key, write)) = writes.next() {
+            match write.await.map_err(api_write_err) {
+                Ok(_) => result.done.push(key),
+                Err(error) => result.failures.push((key, error)),
+            }
+            if writes.peek().is_some() {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
         }
+        result
+    }
 
-        let failed = self.failures.len();
-        let details = self
+    /// Names the rows that failed, or every row when none did.
+    pub fn summary(&self, one: &str, many: &str, verb: &str) -> String {
+        let done = self.done.len();
+        let noun = if done == 1 { one } else { many };
+        if self.failures.is_empty() {
+            let keys: Vec<_> = self.done.iter().map(ToString::to_string).collect();
+            return format!("{done} {noun} {verb}: {}", keys.join(", "));
+        }
+        let details: Vec<_> = self
             .failures
             .iter()
-            .map(|failure| format!("{} ({})", failure.order_id, failure.error))
-            .collect::<Vec<_>>()
-            .join("; ");
-        format!("{cancelled} {cancelled_label} cancelled; {failed} failed: {details}")
+            .map(|(key, error)| format!("{key} ({error})"))
+            .collect();
+        format!(
+            "{done} {noun} {verb}; {} failed: {}",
+            self.failures.len(),
+            details.join("; ")
+        )
     }
 }
 
@@ -174,10 +192,11 @@ pub enum DataEvent {
     PositionConverted(Result<(), String>),
     HoldingsAuthorised(Result<String, String>),
     ExternalLink(Result<String, String>),
-    OrdersCancelled(CancelOrdersResult),
+    OrdersCancelled(BatchResult<String>),
     GttPlaced(Result<String, String>),
     GttModified(Result<String, String>),
     GttDeleted(Result<String, String>),
+    GttsDeleted(BatchResult<i64>),
     AlertStatusSet {
         uuid: String,
         status: AlertStatus,
@@ -193,6 +212,8 @@ pub enum DataEvent {
         result: Result<String, String>,
     },
     AlertDeleted(Result<String, String>),
+    /// How many alerts one request deleted.
+    AlertsDeleted(Result<usize, String>),
     MarginPreview {
         seq: u64,
         result: Result<MarginPreview, String>,
@@ -514,6 +535,18 @@ pub fn spawn_delete_alert(
     });
 }
 
+/// Kite deletes every alert named in one request.
+pub fn spawn_delete_alerts(client: KiteConnect, tx: mpsc::Sender<AppEvent>, uuids: Vec<String>) {
+    tokio::spawn(async move {
+        let uuids: Vec<&str> = uuids.iter().map(String::as_str).collect();
+        let result = match client.delete_alerts(&uuids) {
+            Ok(call) => call.raw().await.map_err(api_write_err).map(|_| uuids.len()),
+            Err(err) => Err(api_write_err(err)),
+        };
+        send(&tx, DataEvent::AlertsDeleted(result)).await;
+    });
+}
+
 pub fn spawn_margin_preview(
     client: KiteConnect,
     tx: mpsc::Sender<AppEvent>,
@@ -601,6 +634,17 @@ pub fn spawn_delete_gtt(client: KiteConnect, tx: mpsc::Sender<AppEvent>, trigger
                 response_id(&value, "trigger_id").unwrap_or_else(|| trigger_id.to_string())
             });
         send(&tx, DataEvent::GttDeleted(result)).await;
+    });
+}
+
+/// Kite deletes one GTT per request.
+pub fn spawn_delete_gtts(client: KiteConnect, tx: mpsc::Sender<AppEvent>, trigger_ids: Vec<i64>) {
+    tokio::spawn(async move {
+        let deletes = trigger_ids
+            .into_iter()
+            .map(|trigger_id| (trigger_id, client.delete_gtt(trigger_id).raw()));
+        let result = BatchResult::of(deletes).await;
+        send(&tx, DataEvent::GttsDeleted(result)).await;
     });
 }
 
@@ -789,30 +833,17 @@ pub fn spawn_cancel_orders(
     targets: Vec<CancelOrderTarget>,
 ) {
     tokio::spawn(async move {
-        let mut result = CancelOrdersResult::default();
-        let mut targets = targets.into_iter().peekable();
-        while let Some(CancelOrderTarget {
-            variety,
-            order_id,
-            parent_order_id,
-        }) = targets.next()
-        {
-            match client
-                .call(
-                    Request::delete(format!("/orders/{variety}/{order_id}"))
-                        .query(parent_order_id.map(|id| ("parent_order_id", id))),
-                )
-                .raw()
-                .await
-                .map_err(api_write_err)
-            {
-                Ok(_) => result.cancelled_order_ids.push(order_id),
-                Err(error) => result.failures.push(CancelOrderFailure { order_id, error }),
-            }
-            if targets.peek().is_some() {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        }
+        let cancels = targets.into_iter().map(|target| {
+            let CancelOrderTarget {
+                variety,
+                order_id,
+                parent_order_id,
+            } = target;
+            let request = Request::delete(format!("/orders/{variety}/{order_id}"))
+                .query(parent_order_id.map(|id| ("parent_order_id", id)));
+            (order_id, client.call(request).raw())
+        });
+        let result = BatchResult::of(cancels).await;
         send(&tx, DataEvent::OrdersCancelled(result)).await;
     });
 }
@@ -1411,24 +1442,22 @@ mod tests {
     }
 
     #[test]
-    fn cancel_orders_summary_names_partial_failures() {
-        let result = super::CancelOrdersResult {
-            cancelled_order_ids: vec!["OID1".to_string()],
-            failures: vec![
-                super::CancelOrderFailure {
-                    order_id: "OID2".to_string(),
-                    error: "request timed out".to_string(),
-                },
-                super::CancelOrderFailure {
-                    order_id: "OID3".to_string(),
-                    error: "Kite rejected cancellation".to_string(),
-                },
-            ],
+    fn a_batch_summary_names_every_row_or_the_ones_that_failed() {
+        let summary = |done: &[i64], failures: &[(i64, &str)]| {
+            super::BatchResult {
+                done: done.to_vec(),
+                failures: failures
+                    .iter()
+                    .map(|&(key, error)| (key, error.to_string()))
+                    .collect(),
+            }
+            .summary("GTT", "GTTs", "deleted")
         };
-
+        assert_eq!(summary(&[7], &[]), "1 GTT deleted: 7");
+        assert_eq!(summary(&[7, 8], &[]), "2 GTTs deleted: 7, 8");
         assert_eq!(
-            result.summary(),
-            "1 order cancelled; 2 failed: OID2 (request timed out); OID3 (Kite rejected cancellation)"
+            summary(&[7], &[(8, "request timed out"), (9, "Trigger not found")]),
+            "1 GTT deleted; 2 failed: 8 (request timed out); 9 (Trigger not found)"
         );
     }
 
@@ -1696,6 +1725,71 @@ mod tests {
             other => panic!("unexpected {other:?}"),
         }
         put.assert_calls_async(1).await;
+    }
+
+    #[tokio::test]
+    async fn a_batch_of_gtts_is_deleted_one_by_one_and_failures_are_named() {
+        let server = MockServer::start_async().await;
+        let first = reply(
+            &server,
+            DELETE,
+            "/gtt/triggers/11",
+            json!({ "trigger_id": 11 }),
+        )
+        .await;
+        let refused = server
+            .mock_async(|when, then| {
+                when.method(DELETE).path("/gtt/triggers/12");
+                then.status(400).json_body(json!({
+                    "status": "error",
+                    "error_type": "InputException",
+                    "message": "Trigger not found"
+                }));
+            })
+            .await;
+        let last = reply(
+            &server,
+            DELETE,
+            "/gtt/triggers/13",
+            json!({ "trigger_id": 13 }),
+        )
+        .await;
+        let (tx, mut rx) = mpsc::channel(1);
+        super::spawn_delete_gtts(connect_client(&server), tx, vec![11, 12, 13]);
+        let DataEvent::GttsDeleted(result) = next_event(&mut rx).await else {
+            panic!("a batch reports once");
+        };
+        assert_eq!(result.done, [11, 13]);
+        let [(12, error)] = result.failures.as_slice() else {
+            panic!("{:?}", result.failures);
+        };
+        assert!(error.contains("Trigger not found"), "{error}");
+        for mock in [first, refused, last] {
+            mock.assert_calls_async(1).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_batch_of_alerts_is_deleted_in_one_request() {
+        let server = MockServer::start_async().await;
+        let delete = server
+            .mock_async(|when, then| {
+                when.method(DELETE)
+                    .path("/alerts")
+                    .query_param("uuid", "u1")
+                    .query_param("uuid", "u2");
+                then.status(200)
+                    .header("content-type", "application/json")
+                    .body(json!({ "status": "success", "data": true }).to_string());
+            })
+            .await;
+        let (tx, mut rx) = mpsc::channel(1);
+        super::spawn_delete_alerts(connect_client(&server), tx, vec!["u1".into(), "u2".into()]);
+        match next_event(&mut rx).await {
+            DataEvent::AlertsDeleted(Ok(count)) => assert_eq!(count, 2),
+            other => panic!("unexpected {other:?}"),
+        }
+        delete.assert_calls_async(1).await;
     }
 
     #[tokio::test]

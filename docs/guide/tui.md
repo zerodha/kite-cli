@@ -219,14 +219,15 @@ Builds a call/put strike ladder for a single underlying and expiry using the cac
 ### Orders: Orders, GTT, Alerts
 
 - **Orders:** All of today's orders, including completed, cancelled, and rejected ones, with the same shortcuts and batch cancellation controls as the Trading workspace's Open orders pane. Open orders are sorted ahead of completed orders at the same timestamp.
-- **GTT:** Lists all Good Till Triggered rules on your account. Press `m` on an `active` trigger to modify it in the GTT ticket. Press `x` to delete the selected trigger after confirmation. Press `S` to cycle the sort order. The pane refreshes every 60 seconds. New GTT triggers are created with `g` from the Watch or Holdings panes.
-- **Alerts:** Lists all server-side price alerts on your Kite account: name, symbol, condition, status, disable reason (if disabled by Kite), trigger count, alert type (`SIMPLE` or `ATO n` for an Alert-to-Order with `n` basket items), and creation date. Selecting an `ATO` alert displays its basket of orders in a sub-panel below the table. See [Price alerts](#price-alerts).
+- **GTT:** Lists all Good Till Triggered rules on your account. Press `m` on an `active` trigger to modify it in the GTT ticket. Press `x` to delete the selected trigger after confirmation. Press `Space` to mark triggers or `Ctrl-A` to mark all of them, then press `x` to review and delete the marked batch. A checkbox column appears once a trigger is marked. Kite deletes one trigger per request, so the batch goes one by one and the message names any trigger that failed. Press `S` to cycle the sort order. The pane refreshes every 60 seconds. New GTT triggers are created with `g` from the Watch or Holdings panes.
+- **Alerts:** Lists all server-side price alerts on your Kite account: name, symbol, condition, status, disable reason (if disabled by Kite), trigger count, alert type (`SIMPLE` or `ATO n` for an Alert-to-Order with `n` basket items), and creation date. Selecting an `ATO` alert displays its basket of orders in a sub-panel below the table. Press `Space` to mark alerts or `Ctrl-A` to mark all of them, then press `d` to review and delete the marked alerts in one request. A checkbox column appears once an alert is marked. See [Price alerts](#price-alerts).
 
 ### IPO & Bids
 
 - **Bids:** Displays IPOs, government securities (G-Secs), auctions, corporate actions, and Social Stock Exchange (SSE) IPOs. Press `[` and `]` (or click a section tab) to switch sections:
-  - Press `a` in the **IPO** section to toggle between open issues and your submitted applications.
-  - Press `Enter` to open the active section on Kite Web in your browser to apply or bid.
+  - The **IPO** section lists ongoing issues first, followed by pre-apply, upcoming and closed issues. Upcoming issues are in opening order. `TBA` means the dates haven't been announced. The IPO widget returns up to 20 issues across all statuses. For issues listed only in the widget, `QTY` and `MIN AMT` stay blank until the bids API provides the minimum quantity.
+  - Press `a` to switch between IPO issues and your submitted applications.
+  - Select an upcoming IPO and press `Enter` to open its details page on Zerodha. If the link is missing or you select any other row, `Enter` opens the active section on Kite Web.
   - Press `s` in the **Auctions** section to open a pre-configured `SELL` / `CNC` / `LIMIT` / `DAY` order ticket for the selected auction holding.
   - Press `r` to refresh the active section.
 
@@ -523,13 +524,15 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 | `S` | Positions, Orders, Holdings, MF, GTT, Alerts | Cycle sort column (`▲`/`▼` indicator; clicking a column header also sorts) |
 | `Space` / `Ctrl-A` | Orders | Mark selected open order / mark all open orders |
 | `x` | Orders | Cancel marked orders or selected open order (with confirmation) |
-| `x` | GTT | Delete selected trigger (with confirmation) |
+| `Space` / `Ctrl-A` | GTT | Mark selected trigger / mark all triggers |
+| `x` | GTT | Delete marked triggers or selected trigger (with confirmation) |
 | `m` | Orders, GTT | Modify selected open order or active GTT trigger |
 | `Enter` | Orders | View order detail and status history |
 | `Enter` / `z` | Trading (Depth) | Expand 5-level depth ladder with full quote and range block |
 | `Enter` | Alerts | Toggle trigger history panel for selected alert |
 | `e` | Alerts | Edit selected alert |
-| `d` | Alerts | Delete selected alert from account (with confirmation) |
+| `Space` / `Ctrl-A` | Alerts | Mark selected alert / mark all alerts |
+| `d` | Alerts | Delete marked alerts or selected alert from account (with confirmation) |
 | `r` / `R` | Alerts | Enable or disable selected alert (confirming first when enabling an ATO) / refresh alerts |
 | `u` | Option Chain | Cycle built-in index underlying |
 | `/` | Option Chain | Search for a stock underlying |
@@ -538,8 +541,8 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 | `o` | Option Chain | Show open interest in lots / quantity |
 | `c` | Option Chain | Go to the selected contract's chart; press again to return to the chain |
 | `[` / `]` | Bids | Previous / next section |
-| `a` | Bids (IPO) | Toggle between open IPO issues and your applications |
-| `Enter` | Bids | Open active section on Kite Web |
+| `a` | Bids (IPO) | Toggle between IPO issues and your applications |
+| `Enter` | Bids | Open upcoming IPO details if available, otherwise open the active section on Kite Web |
 | `s` | Bids (Auctions) | Open sell order ticket for selected auction holding |
 
 ---

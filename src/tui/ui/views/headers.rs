@@ -35,10 +35,10 @@ pub(super) fn orders_sort_targets() -> [(usize, SortTarget); 3] {
 
 pub(super) fn gtt_header_sort(mode: GttSort) -> HeaderSort {
     match mode {
-        GttSort::Symbol => asc(1),
-        GttSort::Type => asc(2),
-        GttSort::Status => asc(5),
-        GttSort::Created => desc(7),
+        GttSort::Symbol => asc(2),
+        GttSort::Type => asc(3),
+        GttSort::Status => asc(6),
+        GttSort::Created => desc(8),
     }
 }
 
@@ -48,11 +48,11 @@ pub(super) fn gtt_sort_targets() -> [(usize, SortTarget); 4] {
 
 pub(super) fn alerts_header_sort(mode: AlertsSort) -> HeaderSort {
     match mode {
-        AlertsSort::Name => asc(0),
-        AlertsSort::Symbol => asc(1),
-        AlertsSort::Status => asc(3),
-        AlertsSort::Fired => desc(5),
-        AlertsSort::Created => desc(7),
+        AlertsSort::Name => asc(1),
+        AlertsSort::Symbol => asc(2),
+        AlertsSort::Status => asc(4),
+        AlertsSort::Fired => desc(6),
+        AlertsSort::Created => desc(8),
     }
 }
 
@@ -275,15 +275,15 @@ mod sort_header_tests {
         assert_eq!(mf_header_sort(MfSort::Value), desc(5));
         assert_eq!(mf_header_sort(MfSort::Pnl), desc(6));
         assert_eq!(mf_header_sort(MfSort::DayChange), desc(8));
-        assert_eq!(gtt_header_sort(GttSort::Created), desc(7));
-        assert_eq!(gtt_header_sort(GttSort::Status), asc(5));
-        assert_eq!(gtt_header_sort(GttSort::Symbol), asc(1));
-        assert_eq!(gtt_header_sort(GttSort::Type), asc(2));
-        assert_eq!(alerts_header_sort(AlertsSort::Name), asc(0));
-        assert_eq!(alerts_header_sort(AlertsSort::Symbol), asc(1));
-        assert_eq!(alerts_header_sort(AlertsSort::Status), asc(3));
-        assert_eq!(alerts_header_sort(AlertsSort::Fired), desc(5));
-        assert_eq!(alerts_header_sort(AlertsSort::Created), desc(7));
+        assert_eq!(gtt_header_sort(GttSort::Created), desc(8));
+        assert_eq!(gtt_header_sort(GttSort::Status), asc(6));
+        assert_eq!(gtt_header_sort(GttSort::Symbol), asc(2));
+        assert_eq!(gtt_header_sort(GttSort::Type), asc(3));
+        assert_eq!(alerts_header_sort(AlertsSort::Name), asc(1));
+        assert_eq!(alerts_header_sort(AlertsSort::Symbol), asc(2));
+        assert_eq!(alerts_header_sort(AlertsSort::Status), asc(4));
+        assert_eq!(alerts_header_sort(AlertsSort::Fired), desc(6));
+        assert_eq!(alerts_header_sort(AlertsSort::Created), desc(8));
     }
 
     #[test]
@@ -305,11 +305,11 @@ mod sort_header_tests {
             ("mf", 5, "CUR.VAL"),
             ("mf", 6, "P&L"),
             ("mf", 8, "DAY%"),
-            ("gtt", 1, "SYMBOL"),
-            ("gtt", 2, "TYPE"),
-            ("gtt", 5, "STATUS"),
-            ("gtt", 7, "CREATED"),
-            ("alerts", 5, "TRIGGERED"),
+            ("gtt", 2, "SYMBOL"),
+            ("gtt", 3, "TYPE"),
+            ("gtt", 6, "STATUS"),
+            ("gtt", 8, "CREATED"),
+            ("alerts", 6, "TRIGGERED"),
         ];
         for (table, idx, label) in cases {
             let labels: &[(&str, bool)] = match table {
@@ -366,23 +366,24 @@ mod sort_header_tests {
     #[test]
     fn the_alerts_triggered_column_is_widened_for_its_arrow() {
         let declared = [
+            columns::col(3, 2),
             columns::col(12, 0),
-            columns::col(16, 3),
-            columns::col(11, 2),
-            columns::col(8, 4),
+            columns::col(16, 4),
+            columns::col(11, 3),
+            columns::col(8, 5),
             columns::col(0, 1),
-            columns::col(9, 5),
-            columns::col(6, 6),
-            columns::col(10, 7),
+            columns::col(9, 6),
+            columns::col(6, 7),
+            columns::col(10, 8),
         ];
         let floored = columns::sort_floors(
             &declared,
             &ALERT_LABELS,
             &sortable_columns(&alerts_sort_targets()),
         );
-        assert_eq!(declared[5].width, 9);
-        assert_eq!(floored[5].width, 11);
-        assert_eq!(floored[3].width, 8);
+        assert_eq!(declared[6].width, 9);
+        assert_eq!(floored[6].width, 11);
+        assert_eq!(floored[4].width, 8);
     }
 
     #[test]

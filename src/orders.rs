@@ -38,6 +38,7 @@ impl OrderIssue {
 pub struct Existing {
     pub exchange: Exchange,
     pub order_type: OrderType,
+    pub transaction_type: TransactionType,
 }
 
 #[must_use]
@@ -74,6 +75,31 @@ pub fn may_omit_protection(exchange: Exchange, variety: Variety, order_type: Ord
 
 fn positive(value: Option<f64>) -> bool {
     value.is_some_and(|value| value > 0.0)
+}
+
+/// The side, and how the trigger sits past the price, when it does. A BUY stop
+/// fills at its price or lower once the trigger trades, so the trigger cannot
+/// be higher than the price; a SELL stop is the mirror image. Kite refuses
+/// either.
+fn trigger_past_price(
+    side: Option<TransactionType>,
+    params: &OrderParams,
+) -> Option<(&'static str, &'static str)> {
+    let (price, trigger) = params.price.zip(params.trigger_price)?;
+    match side? {
+        TransactionType::Buy => (trigger > price).then_some(("BUY", "higher")),
+        TransactionType::Sell => (trigger < price).then_some(("SELL", "lower")),
+        _ => None,
+    }
+}
+
+fn check_stop_limit(side: Option<TransactionType>, params: &OrderParams) -> Result<(), OrderIssue> {
+    trigger_past_price(side, params).map_or(Ok(()), |(side, way)| {
+        Err(OrderIssue::new(
+            OrderField::Trigger,
+            format!("{{field}} cannot be {way} than the price of a {side} SL order"),
+        ))
+    })
 }
 
 fn omitted_protection() -> OrderIssue {
@@ -114,19 +140,15 @@ pub fn check_place(variety: Variety, params: &OrderParams) -> Result<(), OrderIs
     }
     if cover
         && order_type == OrderType::Limit
-        && let (Some(price), Some(trigger)) = (params.price, params.trigger_price)
+        && let Some((_, way)) = trigger_past_price(params.transaction_type, params)
     {
-        let wrong_side = match params.transaction_type {
-            Some(TransactionType::Buy) => (trigger > price).then_some("higher"),
-            Some(TransactionType::Sell) => (trigger < price).then_some("lower"),
-            _ => None,
-        };
-        if let Some(side) = wrong_side {
-            return Err(OrderIssue::new(
-                OrderField::Trigger,
-                format!("cover-order trigger cannot be {side} than price"),
-            ));
-        }
+        return Err(OrderIssue::new(
+            OrderField::Trigger,
+            format!("cover-order trigger cannot be {way} than price"),
+        ));
+    }
+    if order_type == OrderType::Sl {
+        check_stop_limit(params.transaction_type, params)?;
     }
     if needs_protection(order_type)
         && params.market_protection.is_none()
@@ -165,6 +187,13 @@ pub fn check_modify(
             OrderField::Trigger,
             "{field} must be greater than 0",
         ));
+    }
+    // A modify sends both prices of an SL order it changes, and the side of
+    // the open order cannot change, so the pair can be checked when it is known.
+    if let Some(order) = existing
+        && order_type.unwrap_or(order.order_type) == OrderType::Sl
+    {
+        check_stop_limit(Some(order.transaction_type), params)?;
     }
     if let Some(order_type) = order_type
         && needs_protection(order_type)
@@ -267,6 +296,7 @@ mod tests {
         let existing = Some(Existing {
             exchange: Exchange::Nfo,
             order_type: OrderType::Limit,
+            transaction_type: TransactionType::Buy,
         });
         let check = |params: &OrderParams, existing| {
             check_modify(Variety::Regular, params, existing)
@@ -281,5 +311,92 @@ mod tests {
         let market = OrderParams::new().order_type(OrderType::Market);
         assert_eq!(check(&market, existing), Some(OrderField::Protection));
         assert_eq!(check(&market.market_protection(-1.0), existing), None);
+    }
+
+    #[test]
+    fn an_sl_trigger_cannot_pass_its_price() {
+        for (side, trigger, wrong) in [
+            (TransactionType::Buy, 99.0, None),
+            (TransactionType::Buy, 100.0, None),
+            (
+                TransactionType::Buy,
+                100.05,
+                Some("higher than the price of a BUY"),
+            ),
+            (TransactionType::Sell, 101.0, None),
+            (TransactionType::Sell, 100.0, None),
+            (
+                TransactionType::Sell,
+                99.95,
+                Some("lower than the price of a SELL"),
+            ),
+        ] {
+            let params = OrderParams::new()
+                .exchange(Exchange::Nse)
+                .transaction_type(side)
+                .order_type(OrderType::Sl)
+                .price(100.0)
+                .trigger_price(trigger);
+            let issue = check_place(Variety::Regular, &params).err();
+            assert_eq!(
+                issue.as_ref().map(|issue| issue.field),
+                wrong.map(|_| OrderField::Trigger),
+                "{side:?} trigger {trigger}"
+            );
+            assert_eq!(
+                issue.map(|issue| issue.message("trigger price")),
+                wrong.map(|words| format!("trigger price cannot be {words} SL order")),
+                "{side:?} trigger {trigger}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stop_market_order_has_no_price_to_pass() {
+        let params = OrderParams::new()
+            .exchange(Exchange::Nse)
+            .transaction_type(TransactionType::Buy)
+            .order_type(OrderType::SlM)
+            .trigger_price(1510.0)
+            .market_protection(-1.0);
+        assert_eq!(check_place(Variety::Regular, &params), Ok(()));
+    }
+
+    #[test]
+    fn a_modified_sl_order_keeps_its_trigger_on_the_side_of_the_open_order() {
+        let open = |order_type, transaction_type| {
+            Some(Existing {
+                exchange: Exchange::Nse,
+                order_type,
+                transaction_type,
+            })
+        };
+        let check = |params: &OrderParams, existing| {
+            check_modify(Variety::Regular, params, existing)
+                .err()
+                .map(|issue| issue.message("trigger price"))
+        };
+        let into_sl = OrderParams::new()
+            .order_type(OrderType::Sl)
+            .price(100.0)
+            .trigger_price(101.0);
+        assert_eq!(
+            check(&into_sl, open(OrderType::Limit, TransactionType::Buy)),
+            Some("trigger price cannot be higher than the price of a BUY SL order".into())
+        );
+        assert_eq!(
+            check(&into_sl, open(OrderType::Limit, TransactionType::Sell)),
+            None
+        );
+        let reprice = OrderParams::new().price(100.0).trigger_price(99.0);
+        assert_eq!(
+            check(&reprice, open(OrderType::Sl, TransactionType::Sell)),
+            Some("trigger price cannot be lower than the price of a SELL SL order".into())
+        );
+        assert_eq!(
+            check(&reprice, None),
+            None,
+            "the side of an unknown order is unknown"
+        );
     }
 }

@@ -194,10 +194,59 @@ pub type AlertsPane = ListPane<String, AlertsSort>;
 
 pub type SnapshotPane<K> = ListPane<K, ()>;
 
+/// Rows marked for one action on the whole batch: cancelling orders, or
+/// deleting GTTs or alerts.
+#[derive(Debug)]
+pub struct Marks<K>(HashSet<K>);
+
+impl<K> Default for Marks<K> {
+    fn default() -> Self {
+        Self(HashSet::new())
+    }
+}
+
+impl<K: Eq + std::hash::Hash> Marks<K> {
+    pub fn contains<Q>(&self, key: &Q) -> bool
+    where
+        K: std::borrow::Borrow<Q>,
+        Q: Eq + std::hash::Hash + ?Sized,
+    {
+        self.0.contains(key)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn toggle(&mut self, key: K) {
+        if !self.0.remove(&key) {
+            self.0.insert(key);
+        }
+    }
+
+    /// Unmarks every key when all are marked, and marks them all otherwise.
+    pub fn toggle_all(&mut self, keys: Vec<K>) {
+        if keys.is_empty() {
+            return;
+        }
+        if keys.iter().all(|key| self.0.contains(key)) {
+            for key in keys {
+                self.0.remove(&key);
+            }
+        } else {
+            self.0.extend(keys);
+        }
+    }
+
+    pub fn retain(&mut self, keep: impl Fn(&K) -> bool) {
+        self.0.retain(|key| keep(key));
+    }
+}
+
 #[derive(Default)]
 pub struct OrdersPane {
     pub list: ListPane<String, OrdersSort>,
-    marked: HashSet<String>,
+    marked: Marks<String>,
 }
 
 impl OrdersPane {
@@ -220,22 +269,11 @@ impl OrdersPane {
     }
 
     pub fn toggle_mark(&mut self, order_id: String) {
-        if !self.marked.remove(&order_id) {
-            self.marked.insert(order_id);
-        }
+        self.marked.toggle(order_id);
     }
 
     pub fn toggle_marks(&mut self, order_ids: Vec<String>) {
-        if order_ids.is_empty() {
-            return;
-        }
-        if order_ids.iter().all(|id| self.marked.contains(id)) {
-            for id in order_ids {
-                self.marked.remove(&id);
-            }
-        } else {
-            self.marked.extend(order_ids);
-        }
+        self.marked.toggle_all(order_ids);
     }
 
     pub fn retain_marks(&mut self, keep: impl Fn(&str) -> bool) {
@@ -252,7 +290,9 @@ pub struct Books {
     pub portfolio_holdings: HoldingsPane,
     pub orders: OrdersPane,
     pub gtt: GttPane,
+    pub gtt_marks: Marks<i64>,
     pub alerts: AlertsPane,
+    pub alert_marks: Marks<String>,
     pub mf: MfPane,
 }
 

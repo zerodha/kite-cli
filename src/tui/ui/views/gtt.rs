@@ -1,5 +1,6 @@
 use super::book_state::loaded;
 use super::headers::{gtt_header_sort, gtt_sort_targets};
+use super::orders::mark_cell;
 use super::table::{
     TableRows, record_header_hits, right, selectable_table, sorted_title, symbol_cell, symbol_cells,
 };
@@ -42,18 +43,20 @@ fn gtt_triggers(gtt: &Gtt) -> String {
 const GTT_SYM_MIN: u16 = 12;
 const GTT_SYM_MAX: u16 = 40;
 
-pub(super) const GTT_COLS: [FitCol; 8] = [
-    col(10, 6),          // ID
+pub(super) const GTT_COLS: [FitCol; 9] = [
+    col(3, 2),           // SEL
+    col(10, 7),          // ID
     col(GTT_SYM_MIN, 0), // SYMBOL
-    col(15, 5),          // TYPE
+    col(15, 6),          // TYPE
     col(16, 1),          // TRIGGER
-    col(10, 2),          // LTP
-    col(10, 3),          // STATUS
-    col(22, 4),          // ORDER
-    col(11, 7),          // CREATED
+    col(10, 3),          // LTP
+    col(10, 4),          // STATUS
+    col(22, 5),          // ORDER
+    col(11, 8),          // CREATED
 ];
 
-pub(super) const GTT_LABELS: [(&str, bool); 8] = [
+pub(super) const GTT_LABELS: [(&str, bool); 9] = [
+    ("SEL", false),
     ("ID", false),
     ("SYMBOL", false),
     ("TYPE", false),
@@ -64,9 +67,11 @@ pub(super) const GTT_LABELS: [(&str, bool); 8] = [
     ("CREATED", false),
 ];
 
-const GTT_TRIGGER: usize = 3;
-const GTT_LTP: usize = 4;
-const GTT_ORDER: usize = 6;
+const GTT_SEL: usize = 0;
+const GTT_SYMBOL: usize = 2;
+const GTT_TRIGGER: usize = 4;
+const GTT_LTP: usize = 5;
+const GTT_ORDER: usize = 7;
 
 fn order_cell(gtt: &Gtt) -> String {
     if gtt.orders.is_empty() {
@@ -84,6 +89,33 @@ fn order_cell(gtt: &Gtt) -> String {
         })
         .collect::<Vec<_>>()
         .join(" / ")
+}
+
+/// The GTT columns, each wide enough for every row it shows. The checkbox
+/// column costs nothing until a trigger is marked.
+fn gtt_columns(gtts: &[Gtt], marking: bool, sortable: &[usize]) -> Vec<FitCol> {
+    let mut cols = columns::sort_floors(&GTT_COLS, &GTT_LABELS, sortable);
+    if !marking {
+        cols[GTT_SEL].width = 0;
+    }
+    columns::floor_to_cells(
+        &mut cols,
+        GTT_TRIGGER,
+        gtts.iter().map(|gtt| gtt_triggers(gtt).len()),
+    );
+    columns::floor_to_cells(
+        &mut cols,
+        GTT_LTP,
+        gtts.iter()
+            .map(|gtt| format::price(gtt.condition.last_price).len()),
+    );
+    columns::floor_to_cells(
+        &mut cols,
+        GTT_ORDER,
+        gtts.iter()
+            .map(|gtt| format::display_width(&order_cell(gtt))),
+    );
+    cols
 }
 
 pub fn draw_gtts_pane(
@@ -105,30 +137,17 @@ pub fn draw_gtts_pane(
     };
 
     let targets = gtt_sort_targets();
-    let mut cols = columns::sort_floors(&GTT_COLS, &GTT_LABELS, &targets.map(|(idx, _)| idx));
-    columns::floor_to_cells(
-        &mut cols,
-        GTT_TRIGGER,
-        gtts.iter().map(|gtt| gtt_triggers(gtt).len()),
-    );
-    columns::floor_to_cells(
-        &mut cols,
-        GTT_LTP,
-        gtts.iter()
-            .map(|gtt| format::price(gtt.condition.last_price).len()),
-    );
-    columns::floor_to_cells(
-        &mut cols,
-        GTT_ORDER,
-        gtts.iter()
-            .map(|gtt| format::display_width(&order_cell(gtt))),
+    let cols = gtt_columns(
+        gtts,
+        !app.books.gtt_marks.is_empty(),
+        &targets.map(|(idx, _)| idx),
     );
     let fit = columns::fit_columns(table_budget(area.width), 1, &cols);
     let layout = columns::spread(
         &fit,
         &cols,
         &[columns::text(
-            1,
+            GTT_SYMBOL,
             columns::widest(
                 gtts.iter()
                     .map(|gtt| symbol_cells(&gtt.condition.exchange, &gtt.condition.tradingsymbol)),
@@ -136,7 +155,7 @@ pub fn draw_gtts_pane(
             GTT_SYM_MAX,
         )],
     );
-    let sym_w = layout.width(1);
+    let sym_w = layout.width(GTT_SYMBOL);
 
     let display = list.display;
     let rows: Vec<Row> = display
@@ -161,6 +180,7 @@ pub fn draw_gtts_pane(
             fit_row(
                 &fit,
                 &[
+                    &|| mark_cell(app.is_gtt_marked(gtt.id)),
                     &|| Cell::from(Span::styled(gtt.id.to_string(), format::dim())),
                     &|| symbol_cell(&gtt.condition.exchange, &gtt.condition.tradingsymbol, sym_w),
                     &|| Cell::from(Span::styled(gtt_type_label(gtt).to_string(), format::dim())),
@@ -250,7 +270,9 @@ mod gtt_tests {
         }
         assert_eq!(
             dropped,
-            vec!["CREATED", "ID", "TYPE", "ORDER", "STATUS", "LTP", "TRIGGER"]
+            vec![
+                "CREATED", "ID", "TYPE", "ORDER", "STATUS", "LTP", "SEL", "TRIGGER"
+            ]
         );
         assert_eq!(previous, vec!["SYMBOL"], "the symbol always survives");
     }

@@ -763,6 +763,9 @@ pub enum PendingAction {
     DeleteGtt {
         trigger_id: i64,
     },
+    DeleteGtts {
+        trigger_ids: Vec<i64>,
+    },
     PlaceGtt {
         params: Box<GttParams>,
     },
@@ -773,6 +776,9 @@ pub enum PendingAction {
     DeleteAlert {
         uuid: String,
         label: String,
+    },
+    DeleteAlerts {
+        uuids: Vec<String>,
     },
     DeleteNote {
         id: u64,
@@ -801,9 +807,11 @@ impl PendingAction {
             | Self::AuthoriseHoldings
             | Self::CancelOrders { .. }
             | Self::DeleteGtt { .. }
+            | Self::DeleteGtts { .. }
             | Self::PlaceGtt { .. }
             | Self::ModifyGtt { .. }
             | Self::DeleteAlert { .. }
+            | Self::DeleteAlerts { .. }
             | Self::SetAlertStatus { .. }
             | Self::DeleteWatchlist { .. } => ConfirmEffect::KiteRequest,
         }
@@ -1724,6 +1732,10 @@ fn build_modify_confirm(
     let existing = Existing {
         exchange: wire(&state.exchange)?,
         order_type: target.order_type,
+        transaction_type: match state.side {
+            Side::Buy => TransactionType::Buy,
+            Side::Sell => TransactionType::Sell,
+        },
     };
     orders::check_modify(variety, &params, Some(existing)).map_err(|issue| ticket_issue(&issue))?;
     require_order_on_tick(state, &params)?;

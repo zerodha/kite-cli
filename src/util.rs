@@ -531,6 +531,36 @@ mod tests {
     }
 
     #[test]
+    fn an_sl_order_with_its_trigger_past_its_price_is_refused() {
+        assert_eq!(
+            place_error(&[
+                "--order-type",
+                "SL",
+                "--price",
+                "100",
+                "--trigger-price",
+                "101",
+            ])
+            .as_deref(),
+            Some("--trigger-price cannot be higher than the price of a BUY SL order")
+        );
+        for trigger in ["100", "99"] {
+            assert_eq!(
+                place_error(&[
+                    "--order-type",
+                    "SL",
+                    "--price",
+                    "100",
+                    "--trigger-price",
+                    trigger
+                ]),
+                None,
+                "trigger {trigger}"
+            );
+        }
+    }
+
+    #[test]
     fn order_flags_that_contradict_each_other_are_refused() {
         for (extra, message) in [
             (

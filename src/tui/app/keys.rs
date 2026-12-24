@@ -87,13 +87,22 @@ impl App {
         if self.modals.is_empty()
             && key.code == KeyCode::Char('a')
             && key.modifiers == KeyModifiers::CONTROL
-            && matches!(
-                self.focused_pane(),
-                PaneId::OrdersBook | PaneId::TradingOrders
-            )
         {
-            self.toggle_all_open_order_marks(self.focused_pane());
-            return;
+            match self.focused_pane() {
+                pane @ (PaneId::OrdersBook | PaneId::TradingOrders) => {
+                    self.toggle_all_open_order_marks(pane);
+                    return;
+                }
+                PaneId::OrdersGtt => {
+                    self.toggle_all_gtt_marks();
+                    return;
+                }
+                PaneId::OrdersAlerts => {
+                    self.toggle_all_alert_marks();
+                    return;
+                }
+                _ => {}
+            }
         }
         match self.modals.pop() {
             Some(Modal::Help(offset)) => {

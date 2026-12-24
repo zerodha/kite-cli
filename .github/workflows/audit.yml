@@ -1,0 +1,24 @@
+name: Audit
+
+# Advisories appear after a crate is locked, so this also runs without a change.
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  pull_request:
+    paths: [Cargo.lock, .github/workflows/audit.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install Rust from rust-toolchain.toml
+        run: rustup toolchain install
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit

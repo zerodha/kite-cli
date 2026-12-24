@@ -4,7 +4,7 @@ use super::super::{
 use crate::tui::format;
 #[cfg(test)]
 use crate::tui::instruments::OptionChain;
-use crate::tui::instruments::{Instrument, InstrumentStore, OptionLeg};
+use crate::tui::instruments::{Instrument, OptionLeg};
 use crate::tui::pane_state;
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -91,8 +91,10 @@ impl App {
         };
         let today = today_ist();
         let underlying = instance.underlying().to_string();
-        let chain = store.option_chain(&underlying, instance.expiry(), &today);
-        let spot_token = resolve_chain_spot_token(&store, &underlying);
+        let chain = store.option_chain(&underlying, instance.exchange(), instance.expiry(), &today);
+        let spot_token = store
+            .option_spot(&underlying, &chain.exchange)
+            .map(|inst| inst.instrument_token);
         let spot = spot_token.and_then(|token| self.live_ltp(token));
         if let Some(instance) = self.chain_instance_mut(pane) {
             instance.install(chain, spot_token, spot);
@@ -122,26 +124,33 @@ impl App {
         self.rebuild_chain(pane);
     }
 
-    pub(in crate::tui::app) fn set_chain_underlying(&mut self, pane: PaneId, name: String) {
+    pub(in crate::tui::app) fn set_chain_underlying(
+        &mut self,
+        pane: PaneId,
+        name: String,
+        exchange: Option<String>,
+    ) {
         if name.is_empty() {
             return;
         }
         let Some(instance) = self.chain_pane_of(pane) else {
             return;
         };
-        if name.eq_ignore_ascii_case(instance.underlying()) {
+        if name.eq_ignore_ascii_case(instance.underlying())
+            && exchange.as_deref() == instance.exchange()
+        {
             return;
         }
 
         if let Some(store) = self.instruments.clone() {
             let today = today_ist();
-            let probe = store.option_chain(&name, None, &today);
+            let probe = store.option_chain(&name, exchange.as_deref(), None, &today);
             if probe.rows.is_empty() {
                 self.toast(ToastLevel::Error, format!("no option chain for {name}"));
                 return;
             }
         }
-        self.set_chain_underlying_to(pane, name);
+        self.set_chain_underlying_to(pane, name, exchange);
     }
 
     fn cycle_chain_underlying(&mut self, pane: PaneId, delta: isize) {
@@ -154,16 +163,27 @@ impl App {
             .unwrap_or(0)
             .cast_signed();
         let next = (idx + delta).rem_euclid(CHAIN_UNDERLYINGS.len().cast_signed()) as usize;
-        self.set_chain_underlying_to(pane, CHAIN_UNDERLYINGS[next].to_string());
+        self.set_chain_underlying_to(pane, CHAIN_UNDERLYINGS[next].to_string(), None);
     }
 
-    pub(in crate::tui::app) fn set_chain_underlying_to(&mut self, pane: PaneId, name: String) {
+    pub(in crate::tui::app) fn set_chain_underlying_to(
+        &mut self,
+        pane: PaneId,
+        name: String,
+        exchange: Option<String>,
+    ) {
         let Some(instance) = self.chain_instance_mut(pane) else {
             return;
         };
-        let message = format!("chain: {name}");
-        instance.set_underlying(name);
+        instance.set_underlying(name, exchange);
         self.rebuild_chain(pane);
+        let Some(instance) = self.chain_pane_of(pane) else {
+            return;
+        };
+        let message = match instance.chain() {
+            Some(chain) => format!("chain: {}", chain.title()),
+            None => format!("chain: {}", instance.underlying()),
+        };
         self.toast(ToastLevel::Info, message);
     }
 
@@ -241,32 +261,13 @@ impl App {
 
 pub(in crate::tui::app) use crate::tui::format::today_ist;
 
-pub(in crate::tui::app) fn underlying_name_of(inst: &Instrument) -> String {
+/// The underlying of a search result, with the exchange when the result is
+/// itself a derivative: MCX and NCO both list `GOLD`.
+pub(in crate::tui::app) fn underlying_of(inst: &Instrument) -> (String, Option<String>) {
     if (inst.segment.ends_with("-OPT") || inst.segment.ends_with("-FUT")) && !inst.name.is_empty() {
-        return inst.name.clone();
+        return (inst.name.clone(), Some(inst.exchange.clone()));
     }
-    inst.tradingsymbol.clone()
-}
-
-pub(in crate::tui::app) fn resolve_chain_spot_token(
-    store: &InstrumentStore,
-    underlying: &str,
-) -> Option<u32> {
-    let symbol = match underlying {
-        "SENSEX50" => "SNSX50",
-        _ => crate::instruments::index_symbol(underlying).unwrap_or(underlying),
-    };
-    let listed = store.by_exact_symbol(symbol);
-    // SENSEX, BANKEX and FOCIT are BSE indices, so an index matches on any exchange.
-    listed
-        .iter()
-        .find(|inst| inst.is_index())
-        .or_else(|| {
-            listed
-                .iter()
-                .find(|inst| inst.exchange == "NSE" && inst.segment == "NSE")
-        })
-        .map(|inst| inst.instrument_token)
+    (inst.tradingsymbol.clone(), None)
 }
 
 #[cfg(test)]
@@ -276,7 +277,7 @@ mod tests {
         render, screen, test_app, text_at,
     };
     use super::super::super::{App, Modal, ui};
-    use super::underlying_name_of;
+    use super::underlying_of;
     use crate::tui::app::charts::RECENT_LEGS;
     use crate::tui::candles::SeriesKey;
     use crate::tui::data::ChartInterval;
@@ -298,6 +299,7 @@ mod tests {
         };
         crate::tui::instruments::OptionChain {
             underlying: "NIFTY".into(),
+            exchange: "NFO".into(),
             expiries: vec!["2026-09-24".into(), "2026-10-29".into()],
             expiry: Some("2026-09-24".into()),
             rows: (0..6)
@@ -456,6 +458,7 @@ mod tests {
             rows.push(master_inst(exchange, segment, symbol, *token));
             let mut leg = chain_inst(&format!("{underlying}CE"), underlying, "BFO-OPT");
             leg.instrument_token = 1000 + u32::try_from(at).unwrap();
+            leg.exchange = if *exchange == "BSE" { "BFO" } else { "NFO" }.into();
             leg.instrument_type = "CE".into();
             leg.strike = Some(100.0);
             leg.expiry = Some("2099-12-31".into());
@@ -465,7 +468,7 @@ mod tests {
         app.set_workspace(Preset::Derivatives);
         app.instruments = Some(std::sync::Arc::new(InstrumentStore::new(rows)));
         for (underlying, exchange, _, _, token) in spots {
-            app.set_chain_underlying_to(PaneId::DerivativesChain, underlying.into());
+            app.set_chain_underlying_to(PaneId::DerivativesChain, underlying.into(), None);
             assert_eq!(
                 app.derivatives_chain.spot_token(),
                 Some(token),
@@ -477,6 +480,100 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    /// MCX and NCO list `GOLD` options with the same expiry, strike and symbol.
+    #[test]
+    fn a_chain_keeps_the_exchange_of_the_contract_picked_in_search() {
+        use crate::tui::instruments::InstrumentStore;
+        let mut rows = vec![master_inst("NSE", "NSE", "GOLD", 7)];
+        for (exchange, base) in [("MCX", 100), ("NCO", 200)] {
+            for (at, kind) in ["CE", "PE"].into_iter().enumerate() {
+                let symbol = format!("GOLD27JAN169000{kind}");
+                let mut leg = chain_inst(&symbol, "GOLD", &format!("{exchange}-OPT"));
+                leg.instrument_token = base + u32::try_from(at).unwrap();
+                leg.exchange = exchange.into();
+                leg.instrument_type = kind.into();
+                leg.strike = Some(169_000.0);
+                leg.expiry = Some("2099-01-29".into());
+                rows.push(leg);
+            }
+        }
+        let store = std::sync::Arc::new(InstrumentStore::new(rows));
+        let pane = PaneId::DerivativesChain;
+        for (picked, exchange, token) in [
+            (None, "MCX", 100),
+            (Some(100), "MCX", 100),
+            (Some(200), "NCO", 200),
+        ] {
+            let mut app = test_app();
+            app.set_workspace(Preset::Derivatives);
+            app.instruments = Some(store.clone());
+            let (name, on) = picked.map_or(("GOLD".to_string(), None), |token| {
+                underlying_of(store.by_token(token).unwrap())
+            });
+            app.set_chain_underlying(pane, name, on);
+            assert_eq!(app.derivatives_chain.spot_token(), None, "an NSE stock");
+            let text = screen(&app, 160, 45);
+            assert!(text.contains(&format!("GOLD {exchange} · ")), "{text}");
+
+            app.on_key(char_key('b'));
+            let Some(Modal::Ticket(ticket)) = app.modals.last() else {
+                panic!("no ticket for {picked:?}");
+            };
+            assert_eq!(
+                (ticket.exchange.as_str(), ticket.instrument_token),
+                (exchange, token),
+                "{picked:?}"
+            );
+        }
+
+        // The same name on the other exchange is a different chain.
+        let mut app = test_app();
+        app.set_workspace(Preset::Derivatives);
+        app.instruments = Some(store);
+        app.set_chain_underlying(pane, "GOLD".into(), Some("MCX".into()));
+        app.set_chain_underlying(pane, "GOLD".into(), Some("NCO".into()));
+        assert!(app.derivatives_chain.has_leg(200));
+        assert!(!app.derivatives_chain.has_leg(100));
+        let text = screen(&app, 160, 45);
+        assert!(text.contains("chain: GOLD NCO"), "{text}");
+    }
+
+    /// MCX is shown by default, then picked. If MCX later drops the contracts,
+    /// the chain must not move to NCO.
+    #[test]
+    fn a_picked_exchange_outlives_an_instrument_refresh() {
+        use crate::tui::instruments::InstrumentStore;
+        let leg = |exchange: &str, token| {
+            let mut leg = chain_inst("GOLD27JAN169000CE", "GOLD", &format!("{exchange}-OPT"));
+            leg.instrument_token = token;
+            leg.exchange = exchange.into();
+            leg.instrument_type = "CE".into();
+            leg.strike = Some(169_000.0);
+            leg.expiry = Some("2099-01-29".into());
+            leg
+        };
+        let pane = PaneId::DerivativesChain;
+        let mut app = test_app();
+        app.set_workspace(Preset::Derivatives);
+        app.instruments = Some(std::sync::Arc::new(InstrumentStore::new(vec![
+            leg("MCX", 100),
+            leg("NCO", 200),
+        ])));
+        app.set_chain_underlying(pane, "GOLD".into(), None);
+        app.set_chain_underlying(pane, "GOLD".into(), Some("MCX".into()));
+        assert!(app.derivatives_chain.has_leg(100));
+
+        app.instruments = Some(std::sync::Arc::new(InstrumentStore::new(vec![leg(
+            "NCO", 200,
+        )])));
+        app.rebuild_chain(pane);
+        assert!(!app.derivatives_chain.has_leg(200));
+        let text = screen(&app, 160, 45);
+        assert!(text.contains("No options for GOLD"), "{text}");
+        app.on_key(char_key('b'));
+        assert!(!matches!(app.modals.last(), Some(Modal::Ticket(_))));
     }
 
     #[test]
@@ -908,16 +1005,22 @@ mod tests {
     }
 
     #[test]
-    fn underlying_name_of_derives_from_row_kind() {
+    fn underlying_of_derives_from_row_kind() {
         let opt = chain_inst("INFY26JUL1600CE", "INFY", "NFO-OPT");
-        assert_eq!(underlying_name_of(&opt), "INFY");
+        assert_eq!(
+            underlying_of(&opt),
+            ("INFY".to_string(), Some("NFO".to_string()))
+        );
         let fut = chain_inst("INFY26JULFUT", "INFY", "NFO-FUT");
-        assert_eq!(underlying_name_of(&fut), "INFY");
+        assert_eq!(
+            underlying_of(&fut),
+            ("INFY".to_string(), Some("NFO".to_string()))
+        );
 
         let eq = chain_inst("INFY", "INFOSYS LTD", "NSE");
-        assert_eq!(underlying_name_of(&eq), "INFY");
+        assert_eq!(underlying_of(&eq), ("INFY".to_string(), None));
 
         let bare = chain_inst("WEIRDFUT", "", "NFO-FUT");
-        assert_eq!(underlying_name_of(&bare), "WEIRDFUT");
+        assert_eq!(underlying_of(&bare), ("WEIRDFUT".to_string(), None));
     }
 }

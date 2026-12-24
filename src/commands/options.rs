@@ -50,7 +50,7 @@ async fn chain(
         .await
         .map_err(anyhow::Error::msg)?;
     let exact = (!expiry.eq_ignore_ascii_case("nearest")).then_some(expiry);
-    let chain = store.option_chain(&name, exact, &today);
+    let chain = store.option_chain(&name, None, exact, &today);
     let selected = chain
         .expiry
         .as_deref()
@@ -59,29 +59,11 @@ async fn chain(
         selected >= today.as_str() && exact.is_none_or(|e| e == selected),
         "requested expiry unavailable or expired"
     );
-    let exchange = chain
-        .rows
-        .iter()
-        .flat_map(|r| [&r.call, &r.put])
-        .flatten()
-        .next()
-        .context("empty chain")?
-        .exchange
-        .as_str();
-    let cash = match exchange {
+    let cash = match chain.exchange.as_str() {
         "NFO" => "NSE",
         "BFO" => "BSE",
         _ => anyhow::bail!("only NFO and BFO equity and index chains are supported"),
     };
-    ensure!(
-        chain
-            .rows
-            .iter()
-            .flat_map(|r| [&r.call, &r.put])
-            .flatten()
-            .all(|l| l.exchange == exchange),
-        "ambiguous option exchange"
-    );
     let symbol = match (cash, name.as_str()) {
         ("BSE", "SENSEX50") => "SNSX50",
         _ => instruments::index_symbol(&name).unwrap_or(&name),

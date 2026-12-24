@@ -16,6 +16,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `kite orders list --status OPEN` includes orders with a cancellation pending, as the TUI does. They can still execute until the exchange confirms.
 
+### Fixed
+
+- The TUI option chain no longer mixes MCX and NCO contracts. Both list options such as GOLD, SILVERM, COPPER and ZINC with the same strikes and symbols, and the NCO contract replaced the MCX one, so a ticket opened from the chain could be for the wrong exchange. The chain now stays on the exchange of the contract you pick in search, opens on MCX otherwise, and names the exchange in its header.
+- The TUI option chain for SILVER no longer takes its spot price and chart from the NSE ETF called `SILVER`.
+
 ## [0.2.10] - 2026-12-24
 
 ### Added

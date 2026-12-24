@@ -1,4 +1,5 @@
-use super::{Instrument, InstrumentStore};
+use super::store::exchange_rank;
+use super::{Instrument, InstrumentStore, index_symbol};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A single tradable option leg (call or put) in a chain row. Owned so the
@@ -26,6 +27,8 @@ pub struct OptionRow {
 #[derive(Debug, Clone, Default)]
 pub struct OptionChain {
     pub underlying: String,
+    /// The exchange every contract in this chain trades on. Empty without rows.
+    pub exchange: String,
     /// All expiries available for this underlying, ascending (ISO YYYY-MM-DD).
     pub expiries: Vec<String>,
     /// The expiry the `rows` belong to, if any strikes were found.
@@ -34,8 +37,24 @@ pub struct OptionChain {
     pub rows: Vec<OptionRow>,
 }
 
+impl OptionChain {
+    /// The underlying, with the exchange for commodities because MCX and NCO
+    /// list the same names, strikes and symbols.
+    #[must_use]
+    pub fn title(&self) -> String {
+        match self.exchange.as_str() {
+            "MCX" | "NCO" => format!("{} {}", self.underlying, self.exchange),
+            _ => self.underlying.clone(),
+        }
+    }
+}
+
 impl InstrumentStore {
     /// Build the option chain for `underlying` (case-insensitive `name` match).
+    ///
+    /// MCX and NCO list options under the same names, strikes and symbols, so a
+    /// chain holds one exchange: `exchange`, or by default the first in search
+    /// order that lists the underlying.
     ///
     /// Considers only CE/PE instruments in an `-OPT` segment that carry both a
     /// strike and an expiry. Returns the full ascending expiry list plus the
@@ -43,8 +62,14 @@ impl InstrumentStore {
     /// list, otherwise the nearest expiry on or after `today`,
     /// falling back to the earliest if all have passed. ISO dates sort
     /// chronologically, so the date comparisons are plain string comparisons.
-    pub fn option_chain(&self, underlying: &str, expiry: Option<&str>, today: &str) -> OptionChain {
-        let options: Vec<&Instrument> = self
+    pub fn option_chain(
+        &self,
+        underlying: &str,
+        exchange: Option<&str>,
+        expiry: Option<&str>,
+        today: &str,
+    ) -> OptionChain {
+        let mut options: Vec<&Instrument> = self
             .instruments
             .iter()
             .filter(|inst| {
@@ -53,8 +78,15 @@ impl InstrumentStore {
                     && matches!(inst.instrument_type.as_str(), "CE" | "PE")
                     && inst.strike.is_some()
                     && inst.expiry.as_deref().is_some_and(|exp| !exp.is_empty())
+                    && exchange.is_none_or(|want| inst.exchange == want)
             })
             .collect();
+        let exchange = options
+            .iter()
+            .map(|inst| inst.exchange.as_str())
+            .min_by_key(|exchange| exchange_rank(exchange))
+            .unwrap_or_default();
+        options.retain(|inst| inst.exchange == exchange);
 
         let expiries: Vec<String> = options
             .iter()
@@ -113,10 +145,35 @@ impl InstrumentStore {
 
         OptionChain {
             underlying: underlying.to_string(),
+            exchange: exchange.to_string(),
             expiries,
             expiry: chosen,
             rows,
         }
+    }
+
+    /// The instrument whose price an option on `underlying` follows, on the
+    /// cash market of the option's own `exchange`. Commodity options follow a
+    /// future, so they have none: `SILVER` on NSE is an ETF.
+    #[must_use]
+    pub fn option_spot(&self, underlying: &str, exchange: &str) -> Option<&Instrument> {
+        let symbol = match underlying {
+            "SENSEX50" => "SNSX50",
+            _ => index_symbol(underlying).unwrap_or(underlying),
+        };
+        let cash = match exchange {
+            "NFO" => "NSE",
+            "BFO" => "BSE",
+            other => other,
+        };
+        let listed = || {
+            self.by_exact_symbol(symbol)
+                .into_iter()
+                .filter(move |inst| inst.exchange == cash)
+        };
+        listed()
+            .find(|inst| inst.is_index())
+            .or_else(|| listed().find(|inst| matches!(cash, "NSE" | "BSE") && inst.segment == cash))
     }
 }
 
@@ -165,7 +222,7 @@ mod tests {
             inst(7, "NFO", "NIFTY26JULFUT", "NIFTY"),
         ]);
 
-        let chain = store.option_chain("nifty", None, "2026-07-10");
+        let chain = store.option_chain("nifty", None, None, "2026-07-10");
         assert_eq!(
             chain.expiries,
             vec!["2026-07-14".to_string(), "2026-07-21".to_string()]
@@ -178,15 +235,15 @@ mod tests {
         assert_eq!(chain.rows[1].strike.to_bits(), 24100.0_f64.to_bits());
         assert_eq!(chain.rows[1].call.as_ref().unwrap().instrument_token, 3);
 
-        let far = store.option_chain("NIFTY", Some("2026-07-21"), "2026-07-10");
+        let far = store.option_chain("NIFTY", None, Some("2026-07-21"), "2026-07-10");
         assert_eq!(far.rows.len(), 1);
         assert_eq!(far.rows[0].call.as_ref().unwrap().instrument_token, 5);
         assert_eq!(far.rows[0].put.as_ref().unwrap().instrument_token, 6);
 
-        let past = store.option_chain("NIFTY", None, "2027-01-01");
+        let past = store.option_chain("NIFTY", None, None, "2027-01-01");
         assert_eq!(past.expiry.as_deref(), Some("2026-07-14"));
 
-        let none = store.option_chain("BANKNIFTY", None, "2026-07-10");
+        let none = store.option_chain("BANKNIFTY", None, None, "2026-07-10");
         assert_eq!(none.expiries.len(), 0);
         assert_eq!(none.rows.len(), 0);
         assert_eq!(none.expiry, None);
@@ -201,7 +258,7 @@ mod tests {
         let store =
             InstrumentStore::new(vec![inst(408_065, "NSE", "INFY", "INFOSYS"), infy_ce, put]);
 
-        let chain = store.option_chain("infy", None, "2026-07-10");
+        let chain = store.option_chain("infy", None, None, "2026-07-10");
         assert_eq!(chain.underlying, "infy");
         assert_eq!(chain.expiries, vec!["2026-07-30".to_string()]);
         assert_eq!(chain.expiry.as_deref(), Some("2026-07-30"));
@@ -337,7 +394,7 @@ mod tests {
         #[test]
         fn option_chain_holds_invariants(parts in prop::collection::vec(arb_parts(), 0..40)) {
             let master = build_master(&parts);
-            let chain = InstrumentStore::new(master.clone()).option_chain(UNDERLYING, None, TODAY);
+            let chain = InstrumentStore::new(master.clone()).option_chain(UNDERLYING, None, None, TODAY);
             let by_token: HashMap<u32, &super::Instrument> =
                 master.iter().map(|i| (i.instrument_token, i)).collect();
             let legs = valid_legs(&master);
@@ -424,17 +481,17 @@ mod tests {
         #[test]
         fn option_chain_is_order_independent(parts in prop::collection::vec(arb_parts(), 0..40)) {
             let master = build_master(&parts);
-            let base = InstrumentStore::new(master.clone()).option_chain(UNDERLYING, None, TODAY);
+            let base = InstrumentStore::new(master.clone()).option_chain(UNDERLYING, None, None, TODAY);
 
             let mut reversed = master.clone();
             reversed.reverse();
-            let rev = InstrumentStore::new(reversed).option_chain(UNDERLYING, None, TODAY);
+            let rev = InstrumentStore::new(reversed).option_chain(UNDERLYING, None, None, TODAY);
             prop_assert_eq!(signature(&base), signature(&rev));
 
             if master.len() > 1 {
                 let mut rotated = master.clone();
                 rotated.rotate_left(1);
-                let rot = InstrumentStore::new(rotated).option_chain(UNDERLYING, None, TODAY);
+                let rot = InstrumentStore::new(rotated).option_chain(UNDERLYING, None, None, TODAY);
                 prop_assert_eq!(signature(&base), signature(&rot));
             }
         }
@@ -444,15 +501,15 @@ mod tests {
         #[test]
         fn option_chain_explicit_expiry_is_honored(parts in prop::collection::vec(arb_parts(), 0..40)) {
             let store = InstrumentStore::new(build_master(&parts));
-            let base = store.option_chain(UNDERLYING, None, TODAY);
+            let base = store.option_chain(UNDERLYING, None, None, TODAY);
 
             for exp in &base.expiries {
-                let chosen = store.option_chain(UNDERLYING, Some(exp), TODAY);
+                let chosen = store.option_chain(UNDERLYING, None, Some(exp), TODAY);
                 prop_assert_eq!(chosen.expiry.as_deref(), Some(exp.as_str()));
                 prop_assert!(!chosen.rows.is_empty());
             }
 
-            let bogus = store.option_chain(UNDERLYING, Some("1999-01-01"), TODAY);
+            let bogus = store.option_chain(UNDERLYING, None, Some("1999-01-01"), TODAY);
             prop_assert_eq!(bogus.expiry, base.expiry);
             prop_assert_eq!(bogus.rows.len(), base.rows.len());
         }

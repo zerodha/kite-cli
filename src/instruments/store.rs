@@ -475,7 +475,7 @@ fn subsequence_span(needle: &str, haystack: &str) -> Option<(usize, usize)> {
     Some((start, end - start + 1))
 }
 
-fn exchange_rank(exchange: &str) -> u8 {
+pub(super) fn exchange_rank(exchange: &str) -> u8 {
     match exchange {
         "NSE" => 0,
         "BSE" => 1,

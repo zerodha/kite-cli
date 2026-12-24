@@ -1,4 +1,4 @@
-use super::super::panes::chain::underlying_name_of;
+use super::super::panes::chain::underlying_of;
 use super::super::{App, Modal, SearchPurpose, ToastLevel};
 use crate::tui::instruments::{Instrument, InstrumentStore};
 use crate::tui::workspace::PaneId;
@@ -73,7 +73,8 @@ impl App {
                         }
 
                         SearchPurpose::ChainUnderlying => {
-                            self.set_chain_underlying(state.origin, underlying_name_of(inst));
+                            let (name, exchange) = underlying_of(inst);
+                            self.set_chain_underlying(state.origin, name, exchange);
                         }
                         SearchPurpose::NewAlert => {
                             self.open_alert_form(

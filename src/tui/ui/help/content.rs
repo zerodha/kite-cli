@@ -202,11 +202,16 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
             seam_group(),
         ],
         PaneId::OrdersGtt => vec![
-            flat_group(vec![
-                b("m", "modify selected"),
-                b("x", "delete selected"),
-                b("S", "cycle sort"),
-            ]),
+            group(
+                "GTT",
+                vec![
+                    b("Space", "mark / unmark selected trigger"),
+                    b("Ctrl-A", "mark / unmark all triggers"),
+                    b("m", "modify selected"),
+                    b("x", "delete marked triggers, or selected"),
+                ],
+            ),
+            group("Table", vec![b("S", "cycle sort")]),
             seam_group(),
         ],
         PaneId::OrdersAlerts => vec![
@@ -219,6 +224,14 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                     ),
                     b("e", "edit its condition"),
                     b("d", "delete it on your Kite account (asks first)"),
+                ],
+            ),
+            group(
+                "Marked alerts",
+                vec![
+                    b("Space", "mark / unmark the selected alert"),
+                    b("Ctrl-A", "mark / unmark all alerts"),
+                    b("d", "delete every marked alert in one request (asks first)"),
                 ],
             ),
             group(

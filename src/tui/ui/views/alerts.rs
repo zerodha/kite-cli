@@ -1,6 +1,7 @@
 use super::alert_history::{draw_alert_history, history_height};
 use super::book_state::state_body;
 use super::headers::{alerts_header_sort, alerts_sort_targets};
+use super::orders::mark_cell;
 use super::table::{TableRows, record_header_hits, right_styled, selectable_table, sorted_title};
 use crate::tui::app::{AlertsSort, App};
 use crate::tui::data::Alert;
@@ -25,7 +26,7 @@ const ALERT_COND_MAX: u16 = 40;
 const ALERT_REASON_MAX: u16 = 24;
 const ALERT_TYPE_W: u16 = 6;
 
-fn alert_cols(alerts: &[Alert], area_width: u16) -> [FitCol; 8] {
+fn alert_cols(alerts: &[Alert], area_width: u16) -> [FitCol; 9] {
     let widest = |width: fn(&Alert) -> usize| -> u16 {
         u16::try_from(alerts.iter().map(width).max().unwrap_or(0)).unwrap_or(u16::MAX)
     };
@@ -43,14 +44,15 @@ fn alert_cols(alerts: &[Alert], area_width: u16) -> [FitCol; 8] {
     );
     let triggered_w = widest(|alert| alert.alert_count.to_string().chars().count()).max(9);
     [
+        col(3, 2),               // SEL, marked for deletion
         col(ALERT_NAME_MIN, 0),  // NAME, flexible, never dropped
-        col(ALERT_SYM_MIN, 3),   // SYMBOL, the watched instrument
-        col(condition_w, 2),     // CONDITION
-        col(ALERT_STATUS_W, 4),  // STATUS
+        col(ALERT_SYM_MIN, 4),   // SYMBOL, the watched instrument
+        col(condition_w, 3),     // CONDITION
+        col(ALERT_STATUS_W, 5),  // STATUS
         col(reason_w, 1),        // REASON, why the service switched it off
-        col(triggered_w, 5),     // TRIGGERED, alert_count
-        col(ALERT_TYPE_W, 6),    // TYPE, SIMPLE / ATO with its order count
-        col(ALERT_CREATED_W, 7), // CREATED
+        col(triggered_w, 6),     // TRIGGERED, alert_count
+        col(ALERT_TYPE_W, 7),    // TYPE, SIMPLE / ATO with its order count
+        col(ALERT_CREATED_W, 8), // CREATED
     ]
 }
 
@@ -66,7 +68,8 @@ fn alert_reason(alert: &Alert) -> &str {
     alert.disabled_reason.as_deref().unwrap_or("").trim()
 }
 
-pub(super) const ALERT_LABELS: [(&str, bool); 8] = [
+pub(super) const ALERT_LABELS: [(&str, bool); 9] = [
+    ("SEL", false),
     ("NAME", false),
     ("SYMBOL", false),
     ("CONDITION", false),
@@ -179,13 +182,20 @@ fn basket_item_summary(params: &serde_json::Value) -> String {
     parts.join(" · ")
 }
 
+const ALERT_SEL: usize = 0;
+const ALERT_NAME: usize = 1;
+const ALERT_SYMBOL: usize = 2;
+const ALERT_REASON: usize = 5;
+const ALERT_TYPE: usize = 7;
+
 fn alert_row(
+    app: &App,
     alert: &crate::tui::data::Alert,
     fit: &columns::ColumnFit,
     layout: &columns::TableLayout,
 ) -> Row<'static> {
-    let name_w = layout.width(0);
-    let sym_w = layout.width(1);
+    let name_w = layout.width(ALERT_NAME);
+    let sym_w = layout.width(ALERT_SYMBOL);
     let enabled = crate::tui::data::alert_is_enabled(alert);
     let base = if enabled {
         Style::default()
@@ -201,6 +211,7 @@ fn alert_row(
     fit_row(
         fit,
         &[
+            &|| mark_cell(app.is_alert_marked(&alert.uuid)),
             &|| {
                 Cell::from(Span::styled(
                     format::pad_or_clip(&alert.name, name_w as usize),
@@ -223,7 +234,7 @@ fn alert_row(
             &|| {
                 let reason = alert_reason(alert);
                 Cell::from(Span::styled(
-                    format::pad_or_clip(reason, layout.width(4) as usize),
+                    format::pad_or_clip(reason, layout.width(ALERT_REASON) as usize),
                     warn,
                 ))
             },
@@ -252,7 +263,7 @@ fn alert_row(
                     ),
                 };
                 Cell::from(Span::styled(
-                    format::pad_or_clip(&label, layout.width(6) as usize),
+                    format::pad_or_clip(&label, layout.width(ALERT_TYPE) as usize),
                     style,
                 ))
             },
@@ -310,18 +321,22 @@ pub fn draw_alerts_pane(
     });
 
     let targets = alerts_sort_targets();
-    let cols = columns::sort_floors(
+    let mut cols = columns::sort_floors(
         &alert_cols(alerts, table_area.width),
         &ALERT_LABELS,
         &targets.map(|(idx, _)| idx),
     );
+    // The checkbox column costs nothing until an alert is marked.
+    if app.books.alert_marks.is_empty() {
+        cols[ALERT_SEL].width = 0;
+    }
     let fit = columns::fit_columns(table_budget(table_area.width), 1, &cols);
     let layout = columns::spread(
         &fit,
         &cols,
         &[
             columns::text(
-                0,
+                ALERT_NAME,
                 columns::widest(
                     alerts
                         .iter()
@@ -330,7 +345,7 @@ pub fn draw_alerts_pane(
                 ALERT_NAME_MAX,
             ),
             columns::text(
-                1,
+                ALERT_SYMBOL,
                 columns::widest(
                     alerts
                         .iter()
@@ -344,7 +359,7 @@ pub fn draw_alerts_pane(
     let display = list.display;
     let rows: Vec<Row> = display
         .iter()
-        .map(|&i| alert_row(&alerts[i], &fit, &layout))
+        .map(|&i| alert_row(app, &alerts[i], &fit, &layout))
         .collect();
 
     let (header, marked) =
@@ -382,8 +397,9 @@ mod alerts_tests {
 
     use super::super::draw_alerts;
     use super::{
-        ALERT_CREATED_W, ALERT_LABELS, ALERT_NAME_MAX, ALERT_SYM_MAX, ALERT_SYM_MIN, ALERT_TYPE_W,
-        alert_cols, alert_detail_height, alerts_placeholder, table_budget,
+        ALERT_CREATED_W, ALERT_LABELS, ALERT_NAME, ALERT_NAME_MAX, ALERT_REASON, ALERT_SEL,
+        ALERT_SYM_MAX, ALERT_SYM_MIN, ALERT_TYPE, ALERT_TYPE_W, alert_cols, alert_detail_height,
+        alerts_placeholder, table_budget,
     };
     use crate::tui::app::App;
     use crate::tui::data::Alert;
@@ -470,6 +486,7 @@ mod alerts_tests {
 
     fn alert_cells() -> Vec<(&'static str, String)> {
         vec![
+            ("SEL", "[ ]".to_string()),
             ("NAME", "NIFTY upper".to_string()),
             ("SYMBOL", "INDICES:NIFTY 50".to_string()),
             ("CONDITION", "Last price >= 27000".to_string()),
@@ -536,7 +553,14 @@ mod alerts_tests {
     fn alert_header_and_data_agree_at_every_width() {
         let app = alerts_app();
         for width in WIDTHS {
-            let cols = alert_cols(&[disabled_alert()], width);
+            // The pane widens sortable columns for their arrow before it fits
+            // them, and hides the checkbox while nothing is marked.
+            let mut cols = columns::sort_floors(
+                &alert_cols(&[disabled_alert()], width),
+                &ALERT_LABELS,
+                &super::alerts_sort_targets().map(|(idx, _)| idx),
+            );
+            cols[ALERT_SEL].width = 0;
             let rows = rows_at(width, &app);
             let header = &rows[1];
             let data = &rows[2];
@@ -547,11 +571,11 @@ mod alerts_tests {
                     shown,
                     "width {width}: header/{label} disagrees with the fit: {header:?}"
                 );
-                if idx == 0 {
+                if idx == ALERT_NAME {
                     continue; // the name ellipsises rather than disappearing
                 }
                 if shown {
-                    let present = if idx == 4 {
+                    let present = if idx == ALERT_REASON {
                         data.contains(&value)
                             || (data.contains("Trigger is disabled due to:") && data.contains('…'))
                     } else {
@@ -561,7 +585,7 @@ mod alerts_tests {
                         present,
                         "width {width}: data/{label} missing despite the fit: {data:?}"
                     );
-                } else if idx != 3 {
+                } else if idx != 4 {
                     assert!(
                         !data.contains(&value),
                         "width {width}: data/{label} present despite the fit: {data:?}"
@@ -571,12 +595,12 @@ mod alerts_tests {
         }
         assert_eq!(
             ALERT_LABELS.len(),
-            8,
+            9,
             "labels and columns must describe the same table"
         );
     }
 
-    fn fit_shows(cols: &[super::FitCol; 8], width: u16, idx: usize) -> bool {
+    fn fit_shows(cols: &[super::FitCol], width: u16, idx: usize) -> bool {
         columns::fit_columns(table_budget(width), 1, cols).shows(idx)
     }
 
@@ -665,8 +689,11 @@ mod alerts_tests {
     fn alert_columns_no_row_can_fill_cost_nothing() {
         let healthy = [healthy_alert()];
         let cols = alert_cols(&healthy, 200);
-        assert_eq!(cols[4].width, 0, "nothing is disabled, so no reason column");
-        assert_eq!(cols[6].width, ALERT_TYPE_W);
+        assert_eq!(
+            cols[ALERT_REASON].width, 0,
+            "nothing is disabled, so no reason column"
+        );
+        assert_eq!(cols[ALERT_TYPE].width, ALERT_TYPE_W);
 
         let sick = [disabled_alert(), {
             let mut row = healthy_alert();
@@ -674,8 +701,8 @@ mod alerts_tests {
             row
         }];
         let cols = alert_cols(&sick, 200);
-        assert!(cols[4].width > 0);
-        assert_eq!(cols[6].width, ALERT_TYPE_W);
+        assert!(cols[ALERT_REASON].width > 0);
+        assert_eq!(cols[ALERT_TYPE].width, ALERT_TYPE_W);
     }
 
     #[test]
@@ -728,6 +755,7 @@ mod alerts_tests {
                 "STATUS",
                 "SYMBOL",
                 "CONDITION",
+                "SEL",
                 "REASON"
             ]
         );

@@ -29,6 +29,28 @@ impl App {
         );
     }
 
+    pub(in crate::tui::app) fn on_alerts_deleted(&mut self, result: Result<usize, String>) {
+        let issued = self
+            .alert_fetch_requests
+            .load(std::sync::atomic::Ordering::SeqCst);
+        self.alerts_applied = self.alerts_applied.max(data::AlertListSequence(issued));
+        match result {
+            Ok(count) => {
+                let noun = if count == 1 { "alert" } else { "alerts" };
+                self.toast(ToastLevel::Success, format!("{count} {noun} deleted"));
+            }
+            Err(err) => self.toast(
+                ToastLevel::Error,
+                format!("alert deletion request failed: {err}"),
+            ),
+        }
+        data::spawn_refresh_alerts(
+            self.client.clone(),
+            self.events_tx.clone(),
+            self.alert_fetch_requests.clone(),
+        );
+    }
+
     pub fn alert_list(&self) -> &[Alert] {
         self.alerts.as_deref().unwrap_or(&[])
     }

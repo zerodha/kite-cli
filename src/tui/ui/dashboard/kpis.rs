@@ -123,7 +123,7 @@ pub(in crate::tui::ui) fn draw_kpis(frame: &mut Frame, area: Rect, app: &App) {
     };
     kpi_tile(frame, total, "Total P&L", tp_value, tp_sub);
 
-    let funds_value = match app.margin_available {
+    let funds_value = match app.available_funds() {
         Some(available) => money_value(
             available,
             &format::inr(available),
@@ -401,6 +401,17 @@ mod tests {
             .draw(|frame| super::draw_kpis(frame, frame.area(), app))
             .unwrap();
         buffer_rows(terminal.backend().buffer())
+    }
+
+    #[test]
+    fn stale_funds_are_unknown_on_overview() {
+        use crate::tui::{data::DataEvent, event::AppEvent};
+
+        let mut app = kpi_app();
+        assert!(kpi_rows(&app, 80, 3)[1].contains("₹50,000.00"));
+        app.on_event(AppEvent::Data(DataEvent::Margins(Err("timeout".into()))));
+        let rows = kpi_rows(&app, 80, 3);
+        assert!(rows[1].ends_with("?│"), "{}", rows[1]);
     }
 
     #[test]

@@ -63,6 +63,8 @@ struct Snapshot {
     fetched: Option<Instant>,
     inflight: bool,
     dirty: bool,
+    // Retrying resets the failure count, but only a successful read clears staleness.
+    stale: bool,
     failures: u8,
     due: Option<Instant>,
 }
@@ -101,6 +103,7 @@ impl Snapshot {
     fn complete(&mut self, now: Instant, success: bool) {
         let follow_up = self.inflight && self.dirty;
         self.inflight = false;
+        self.stale = !success;
         if success {
             self.dirty = follow_up;
             self.fetched = Some(now);
@@ -287,19 +290,22 @@ impl App {
         self.refresh.visible.set(wanted);
     }
 
+    pub(in crate::tui) fn available_funds(&self) -> Option<f64> {
+        self.margin_available
+            .filter(|_| !self.refresh.slots[Margins as usize].stale)
+    }
+
     pub(in crate::tui) fn account_status(&self) -> AccountStatus {
-        let failed = |r: Resource| self.refresh.slots[r as usize].failures > 0;
         let visible = self.refresh.visible.get();
         let mut stale = ALL
             .into_iter()
-            .filter(|&r| visible[r as usize] && failed(r));
+            .filter(|&r| visible[r as usize] && self.refresh.slots[r as usize].stale);
         let label = stale.next().map(|first| match stale.count() {
             0 => format!("{} stale", first.label()),
             others => format!("{} books stale", others + 1),
         });
         AccountStatus {
-            // An old balance reads as money that can still be spent.
-            available: self.margin_available.filter(|_| !failed(Margins)),
+            available: self.available_funds(),
             stale: label,
         }
     }
@@ -620,6 +626,30 @@ mod tests {
         for r in [Orders, Positions, Margins, Holdings, Gtt] {
             assert!(app.refresh.slots[r as usize].dirty, "{r:?}");
         }
+    }
+
+    #[test]
+    fn stale_funds_stay_hidden_until_a_retry_succeeds() {
+        let mut app = test_app();
+        let start = Instant::now();
+        app.refresh = loaded(start);
+        app.margin_available = Some(5.0);
+        let i = Margins as usize;
+        for seconds in [0, 2, 12] {
+            let slot = &mut app.refresh.slots[i];
+            slot.begin();
+            slot.complete(start + Duration::from_secs(seconds), false);
+        }
+        let resume = app.refresh.slots[i].due.unwrap() + IDLE;
+        assert!(app.refresh.due(resume, true, |_| true)[i]);
+        app.refresh.slots[i].begin();
+        let status = app.account_status();
+        assert_eq!(status.stale.as_deref(), Some("funds stale"));
+        assert_eq!(status.available, None);
+
+        app.refresh.slots[i].complete(resume, true);
+        assert_eq!(app.account_status().stale, None);
+        assert_eq!(app.account_status().available, Some(5.0));
     }
 
     #[test]

@@ -372,7 +372,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 vec![
                     b(
                         "u",
-                        "cycle movers universe (Nifty 50/100/500/F&O, then all, illiquid)",
+                        "cycle movers universe (Nifty 50/100/500/F&O, then any volume)",
                     ),
                     b("p / Shift-P", "next / previous screener preset"),
                     b("Ctrl-P", "choose a preset or restore gainers and losers"),

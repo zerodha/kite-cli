@@ -5,7 +5,6 @@ use crate::tui::format;
 use kiteconnect::KiteConnect;
 use serde::Deserialize;
 use serde_json::Value;
-use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -83,30 +82,14 @@ async fn fetch_screener_presets(client: &KiteConnect) -> Result<Vec<ScreenerPres
         .map_err(|err| format!("bad screener presets payload: {err}"))
 }
 
-#[derive(Default)]
-pub struct MoverPresets(OnceLock<Vec<ScreenerPreset>>);
-
-impl MoverPresets {
-    pub fn catalog(&self) -> Option<&[ScreenerPreset]> {
-        self.0.get().map(Vec::as_slice)
-    }
-
-    async fn resolve_with<Fut>(&self, fetch: impl FnOnce() -> Fut) -> (MoverPreset, MoverPreset)
-    where
-        Fut: Future<Output = Result<Vec<ScreenerPreset>, String>>,
-    {
-        if let Some(cached) = self.catalog() {
-            return screener_api::mover_presets(cached);
-        }
-        let Ok(presets) = fetch().await else {
-            return screener_api::mover_presets(&[]);
-        };
-        screener_api::mover_presets(self.0.get_or_init(|| presets))
-    }
-
-    async fn resolve(&self, client: &KiteConnect) -> (MoverPreset, MoverPreset) {
-        self.resolve_with(|| fetch_screener_presets(client)).await
-    }
+/// What the pane asks the screener for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MoversQuery {
+    Pair {
+        gainers: MoverPreset,
+        losers: MoverPreset,
+    },
+    Preset(String),
 }
 
 async fn fetch_screener_rows(
@@ -191,23 +174,24 @@ fn screener_row(row: &Value) -> Result<ScreenerRow, String> {
 async fn fetch_movers(
     client: &KiteConnect,
     universe: MoversUniverse,
-    presets: &MoverPresets,
-    preset: Option<&str>,
+    query: &MoversQuery,
 ) -> Result<Movers, String> {
-    let (gainers_preset, losers_preset) = presets.resolve(client).await;
-    if let Some(key) = preset {
-        let value = screener_api::run_preset(client, key, universe.tag())
-            .await
-            .map_err(api_err)?;
-        return preset_rows(&value, market_open(now_unix()));
-    }
+    let (gainers, losers) = match query {
+        MoversQuery::Pair { gainers, losers } => (gainers, losers),
+        MoversQuery::Preset(key) => {
+            let value = screener_api::run_preset(client, key, universe.tag())
+                .await
+                .map_err(api_err)?;
+            return preset_rows(&value, market_open(now_unix()));
+        }
+    };
     let tags: Vec<String> = universe
         .tag()
         .map(|tag| vec![tag.to_string()])
         .unwrap_or_default();
     let (gainers, losers) = tokio::join!(
-        fetch_screener_rows(client, &gainers_preset, &tags),
-        fetch_screener_rows(client, &losers_preset, &tags),
+        fetch_screener_rows(client, gainers, &tags),
+        fetch_screener_rows(client, losers, &tags),
     );
     Ok(Movers::Pair {
         gainers: gainers?,
@@ -215,45 +199,40 @@ async fn fetch_movers(
     })
 }
 
+pub fn spawn_load_screener_presets(
+    client: KiteConnect,
+    tx: mpsc::Sender<AppEvent>,
+) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let result = fetch_screener_presets(&client).await;
+        send(&tx, DataEvent::ScreenerPresets(result)).await;
+    })
+}
+
 pub fn spawn_refresh_movers(
     client: KiteConnect,
     tx: mpsc::Sender<AppEvent>,
     universe: MoversUniverse,
-    presets: Arc<MoverPresets>,
-    preset: Option<String>,
-    request: u64,
+    query: MoversQuery,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let result = fetch_movers(&client, universe, &presets, preset.as_deref())
-            .await
-            .map(Box::new);
-        send(
-            &tx,
-            DataEvent::Movers {
-                request,
-                universe,
-                preset,
-                result,
-            },
-        )
-        .await;
+        let result = fetch_movers(&client, universe, &query).await.map(Box::new);
+        send(&tx, DataEvent::Movers(result)).await;
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        MOVERS_ROWS, MoverPresets, MoversUniverse, ScreenerRow, fetch_screener_presets,
+        MOVERS_ROWS, MoversQuery, MoversUniverse, ScreenerRow, fetch_screener_presets,
         screener_row, screener_rows, spawn_refresh_movers,
     };
-    use crate::app_api::screener::{MoverPreset, ScreenerPreset};
+    use crate::app_api::screener::MoverPreset;
     use crate::tui::data::DataEvent;
     use crate::tui::data::tests::{connect_client, next_event, reply};
     use httpmock::Method::{GET, POST};
     use httpmock::MockServer;
     use serde_json::json;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::sync::mpsc;
 
     fn row(symbol: &str) -> serde_json::Value {
@@ -502,105 +481,28 @@ mod tests {
         assert_eq!(MOVERS_ROWS, 5);
     }
 
-    fn server_presets() -> Vec<ScreenerPreset> {
-        serde_json::from_value(serde_json::json!([
-            {
-                "key": "top_gainers", "name": "Top gainers", "description": "",
-                "query": "change_percent>0 AND volume>1000", "order_by": "change_percent",
-                "order": "desc", "type": "preset", "has_computation": false
-            },
-            {
-                "key": "top_losers", "name": "Top losers", "description": "",
-                "query": "change_percent<0 AND volume>1000", "order_by": "change_percent",
-                "order": "asc", "type": "preset", "has_computation": false
-            }
-        ]))
-        .expect("presets parse")
-    }
-
-    #[tokio::test]
-    async fn presets_are_resolved_once_across_many_movers_loads() {
-        let cache = MoverPresets::default();
-        let fetches = AtomicUsize::new(0);
-        let fetch = || async {
-            fetches.fetch_add(1, Ordering::SeqCst);
-            Ok(server_presets())
-        };
-
-        let first = cache.resolve_with(fetch).await;
-        assert_eq!(first.0.query, "change_percent>0 AND volume>1000");
-        assert_eq!(first.1.query, "change_percent<0 AND volume>1000");
-
-        for _ in 0..4 {
-            assert_eq!(cache.resolve_with(fetch).await, first);
+    fn pair() -> MoversQuery {
+        MoversQuery::Pair {
+            gainers: MoverPreset::gainers(),
+            losers: MoverPreset::losers(),
         }
-        assert_eq!(
-            fetches.load(Ordering::SeqCst),
-            1,
-            "the preset list was re-fetched for a load that already knew it"
-        );
     }
 
     #[tokio::test]
-    async fn a_failed_preset_fetch_falls_back_and_is_retried() {
-        let cache = MoverPresets::default();
-        let fetches = AtomicUsize::new(0);
-        let fetch = || async {
-            let attempt = fetches.fetch_add(1, Ordering::SeqCst);
-            if attempt >= 2 {
-                Ok(server_presets())
-            } else {
-                Err("request failed".to_string())
-            }
-        };
-
-        for attempt in 1..=2 {
-            let (gainers, losers) = cache.resolve_with(fetch).await;
-            assert_eq!(gainers, MoverPreset::gainers(), "attempt {attempt}");
-            assert_eq!(losers, MoverPreset::losers(), "attempt {attempt}");
-        }
-        assert_eq!(fetches.load(Ordering::SeqCst), 2, "a failure is retried");
-
-        let (gainers, _) = cache.resolve_with(fetch).await;
-        assert_eq!(gainers.query, "change_percent>0 AND volume>1000");
-        cache.resolve_with(fetch).await;
-        assert_eq!(fetches.load(Ordering::SeqCst), 3);
-    }
-
-    #[tokio::test]
-    async fn a_malformed_preset_list_is_not_cached() {
-        let cache = MoverPresets::default();
-        let fetches = AtomicUsize::new(0);
-        let fetch = || async {
-            match fetches.fetch_add(1, Ordering::SeqCst) {
-                0 => Err("bad screener presets payload: no presets array".to_string()),
-                _ => Ok(server_presets()),
-            }
-        };
-
-        let (gainers, _) = cache.resolve_with(fetch).await;
-        assert_eq!(gainers, MoverPreset::gainers());
-        let (gainers, _) = cache.resolve_with(fetch).await;
-        assert_eq!(gainers.query, "change_percent>0 AND volume>1000");
-        assert_eq!(fetches.load(Ordering::SeqCst), 2);
-    }
-
-    #[tokio::test]
-    async fn a_valid_empty_preset_list_is_cached() {
-        let cache = MoverPresets::default();
-        let fetches = AtomicUsize::new(0);
-        let fetch = || async {
-            fetches.fetch_add(1, Ordering::SeqCst);
-            Ok(Vec::new())
-        };
-
-        for _ in 0..2 {
-            assert_eq!(
-                cache.resolve_with(fetch).await,
-                (MoverPreset::gainers(), MoverPreset::losers())
-            );
-        }
-        assert_eq!(fetches.load(Ordering::SeqCst), 1);
+    async fn a_null_field_costs_no_preset() {
+        let server = MockServer::start_async().await;
+        reply(
+            &server,
+            GET,
+            "/screener/presets",
+            json!({ "presets": [
+                { "key": "quality", "name": "Quality", "type": null, "description": null },
+                { "key": null, "name": "Unnamed", "query": null, "has_computation": null },
+            ] }),
+        )
+        .await;
+        let presets = fetch_screener_presets(&connect_client(&server)).await;
+        assert_eq!(presets.expect("nulls are tolerated").len(), 2);
     }
 
     #[tokio::test]
@@ -647,24 +549,12 @@ mod tests {
             .await;
         let (tx, mut rx) = mpsc::channel(1);
 
-        spawn_refresh_movers(
-            connect_client(&server),
-            tx,
-            MoversUniverse::Nifty50,
-            Arc::default(),
-            None,
-            42,
-        )
-        .await
-        .expect("movers task");
+        spawn_refresh_movers(connect_client(&server), tx, MoversUniverse::Nifty50, pair())
+            .await
+            .expect("movers task");
 
         match next_event(&mut rx).await {
-            DataEvent::Movers {
-                request: 42,
-                preset: None,
-                universe: MoversUniverse::Nifty50,
-                result: Ok(movers),
-            } => assert!(
+            DataEvent::Movers(Ok(movers)) => assert!(
                 matches!(*movers, super::Movers::Pair { gainers, .. } if gainers[0].tradingsymbol == "INFY")
             ),
             other => panic!("unexpected {other:?}"),
@@ -685,24 +575,14 @@ mod tests {
         .await;
         let (tx, mut rx) = mpsc::channel(1);
 
-        spawn_refresh_movers(
-            connect_client(&server),
-            tx,
-            MoversUniverse::Nifty50,
-            Arc::default(),
-            None,
-            42,
-        )
-        .await
-        .expect("movers task");
+        spawn_refresh_movers(connect_client(&server), tx, MoversUniverse::Nifty50, pair())
+            .await
+            .expect("movers task");
 
         match next_event(&mut rx).await {
-            DataEvent::Movers {
-                request: 42,
-                preset: None,
-                universe: MoversUniverse::Nifty50,
-                result: Err(err),
-            } => assert!(err.starts_with("bad screener payload: row 0:"), "{err}"),
+            DataEvent::Movers(Err(err)) => {
+                assert!(err.starts_with("bad screener payload: row 0:"), "{err}");
+            }
             other => panic!("unexpected {other:?}"),
         }
         instruments.assert_calls_async(2).await;

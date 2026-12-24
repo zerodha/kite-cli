@@ -1,8 +1,20 @@
-use super::{App, ToastLevel};
-use crate::tui::data;
+use super::{App, Modal, ToastLevel};
+use crate::app_api::screener::{self, ScreenerPreset};
+use crate::tui::data::{self, Movers, MoversQuery};
 use crate::tui::settings;
 use crate::tui::workspace::PaneId;
 use tokio::task::JoinHandle;
+
+/// The pane loads one thing at a time: the preset list once, then rows.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MoversLoad {
+    #[default]
+    Idle,
+    Presets,
+    Rows,
+    /// Rows are loading for a preset or universe that is no longer selected.
+    OutdatedRows,
+}
 
 impl App {
     pub fn ensure_movers(&mut self) -> Option<JoinHandle<()>> {
@@ -10,33 +22,111 @@ impl App {
             .workspaces
             .contains(self.workspace, PaneId::OverviewMovers)
             || self.movers.is_some()
-            || self.movers_inflight
         {
             return None;
         }
-        Some(self.refresh_movers())
+        self.refresh_movers()
     }
 
-    pub(in crate::tui::app) fn refresh_movers(&mut self) -> JoinHandle<()> {
-        self.movers_request = self.movers_request.wrapping_add(1);
-        self.movers_inflight = true;
+    pub(in crate::tui::app) fn refresh_movers(&mut self) -> Option<JoinHandle<()>> {
+        if self.movers_load != MoversLoad::Idle {
+            return None;
+        }
+        if !self.screener_presets.is_empty() {
+            return Some(self.load_movers());
+        }
+        self.movers_load = MoversLoad::Presets;
+        Some(data::spawn_load_screener_presets(
+            self.client.clone(),
+            self.events_tx.clone(),
+        ))
+    }
+
+    fn load_movers(&mut self) -> JoinHandle<()> {
+        self.movers_load = MoversLoad::Rows;
+        let query = if let Some(key) = &self.movers_preset {
+            MoversQuery::Preset(key.clone())
+        } else {
+            let (gainers, losers) = screener::mover_presets(&self.screener_presets);
+            MoversQuery::Pair { gainers, losers }
+        };
         data::spawn_refresh_movers(
             self.client.clone(),
             self.events_tx.clone(),
             self.movers_universe,
-            self.mover_presets.clone(),
-            self.movers_preset.clone(),
-            self.movers_request,
+            query,
         )
+    }
+
+    /// Clears the rows of the old preset or universe and loads the new ones.
+    /// Kite sees one request at a time however fast the trader cycles.
+    fn movers_selection_changed(&mut self) {
+        self.movers = None;
+        self.movers_failed = None;
+        if self.movers_load == MoversLoad::Rows {
+            self.movers_load = MoversLoad::OutdatedRows;
+        }
+        self.refresh_movers();
+    }
+
+    /// Without the list, the pair falls back to built-in queries and a saved
+    /// preset still runs by its key, so the rows load either way.
+    pub(in crate::tui::app) fn on_screener_presets(
+        &mut self,
+        result: Result<Vec<ScreenerPreset>, String>,
+    ) {
+        self.screener_presets = result.unwrap_or_default();
+        if let Some(key) = &self.movers_preset
+            && !self.screener_presets.is_empty()
+            && !self.screener_presets.iter().any(|p| p.key == *key)
+        {
+            let message =
+                format!("Kite no longer has the {key} preset. Showing gainers and losers");
+            self.toast(ToastLevel::Info, message);
+            self.set_movers_preset(None);
+        }
+        self.load_movers();
+        if matches!(self.modals.last(), Some(Modal::Palette(state)) if state.is_preset_picker())
+            && let Some(Modal::Palette(mut state)) = self.modals.pop()
+        {
+            let identity = state.selected_identity();
+            self.rebuild_palette(&mut state, identity);
+            self.modals.push(Modal::Palette(state));
+        }
+    }
+
+    pub(in crate::tui::app) fn on_movers(&mut self, result: Result<Box<Movers>, String>) {
+        let outdated = self.movers_load == MoversLoad::OutdatedRows;
+        self.movers_load = MoversLoad::Idle;
+        if outdated {
+            self.refresh_movers();
+            return;
+        }
+        match result {
+            Ok(movers) => {
+                self.movers_failed = None;
+                self.movers = Some(*movers);
+            }
+            Err(err) => {
+                self.movers_failed = Some(err.clone());
+                self.handle_data_error(err);
+            }
+        }
+    }
+
+    pub(in crate::tui::app) fn no_presets_reason(&self) -> &'static str {
+        if self.movers_load == MoversLoad::Presets {
+            "Loading presets…"
+        } else {
+            "No presets available. Press r on Movers to retry"
+        }
     }
 
     pub fn movers_label(&self) -> &str {
         let Some(key) = self.movers_preset.as_deref() else {
             return "Movers";
         };
-        self.mover_presets
-            .catalog()
-            .unwrap_or_default()
+        self.screener_presets
             .iter()
             .find(|p| p.key == key)
             .map_or(key, |p| p.name.as_str())
@@ -44,12 +134,11 @@ impl App {
 
     pub(in crate::tui::app) fn ordered_movers_presets(
         &self,
-    ) -> impl Iterator<Item = (&'static str, &crate::app_api::screener::ScreenerPreset)> {
-        let catalog = self.mover_presets.catalog().unwrap_or_default();
+    ) -> impl Iterator<Item = (&'static str, &ScreenerPreset)> {
         ["Price action", "Fundamentals", "Other"]
             .into_iter()
             .flat_map(move |group| {
-                catalog.iter().filter_map(move |p| {
+                self.screener_presets.iter().filter_map(move |p| {
                     let category = match p.category.as_str() {
                         "price_action" => "Price action",
                         "fundamentals" => "Fundamentals",
@@ -68,13 +157,8 @@ impl App {
             self.ordered_movers_presets()
                 .map(|(_, p)| Some(p.key.as_str())),
         );
-        if keys.len() == 1 && self.movers_preset.is_none() {
-            let message = if self.movers_inflight {
-                "Loading presets…"
-            } else {
-                "No presets available. Press r to retry"
-            };
-            self.toast(ToastLevel::Info, message);
+        if keys.len() == 1 {
+            self.toast(ToastLevel::Info, self.no_presets_reason());
             return;
         }
         if backwards {
@@ -85,9 +169,12 @@ impl App {
     }
 
     pub(in crate::tui::app) fn select_movers_preset(&mut self, key: Option<String>) {
+        self.set_movers_preset(key);
+        self.movers_selection_changed();
+    }
+
+    fn set_movers_preset(&mut self, key: Option<String>) {
         self.movers_preset = key;
-        self.movers = None;
-        self.movers_failed = None;
         if let Some(path) = self.settings_file()
             && let Err(err) = settings::save_movers_preset(&path, self.movers_preset.as_deref())
         {
@@ -96,21 +183,11 @@ impl App {
                 format!("preset applied but not saved: {err}"),
             );
         }
-        self.refresh_movers();
-    }
-
-    fn next_movers_universe(&mut self) {
-        self.movers_universe = self.movers_universe.cycle();
-        self.movers = None;
-
-        self.movers_inflight = false;
-
-        self.movers_failed = None;
     }
 
     pub(in crate::tui::app) fn cycle_movers_universe(&mut self) {
-        self.next_movers_universe();
-        let universe = self.movers_universe;
+        let universe = self.movers_universe.cycle();
+        self.movers_universe = universe;
         if let Some(path) = self.settings_file()
             && let Err(err) = settings::save_movers_universe(&path, universe)
         {
@@ -120,16 +197,44 @@ impl App {
             );
         }
         self.toast(ToastLevel::Info, format!("movers: {}", universe.label()));
-        self.refresh_movers();
+        self.movers_selection_changed();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::test_support::test_app;
+    use super::{App, MoversLoad, ScreenerPreset};
     use crate::tui::data::{DataEvent, Movers, MoversUniverse, ScreenerRow};
+    use crate::tui::event::AppEvent;
     use crate::tui::workspace::PaneId;
     use crate::tui::workspace::Preset;
+
+    async fn settle(app: &mut App, rx: &mut tokio::sync::mpsc::Receiver<AppEvent>) {
+        while app.movers_load != MoversLoad::Idle {
+            let event = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+                .await
+                .expect("movers load in time")
+                .expect("the channel stays open");
+            app.on_event(event);
+        }
+    }
+
+    fn preset(key: &str) -> ScreenerPreset {
+        ScreenerPreset {
+            key: key.into(),
+            name: key.to_uppercase(),
+            category: "fundamentals".into(),
+            ..ScreenerPreset::default()
+        }
+    }
+
+    fn focused_movers() -> App {
+        let mut app = test_app();
+        app.set_workspace(Preset::Overview);
+        app.focus_pane_for_test(PaneId::OverviewMovers);
+        app
+    }
 
     #[tokio::test]
     async fn movers_picker_filters_computed_presets_and_keeps_the_universe() {
@@ -167,8 +272,8 @@ mod tests {
         app.set_workspace(Preset::Overview);
         app.focus_pane_for_test(PaneId::OverviewMovers);
         app.movers_universe = MoversUniverse::Nifty500;
-        app.refresh_movers().await.unwrap();
-        app.on_event(rx.recv().await.unwrap());
+        app.refresh_movers();
+        settle(&mut app, &mut rx).await;
         app.on_key(KeyEvent::new(
             KeyCode::Char('P'),
             KeyModifiers::CONTROL | KeyModifiers::SHIFT,
@@ -184,18 +289,7 @@ mod tests {
         }
         app.press(KeyCode::Enter);
         assert_eq!(app.movers_label(), "Quality Stocks");
-        app.on_data(DataEvent::Movers {
-            request: app.movers_request,
-            preset: None,
-            universe: app.movers_universe,
-            result: Ok(Box::new(movers("STALE"))),
-        });
-        assert!(app.movers.is_none() && app.movers_inflight);
-        let event = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
-            .await
-            .unwrap()
-            .unwrap();
-        app.on_event(event);
+        settle(&mut app, &mut rx).await;
         preset.assert_calls_async(1).await;
         assert!(
             matches!(&app.movers, Some(Movers::Preset(rows)) if rows[0].tradingsymbol == "INFY")
@@ -226,10 +320,14 @@ mod tests {
         let mut app = test_app();
         app.show_pane(PaneId::OrdersBook);
         assert!(app.movers.is_none());
-        assert!(!app.movers_inflight);
+        assert_eq!(app.movers_load, MoversLoad::Idle);
 
         app.switch_workspace(Preset::Overview);
-        assert!(app.movers_inflight, "entering the Overview fetches");
+        assert_ne!(
+            app.movers_load,
+            MoversLoad::Idle,
+            "entering the Overview fetches"
+        );
     }
 
     fn movers(symbol: &str) -> Movers {
@@ -266,31 +364,92 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn revisiting_a_preset_ignores_the_first_requests_success_and_failure() {
+    async fn fast_cycling_sends_one_request_at_a_time_and_ends_on_the_last_choice() {
+        use super::super::{KeyCode, test_support::mock_app};
         let server = httpmock::MockServer::start_async().await;
-        let (mut app, _rx) = super::super::test_support::mock_app(&server);
+        let mut mocks = Vec::new();
+        for key in ["a", "b", "c"] {
+            let body = serde_json::json!({"status":"success","data":{"results":[
+                {"tradingsymbol":key,"last_price":100,"volume":1,"change_percent":1}
+            ]}});
+            mocks.push(
+                server
+                    .mock_async(|when, then| {
+                        when.path(format!("/screener/presets/{key}"));
+                        then.status(200).json_body(body);
+                    })
+                    .await,
+            );
+        }
+        let (mut app, mut rx) = mock_app(&server);
+        app.set_workspace(Preset::Overview);
+        app.focus_pane_for_test(PaneId::OverviewMovers);
+        settle(&mut app, &mut rx).await;
+        app.screener_presets = ["a", "b", "c"].map(preset).to_vec();
+        for _ in 0..3 {
+            app.press(KeyCode::Char('p'));
+        }
+        assert_eq!(app.movers_load, MoversLoad::OutdatedRows);
+        assert!(app.movers.is_none(), "no rows from a preset left behind");
+        settle(&mut app, &mut rx).await;
+        assert!(matches!(&app.movers, Some(Movers::Preset(rows)) if rows[0].tradingsymbol == "c"));
+        for (mock, calls) in mocks.iter().zip([1, 0, 1]) {
+            mock.assert_calls_async(calls).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn an_outdated_failure_is_silent() {
+        let mut app = focused_movers();
+        app.screener_presets = vec![preset("a")];
+        app.movers_load = MoversLoad::Rows;
         app.select_movers_preset(Some("a".into()));
-        let old = app.movers_request;
-        app.select_movers_preset(Some("b".into()));
-        app.select_movers_preset(Some("a".into()));
-        let latest = app.movers_request;
-        let reply = |request, result| DataEvent::Movers {
-            request,
-            universe: app.movers_universe,
-            preset: Some("a".into()),
-            result,
-        };
-        let early = reply(old, Err("stale failure".into()));
-        let fresh = reply(latest, Ok(Box::new(Movers::Preset(Vec::new()))));
-        let late = reply(old, Ok(Box::new(movers("STALE"))));
-        app.on_data(early);
-        assert!(app.movers_inflight);
+        app.on_data(DataEvent::Movers(Err("bad query".into())));
+        assert_eq!(app.movers_load, MoversLoad::Rows, "the new choice loads");
         assert!(app.movers_failed.is_none());
         assert!(app.visible_toast().is_none());
-        app.on_data(fresh);
-        assert!(!app.movers_inflight);
-        app.on_data(late);
-        assert!(matches!(&app.movers, Some(Movers::Preset(rows)) if rows.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn cycling_without_the_list_keeps_the_saved_preset() {
+        use super::super::KeyCode;
+        let mut app = focused_movers();
+        app.movers_preset = Some("quality".into());
+        for load in [MoversLoad::Presets, MoversLoad::Idle] {
+            app.movers_load = load;
+            app.press(KeyCode::Char('p'));
+            app.press(KeyCode::Char('P'));
+            assert_eq!(app.movers_preset.as_deref(), Some("quality"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_saved_preset_that_kite_removed_gives_way_to_the_pair() {
+        let mut app = focused_movers();
+        app.movers_preset = Some("gone".into());
+        app.on_data(DataEvent::ScreenerPresets(Err("offline".into())));
+        assert_eq!(
+            app.movers_preset.as_deref(),
+            Some("gone"),
+            "a failed list says nothing about the preset"
+        );
+        app.on_data(DataEvent::ScreenerPresets(Ok(vec![preset("quality")])));
+        assert_eq!(app.movers_preset, None);
+        assert!(app.visible_toast().is_some_and(|t| t.text.contains("gone")));
+    }
+
+    #[tokio::test]
+    async fn an_empty_list_is_asked_for_again() {
+        let mut app = focused_movers();
+        app.on_data(DataEvent::ScreenerPresets(Ok(Vec::new())));
+        assert_eq!(app.movers_load, MoversLoad::Rows, "the pair still loads");
+        app.on_data(DataEvent::Movers(Ok(Box::new(movers("INFY")))));
+        app.refresh_movers();
+        assert_eq!(app.movers_load, MoversLoad::Presets);
+        app.on_data(DataEvent::ScreenerPresets(Ok(vec![preset("quality")])));
+        app.on_data(DataEvent::Movers(Ok(Box::new(movers("INFY")))));
+        app.refresh_movers();
+        assert_eq!(app.movers_load, MoversLoad::Rows, "a loaded list is kept");
     }
 
     #[tokio::test]
@@ -317,70 +476,45 @@ mod tests {
         let (mut app, mut rx) = mock_app(&server);
         app.movers_preset = Some("quality".into());
         app.open_movers_presets();
-        let selection = |app: &super::App| match app.modals.last() {
+        let selection = |app: &App| match app.modals.last() {
             Some(Modal::Palette(state)) => state.selected_identity(),
             _ => panic!("expected an open picker"),
         };
         assert_eq!(selection(&app), Some(RowIdentity::MoversPreset(None)));
-        app.refresh_movers().await.unwrap();
+        app.refresh_movers();
         app.on_event(rx.recv().await.unwrap());
+        assert_eq!(
+            app.movers_load,
+            MoversLoad::Rows,
+            "the picker fills before the rows arrive"
+        );
         assert_eq!(
             selection(&app),
             Some(RowIdentity::MoversPreset(Some("quality".into())))
         );
         app.press(KeyCode::Up);
-        app.refresh_movers().await.unwrap();
-        app.on_event(rx.recv().await.unwrap());
+        app.on_data(DataEvent::ScreenerPresets(Ok(vec![preset("quality")])));
         assert_eq!(selection(&app), Some(RowIdentity::MoversPreset(None)));
     }
 
-    #[test]
-    fn movers_reply_for_a_stale_universe_is_ignored() {
+    #[tokio::test]
+    async fn rows_of_the_previous_universe_are_dropped() {
         let mut app = test_app();
-        app.next_movers_universe();
-
-        app.movers_inflight = true;
-        app.on_data(DataEvent::Movers {
-            request: app.movers_request,
-            preset: None,
-            universe: MoversUniverse::Nifty50,
-            result: Ok(Box::new(movers("STALE"))),
-        });
-        assert!(
-            app.movers.is_none(),
-            "a reply for the abandoned universe must be dropped"
-        );
-        assert!(
-            app.movers_inflight,
-            "a stale reply must not release the interlock held by the current fetch"
-        );
-
-        app.on_data(DataEvent::Movers {
-            request: app.movers_request,
-            preset: None,
-            universe: MoversUniverse::Nifty100,
-            result: Ok(Box::new(movers("FRESH"))),
-        });
-        assert_eq!(
-            app.movers.as_ref().and_then(|m| match m {
-                Movers::Pair { gainers, .. } => Some(gainers[0].tradingsymbol.as_str()),
-                Movers::Preset(_) | Movers::Closed => None,
-            }),
-            Some("FRESH")
-        );
+        app.movers_load = MoversLoad::Rows;
+        app.cycle_movers_universe();
+        app.on_data(DataEvent::Movers(Ok(Box::new(movers("STALE")))));
+        assert!(app.movers.is_none());
+        assert_ne!(app.movers_load, MoversLoad::Idle, "the new universe loads");
     }
 
     #[test]
     fn movers_failure_releases_the_inflight_interlock() {
         let mut app = test_app();
-        app.movers_inflight = true;
-        app.on_data(DataEvent::Movers {
-            request: app.movers_request,
-            preset: None,
-            universe: app.movers_universe,
-            result: Err("kite API error InputException (HTTP 400): bad query".to_string()),
-        });
-        assert!(!app.movers_inflight);
+        app.movers_load = MoversLoad::Rows;
+        app.on_data(DataEvent::Movers(Err(
+            "kite API error InputException (HTTP 400): bad query".to_string(),
+        )));
+        assert_eq!(app.movers_load, MoversLoad::Idle);
         assert!(app.movers.is_none());
 
         assert_eq!(
@@ -397,36 +531,11 @@ mod tests {
         assert!(app.ws_fatal.is_none());
     }
 
-    #[test]
-    fn movers_failure_for_a_stale_universe_is_ignored() {
-        let mut app = test_app();
-        app.next_movers_universe();
-        app.movers_inflight = true;
-        app.on_data(DataEvent::Movers {
-            request: app.movers_request,
-            preset: None,
-            universe: MoversUniverse::Nifty500,
-            result: Err("kite API error InputException (HTTP 400): bad query".to_string()),
-        });
-        assert!(
-            app.movers_inflight,
-            "the current fetch must keep its interlock"
-        );
-        assert!(
-            app.movers_failed.is_none(),
-            "the panel must not report a stale failure"
-        );
-        assert!(
-            app.visible_toast().is_none(),
-            "no toast for an abandoned universe"
-        );
-    }
-
-    #[test]
-    fn cycling_the_universe_clears_a_previous_failure() {
+    #[tokio::test]
+    async fn cycling_the_universe_clears_a_previous_failure() {
         let mut app = test_app();
         app.movers_failed = Some("boom".to_string());
-        app.next_movers_universe();
+        app.cycle_movers_universe();
         assert!(app.movers_failed.is_none());
     }
 }

@@ -140,15 +140,11 @@ impl App {
 
     pub fn palette_context(&self, state: &PaletteState) -> String {
         if state.is_preset_picker() {
-            let Some(catalog) = self.mover_presets.catalog() else {
-                return if self.movers_inflight {
-                    "Loading presets…".into()
-                } else {
-                    "Presets unavailable. Esc then r to retry".into()
-                };
-            };
+            if self.screener_presets.is_empty() {
+                return self.no_presets_reason().into();
+            }
             if let Some(ExecItem::MoversPreset { key: Some(key), .. }) = state.selected_item()
-                && let Some(preset) = catalog.iter().find(|p| p.key == *key)
+                && let Some(preset) = self.screener_presets.iter().find(|p| p.key == *key)
             {
                 return preset.description.clone();
             }

@@ -15,7 +15,6 @@ use crate::tui::workspace::{PaneId, Preset, Workspaces};
 use kiteconnect::KiteConnect;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::mpsc;
 
@@ -90,9 +89,8 @@ impl App {
             movers_preset: settings.movers_preset.clone(),
             movers_universe: settings.movers_universe().unwrap_or_default(),
             chart_maximized: false,
-            movers_request: 0,
-            movers_inflight: false,
-            mover_presets: Arc::new(data::MoverPresets::default()),
+            movers_load: super::movers::MoversLoad::default(),
+            screener_presets: Vec::new(),
             movers_failed: None,
             positions: None,
             positions_grouping: settings.positions_grouping(),

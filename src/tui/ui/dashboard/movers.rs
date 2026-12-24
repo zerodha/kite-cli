@@ -16,6 +16,9 @@ const MOVERS_ARROW_W: u16 = 3;
 const MOVERS_SYM_MIN: u16 = 6;
 const MOVERS_SYM_MAX: u16 = 24;
 
+/// Two borders, a space on each side and the focus marker.
+const TITLE_CHROME: usize = 6;
+
 const MOVERS_COLS: [FitCol; 4] = [
     col(MOVERS_SYM_MIN, 0), // SYMBOL
     col(MOVERS_LTP_W, 3),   // LTP
@@ -24,10 +27,12 @@ const MOVERS_COLS: [FitCol; 4] = [
 ];
 
 pub(in crate::tui::ui) fn draw_movers(frame: &mut Frame, area: Rect, app: &App, focused: bool) {
-    let block = ui::focus_panel(
-        format!("{} · {}", app.movers_label(), app.movers_universe.label()),
-        focused,
-    );
+    // Clip a long preset name before it pushes the universe off the title.
+    let universe = format!(" · {}", app.movers_universe.label());
+    let room =
+        usize::from(area.width).saturating_sub(TITLE_CHROME + format::display_width(&universe));
+    let name = format::pad_or_clip(app.movers_label(), room);
+    let block = ui::focus_panel(format!("{}{universe}", name.trim_end()), focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -346,6 +351,16 @@ mod tests {
         (0..height)
             .map(|y| (0..width).map(|x| buffer[(x, y)].symbol()).collect())
             .collect()
+    }
+
+    #[test]
+    fn a_long_preset_name_leaves_the_universe_in_the_title() {
+        let mut app = test_app();
+        app.movers_preset = Some("a_preset_name_that_is_far_too_long_for_a_narrow_pane".into());
+        for width in [40, 60] {
+            let title = &movers_rows_at(width, &app)[0];
+            assert!(title.contains("… · Nifty 50 "), "{width}: {title:?}");
+        }
     }
 
     #[test]

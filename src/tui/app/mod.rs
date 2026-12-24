@@ -265,10 +265,10 @@ pub struct App {
 
     pub chart_maximized: bool,
 
-    movers_request: u64,
-    movers_inflight: bool,
+    movers_load: movers::MoversLoad,
 
-    mover_presets: Arc<data::MoverPresets>,
+    /// Kite's presets, empty until they load.
+    screener_presets: Vec<crate::app_api::screener::ScreenerPreset>,
 
     pub movers_failed: Option<String>,
     pub positions: Option<PositionsData>,

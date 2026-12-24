@@ -592,7 +592,7 @@ The TUI immediately saves changes to `tui.json` for the theme (`T`), chart indic
 | `chart_interval` | Initial chart interval at startup: `1m`, `5m`, `15m`, `1h` (also accepts `60m` or `hour`), or `1d`. |
 | `chart_volume` | Boolean (`true` by default when omitted). Controls whether charts open with the volume subplot visible. Pressing `v` toggles volume for the current session only. |
 | `chart_indicator` | `none`, `sma`, `ema`, `bollinger` (or `bb`), `rsi`, `macd`. Updated automatically when you press `I`. Unrecognised values default to `none`. |
-| `movers_preset` | Saved screener preset key, or `null` for Gainers + Losers. Changing the preset keeps the current universe. |
+| `movers_preset` | Saved screener preset key, or `null` for Gainers + Losers. Changing the preset keeps the current universe. If Kite removes the saved preset, the pane says so and goes back to Gainers + Losers. |
 | `movers_universe` | `nifty50`, `nifty100`, `nifty500`, `nifty_fno`, or `all`. Pressing `u` saves the selection. On startup, `all`, missing or unrecognised values fall back to `nifty50`. |
 | `positions_grouping` | `none` (the default), `underlying`, or `underlying_expiry`. Updated automatically when you press `u` on Positions. |
 | `splits` | Object mapping split keys to the fractional width/height (`0.0`–`1.0`) occupied by the first pane. Saved when a border drag ends; cleared by pressing `=`. |

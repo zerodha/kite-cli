@@ -1,3 +1,4 @@
+use crate::util::null_default;
 use anyhow::Result;
 use kiteconnect::KiteConnect;
 use kiteconnect::Request;
@@ -82,24 +83,24 @@ pub fn instruments_form(query: &ScreenerQuery) -> Vec<(&'static str, String)> {
 /// selects presets by ranking and direction through [`mover_presets`].
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ScreenerPreset {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub key: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub name: String,
-    #[serde(default, rename = "type")]
+    #[serde(default, rename = "type", deserialize_with = "null_default")]
     pub category: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub description: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub query: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub order_by: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub order: String,
     /// Set on presets whose ranking is computed rather than read off a row
     /// field (live example: `high_volatility_stocks`). Skipped for movers ,
     /// a computed ranking is not a change-percent ranking.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub has_computation: bool,
 }
 

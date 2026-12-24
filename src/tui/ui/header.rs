@@ -269,7 +269,7 @@ pub(super) fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     frame.render_widget(
         Paragraph::new(status_line(
             app.ws_state,
-            app.ws_fatal.as_deref(),
+            app.ws_fatal.as_deref().or_else(|| app.stale_account()),
             app.margin_available,
             app.update_available,
             now,

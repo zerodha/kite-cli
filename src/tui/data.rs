@@ -2,7 +2,6 @@ use crate::tui::bids;
 use crate::tui::event::AppEvent;
 use crate::tui::instruments::{self, InstrumentStore};
 use crate::tui::marketwatch;
-use crate::tui::settings::PollIntervals;
 use kiteconnect::error::api_error_has_hint;
 use kiteconnect::{
     AlertParams, AlertRhsType, AlertStatus, AlertType, Body, GttParams, KiteConnect, OrderParams,
@@ -611,84 +610,6 @@ pub fn spawn_load_instruments(app_uuid: String, tx: mpsc::Sender<AppEvent>) -> J
     })
 }
 
-pub fn spawn_pollers(
-    client: KiteConnect,
-    tx: mpsc::Sender<AppEvent>,
-    intervals: PollIntervals,
-    alert_requests: Arc<AtomicU64>,
-) -> Vec<JoinHandle<()>> {
-    vec![
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.orders,
-            |client| async move { DataEvent::Orders(fetch_orders(&client).await) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.positions,
-            |client| async move { DataEvent::Positions(fetch_positions(&client).await) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.holdings,
-            |client| async move { DataEvent::Holdings(fetch_holdings(&client).await) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.holdings,
-            |client| async move { DataEvent::Auctions(fetch_auctions(&client).await) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.holdings,
-            |client| async move { DataEvent::MfHoldings(fetch_mf_holdings(&client).await) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.margins,
-            |client| async move { DataEvent::Margins(fetch_funds(&client).await.map(Box::new)) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.gtt,
-            |client| async move { DataEvent::Gtts(fetch_gtts(&client).await) },
-        ),
-        poll(client, tx, intervals.alerts, move |client| {
-            let requests = alert_requests.clone();
-            async move { fetch_alert_snapshot(&client, &requests).await }
-        }),
-    ]
-}
-
-fn poll<Fut>(
-    client: KiteConnect,
-    tx: mpsc::Sender<AppEvent>,
-    every: Duration,
-    fetch: impl Fn(KiteConnect) -> Fut + Send + 'static,
-) -> JoinHandle<()>
-where
-    Fut: Future<Output = DataEvent> + Send + 'static,
-{
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(every);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            interval.tick().await;
-            let event = fetch(client.clone()).await;
-            if !send(&tx, event).await {
-                return;
-            }
-        }
-    })
-}
-
 async fn place_with_amo_fallback(
     client: &KiteConnect,
     variety: Variety,
@@ -821,9 +742,8 @@ pub fn spawn_cancel_orders(
 mod tests {
     use super::test_models::{alerts_get_fixture, alerts_history_fixture, gtt_params};
     use super::{
-        Alert, AlertTrigger, Arc, AtomicU64, DataEvent, Duration, KiteConnect, MfHolding,
-        PollIntervals, api_err, fund_display_name, mf_totals, place_with_amo_fallback,
-        spawn_pollers,
+        Alert, AlertTrigger, DataEvent, KiteConnect, MfHolding, api_err, fund_display_name,
+        mf_totals, place_with_amo_fallback,
     };
     use crate::tui::event::AppEvent;
     use httpmock::Method::{DELETE, GET, POST, PUT};
@@ -1481,50 +1401,6 @@ mod tests {
 
     pub(super) fn fixture_data(fixture: &str) -> Value {
         super::test_models::fixture(fixture, "/data")
-    }
-
-    #[tokio::test]
-    async fn pollers_fetch_once_as_soon_as_they_start() {
-        let server = MockServer::start_async().await;
-        let mut mocks = Vec::new();
-        for path in [
-            "/orders",
-            "/portfolio/positions",
-            "/portfolio/holdings",
-            "/portfolio/holdings/auctions",
-            "/user/margins",
-            "/alerts",
-        ] {
-            mocks.push(reply(&server, GET, path, json!([])).await);
-        }
-        let hour = Duration::from_secs(3600);
-        let intervals = PollIntervals {
-            orders: hour,
-            positions: hour,
-            holdings: hour,
-            margins: hour,
-            gtt: hour,
-            alerts: hour,
-        };
-        let (tx, mut rx) = mpsc::channel(16);
-        let pollers = spawn_pollers(
-            connect_client(&server),
-            tx,
-            intervals,
-            Arc::new(AtomicU64::new(0)),
-        );
-        for _ in 0..pollers.len() {
-            tokio::time::timeout(Duration::from_secs(5), rx.recv())
-                .await
-                .expect("each poller fetches without waiting an interval")
-                .expect("event");
-        }
-        for poller in pollers {
-            poller.abort();
-        }
-        for mock in mocks {
-            mock.assert_calls_async(1).await;
-        }
     }
 
     #[tokio::test]

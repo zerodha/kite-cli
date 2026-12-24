@@ -3,6 +3,7 @@ mod websocket;
 
 use super::charts::now_epoch;
 use super::panes::chain::today_ist;
+use super::refresh::Resource;
 use super::{App, Book, Modal, ToastLevel};
 use crate::tui::bids;
 use crate::tui::candles::SeriesKey;
@@ -12,6 +13,12 @@ use crate::tui::workspace::PaneId;
 
 impl App {
     pub fn on_event(&mut self, event: AppEvent) {
+        if matches!(
+            event,
+            AppEvent::Key(_) | AppEvent::Mouse(_) | AppEvent::Paste(_)
+        ) {
+            self.refresh.input(std::time::Instant::now());
+        }
         match event {
             AppEvent::Key(key) => self.on_key(key),
             AppEvent::Paste(text) => self.on_paste(&text),
@@ -24,6 +31,7 @@ impl App {
                 let today = today_ist();
                 if today != self.instrument_master_day {
                     self.instrument_master_day = today;
+                    self.invalidate_accounts();
                     data::spawn_load_instruments(self.uuid.clone(), self.events_tx.clone());
                 }
             }
@@ -44,6 +52,9 @@ impl App {
         reason = "exhaustive event dispatch keeps each variant and its effects together"
     )]
     pub(in crate::tui::app) fn on_data(&mut self, event: DataEvent) {
+        if !self.accept_snapshot(&event) {
+            return;
+        }
         match event {
             DataEvent::Circuits { token, result } => match result {
                 Ok(limits) => {
@@ -232,18 +243,17 @@ impl App {
                 }
             }
             DataEvent::GttDeleted(result) => {
+                self.changed(Resource::Gtt);
                 self.pending_action = false;
                 match result {
                     Ok(trigger_id) => {
                         self.toast(ToastLevel::Success, format!("GTT deleted: {trigger_id}"));
-                        data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
                     }
                     Err(err) => {
                         self.toast(
                             ToastLevel::Error,
                             format!("GTT deletion request failed: {err}"),
                         );
-                        data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
                     }
                 }
             }

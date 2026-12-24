@@ -1,5 +1,6 @@
 use super::super::{App, Modal, Side, ToastLevel};
-use crate::tui::data::{self, Gtt};
+use crate::tui::app::refresh::Resource;
+use crate::tui::data::Gtt;
 use crate::tui::ticket::{ConfirmState, PendingAction, tick_price};
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -81,17 +82,16 @@ impl App {
         result: Result<String, String>,
     ) {
         self.pending_action = false;
+        self.changed(Resource::Gtt);
         match result {
             Ok(trigger_id) => {
                 self.toast(ToastLevel::Success, format!("GTT {verb}: {trigger_id}"));
-                data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
             }
             Err(err) => {
                 self.toast(
                     ToastLevel::Error,
                     format!("GTT {verb} request failed: {err}"),
                 );
-                data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
             }
         }
     }

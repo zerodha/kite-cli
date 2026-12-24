@@ -122,6 +122,7 @@ fn draw_workspace(frame: &mut Frame, body: Rect, app: &App) {
         (on_screen == Preset::Overview).then_some(&content),
     );
 
+    app.record_account_demand(&resolved);
     if let Some(kpi) = resolved.band(workspace::Band::Kpi) {
         dashboard::draw_kpis(frame, kpi, app);
     }

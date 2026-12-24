@@ -81,7 +81,7 @@ Kite enforces the following rate limits across endpoints:
 | **Other REST endpoints** | 10 requests / second |
 | **WebSocket ticker** | Up to 3,000 instruments per connection · 3 connections per API key |
 
-Exceeding a rate limit returns `HTTP 429`. `kite` prints Kite's error message, exits with code `1`, and does not retry automatically. In scripts, add a delay between requests. In the TUI, polling intervals are controlled by `poll_secs` in `tui.json`.
+Exceeding a rate limit returns `HTTP 429`. `kite` prints Kite's error message, exits with code `1`, and does not retry automatically. In scripts, add a delay between requests. In the TUI, `poll_secs` controls snapshot ages and the alert check interval. Each TUI instance has its own chart request queue. If you see `HTTP 429` while opening charts, try using fewer windows.
 
 ## Cloudflare blocks
 

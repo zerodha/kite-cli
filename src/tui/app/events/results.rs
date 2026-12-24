@@ -1,5 +1,6 @@
+use super::super::refresh::Resource;
 use super::super::{App, SESSION_EXPIRED, ToastLevel};
-use crate::tui::data::{self, OrderReply};
+use crate::tui::data::OrderReply;
 
 impl App {
     pub(in crate::tui::app) fn on_order_result(
@@ -31,17 +32,19 @@ impl App {
                 );
             }
         }
-        data::spawn_refresh_orders(self.client.clone(), self.events_tx.clone());
-        data::spawn_refresh_positions(self.client.clone(), self.events_tx.clone());
+        self.order_changed(false);
     }
 
     pub(in crate::tui::app) fn on_holdings_authorised(&mut self, result: Result<String, String>) {
         self.pending_action = false;
         match result {
-            Ok(url) => self.toast(
-                ToastLevel::Success,
-                format!("CDSL browser launch started: {url}"),
-            ),
+            Ok(url) => {
+                self.changed(Resource::Holdings);
+                self.toast(
+                    ToastLevel::Success,
+                    format!("CDSL browser launch started: {url}"),
+                );
+            }
 
             Err(err) => self.toast(ToastLevel::Error, err),
         }

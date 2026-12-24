@@ -1,12 +1,11 @@
 use super::super::charts::{candle_bucket, candle_tick_epoch, now_epoch};
 use super::super::{App, FLASH_TTL, ToastLevel};
-use crate::tui::data;
 use crate::tui::event::WsState;
 use crate::tui::format;
 use crate::tui::ticks;
 use kiteconnect::ticker::{CloseReason, Tick, TickerEvent};
 use std::collections::hash_map::Entry;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 impl App {
     pub(in crate::tui::app) fn on_ws(&mut self, event: TickerEvent) {
@@ -19,6 +18,7 @@ impl App {
             TickerEvent::Connected => {
                 if self.ws_state == WsState::Reconnecting {
                     self.refetch_legs();
+                    self.invalidate_accounts();
                 }
                 self.ws_state = WsState::Connected;
                 // Keep the display cache, but require a price from this connection for GTTs.
@@ -36,17 +36,10 @@ impl App {
                     format!("order update: {} {}", value.tradingsymbol, value.status),
                 );
 
-                let now = Instant::now();
-                let recent = self
-                    .last_postback_refresh
-                    .is_some_and(|at| now.duration_since(at) < Duration::from_secs(2));
-                if !recent {
-                    self.last_postback_refresh = Some(now);
-                    data::spawn_refresh_orders(self.client.clone(), self.events_tx.clone());
-                    data::spawn_refresh_positions(self.client.clone(), self.events_tx.clone());
-                }
+                self.order_changed(value.filled_quantity > 0.0);
             }
             TickerEvent::InvalidOrderUpdate { error, .. } => {
+                self.order_changed(true);
                 self.toast_error(format!("order update could not be decoded: {error}"));
             }
             TickerEvent::Closed(reason) => {

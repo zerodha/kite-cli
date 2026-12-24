@@ -189,12 +189,6 @@ fn spawn_session_tasks(
     ];
     tasks.extend(movers_task);
     tasks.extend(marketwatch_tasks);
-    tasks.extend(data::spawn_pollers(
-        client.clone(),
-        events_tx.clone(),
-        settings.poll_intervals(),
-        app.alert_fetch_requests.clone(),
-    ));
     for section in bids::Section::ALL {
         if section != bids::Section::Auctions {
             tasks.push(bids::spawn_refresh_instruments(
@@ -264,6 +258,9 @@ where
 {
     loop {
         terminal.draw(|frame| ui::draw(frame, app))?;
+        if app.ticker.is_some() {
+            app.refresh_accounts();
+        }
 
         let Some(event) = events.recv().await else {
             return Ok(SessionExit::Quit);

@@ -17,7 +17,7 @@ pub use custom_workspaces::{delete_custom_workspace, save_custom_workspace};
 pub use workspace::{save_workspace_focus, save_workspace_preferences};
 
 const MIN_POLL: u64 = 2;
-const MAX_POLL: u64 = 600;
+pub(super) const MAX_POLL: u64 = 600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {

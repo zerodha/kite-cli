@@ -19,6 +19,7 @@ mod notifications;
 mod palette;
 mod panes;
 mod reconcile;
+mod refresh;
 mod state;
 mod subscriptions;
 mod workspaces;
@@ -331,7 +332,7 @@ pub struct App {
 
     order_history_seq: u64,
 
-    last_postback_refresh: Option<Instant>,
+    refresh: refresh::Refresh,
 
     pub hit: RefCell<ui::HitMap>,
 

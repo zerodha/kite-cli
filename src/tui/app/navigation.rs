@@ -79,6 +79,7 @@ impl App {
 
     /// Asks Kite for what the panes on screen need.
     pub(in crate::tui::app) fn load_workspace(&mut self) {
+        self.refresh.workspace_changed();
         self.clear_chart_cursors();
         self.sync_subscriptions();
         if self.draws_a_chart() {

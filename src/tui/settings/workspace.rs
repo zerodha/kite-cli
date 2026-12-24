@@ -129,6 +129,31 @@ fn panes_by_workspace(raw: Option<&serde_json::Value>) -> Vec<(WorkspaceId, Pane
         .collect()
 }
 
+/// Drops what every account remembers of one workspace.
+pub(super) fn forget_workspace(document: &mut serde_json::Value, token: &str) {
+    let Some(root) = document
+        .get_mut(WORKSPACES_KEY)
+        .filter(|root| root["version"].as_u64() == Some(WORKSPACES_VERSION))
+    else {
+        return;
+    };
+    let accounts = root.get_mut("accounts").and_then(|all| all.as_object_mut());
+    for account in accounts
+        .into_iter()
+        .flat_map(serde_json::Map::values_mut)
+        .filter_map(serde_json::Value::as_object_mut)
+    {
+        if account.get("active").and_then(|active| active.as_str()) == Some(token) {
+            account.remove("active");
+        }
+        for field in ["focused", "maximized"] {
+            if let Some(panes) = account.get_mut(field).and_then(|map| map.as_object_mut()) {
+                panes.remove(token);
+            }
+        }
+    }
+}
+
 pub fn save_workspace_preferences(
     path: &Path,
     user_id: &str,

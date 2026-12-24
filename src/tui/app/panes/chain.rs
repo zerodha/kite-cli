@@ -62,19 +62,24 @@ impl App {
         }
     }
 
+    /// Whether the workspace shows the chain, or a chart that follows it.
+    pub(in crate::tui::app) fn reads_the_chain(&self) -> bool {
+        [
+            PaneId::DerivativesChain,
+            PaneId::DerivativesChart,
+            PaneId::DerivativesLeg,
+        ]
+        .into_iter()
+        .any(|pane| self.pane_on_screen(pane))
+    }
+
     pub(in crate::tui::app) fn ensure_chain(&mut self) {
-        let mut rebuilt = false;
-        for pane in self.workspaces.panes(self.workspace).to_vec() {
-            if self
-                .chain_pane_of(pane)
-                .is_some_and(|instance| instance.chain().is_none())
-                && self.instruments.is_some()
-            {
-                self.rebuild_chain(pane);
-                rebuilt = true;
-            }
-        }
-        if !rebuilt {
+        if self.reads_the_chain()
+            && self.derivatives_chain.chain().is_none()
+            && self.instruments.is_some()
+        {
+            self.rebuild_chain(PaneId::DerivativesChain);
+        } else {
             self.sync_subscriptions();
         }
     }
@@ -228,20 +233,14 @@ impl App {
     }
 
     pub(in crate::tui::app) fn recenter_chain(&mut self) {
-        let mut moved = false;
-        for pane in self.workspaces.panes(self.workspace).to_vec() {
-            let Some(spot) = self
-                .chain_pane_of(pane)
-                .and_then(pane_state::ChainPane::spot_token)
-                .map(|token| self.live_ltp(token))
-            else {
-                continue;
-            };
-            if let Some(instance) = self.chain_instance_mut(pane) {
-                moved |= instance.recenter(spot);
-            }
+        if !self.reads_the_chain() {
+            return;
         }
-        if moved {
+        let Some(token) = self.derivatives_chain.spot_token() else {
+            return;
+        };
+        let spot = self.live_ltp(token);
+        if self.derivatives_chain.recenter(spot) {
             self.sync_subscriptions();
         }
     }
@@ -1053,5 +1052,34 @@ mod tests {
 
         let bare = chain_inst("WEIRDFUT", "", "NFO-FUT");
         assert_eq!(underlying_of(&bare), ("WEIRDFUT".to_string(), None));
+    }
+
+    #[tokio::test]
+    async fn a_leg_chart_works_without_the_chain_beside_it() {
+        use crate::tui::workspace::{Custom, Slot, Tree, WorkspaceId};
+        let mut app = test_app();
+        app.derivatives_chain
+            .install(test_chain(), Some(256_265), None);
+        let tree = Tree::Pane(PaneId::DerivativesLeg);
+        app.workspaces
+            .set_custom(Slot::ALL[0], Custom::new("Leg".into(), tree));
+        app.switch_workspace(WorkspaceId::Custom(Slot::ALL[0]));
+        assert!(app.desired_subscriptions().contains_key(&256_265));
+        app.on_ws(TickerEvent::Ticks(vec![ltp_tick(256_265, 24_012.35)]));
+        app.recenter_chain();
+        assert!(app.derivatives_leg.token().is_some());
+    }
+
+    #[tokio::test]
+    async fn the_chain_at_its_smallest_shows_the_strike_its_keys_act_on() {
+        use crate::tui::workspace::{Custom, Slot, Tree, WorkspaceId};
+        let mut app = priced_workspace();
+        let tree = Tree::Pane(PaneId::DerivativesChain);
+        app.workspaces
+            .set_custom(Slot::ALL[0], Custom::new("Chain".into(), tree));
+        app.switch_workspace(WorkspaceId::Custom(Slot::ALL[0]));
+        let (width, height) = PaneId::DerivativesChain.minimum();
+        let text = screen(&app, width, height + 2);
+        assert!(text.contains("24000") || text.contains("24,000"), "{text}");
     }
 }

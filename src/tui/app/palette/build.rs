@@ -296,6 +296,9 @@ impl App {
             return;
         };
         if verb == PaneVerb::Remove {
+            if !query.is_empty() {
+                return;
+            }
             let cmd = PaneCmd::Remove;
             build
                 .rows
@@ -304,12 +307,18 @@ impl App {
         }
         let focused = self.focused_pane();
         let query = query.to_ascii_lowercase();
+        if focused.full_name().eq_ignore_ascii_case(&query) {
+            return;
+        }
         let mut panes: Vec<PaneId> = PaneId::ALL
             .into_iter()
             .filter(|pane| *pane != focused)
             .filter(|pane| pane.full_name().to_ascii_lowercase().contains(&query))
             .collect();
-        panes.sort_by_key(|pane| self.pane_on_screen(*pane));
+        panes.sort_by_key(|pane| {
+            let exact = pane.full_name().eq_ignore_ascii_case(&query);
+            (!exact, self.pane_on_screen(*pane))
+        });
         for pane in panes {
             let form = format!("pane {} {}", verb.word(), pane.full_name());
             let edit = crate::tui::palette::complete(input, CompletionTarget::Form(&form));
@@ -612,7 +621,7 @@ fn menu_label(item: &ExecItem) -> String {
     match item {
         ExecItem::Jump(Jump::Workspace(preset)) => preset.title().to_string(),
         ExecItem::Jump(Jump::Pane(pane)) => format!("{} ({})", pane.title(), pane.preset().title()),
-        ExecItem::FocusPane(pane) => format!("Focus {}", pane.title()),
+        ExecItem::FocusPane(pane) => format!("Focus {}", pane.full_name()),
         ExecItem::Theme(name) => format!("theme · {name}"),
         ExecItem::Action(action) => action.label().to_string(),
         ExecItem::Workspace(WorkspaceCmd::Open { name, .. }) => name.clone(),

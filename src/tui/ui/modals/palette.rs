@@ -260,7 +260,7 @@ fn row_content(item: &ExecItem) -> Vec<Span<'static>> {
             ),
         ],
         ExecItem::FocusPane(pane) => vec![
-            Span::styled(format!("→ {}", pane.title()), format::bold()),
+            Span::styled(format!("→ {}", pane.full_name()), format::bold()),
             Span::styled(" , focus this pane", format::dim()),
         ],
         ExecItem::Workspace(cmd) => workspace_row(cmd),

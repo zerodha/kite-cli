@@ -5,7 +5,9 @@ pub(super) mod state;
 
 use super::modals::theme::{preview_theme, restore_theme};
 use super::{App, ExecItem, KeyCode, KeyEvent, KeyModifiers, Modal, PaletteAction, PaletteState};
-use crate::tui::palette::{CompletionEdit, Draft, PANE_SYNTAX, WatchlistDraft, WorkspaceDraft};
+use crate::tui::palette::{
+    CompletionEdit, Draft, PANE_SYNTAX, PaneVerb, WatchlistDraft, WorkspaceDraft,
+};
 use build::side_word;
 
 impl App {
@@ -173,6 +175,12 @@ impl App {
                             format!("Delete {}", self.workspaces.title(self.workspace))
                         }
                     })
+            }
+            Draft::Pane {
+                verb: Some(PaneVerb::Remove),
+                query,
+            } if !query.is_empty() => {
+                "pane remove takes no name, it removes the focused pane".to_string()
             }
             Draft::Pane { verb: None, .. } => PANE_SYNTAX.to_string(),
             Draft::Pane {

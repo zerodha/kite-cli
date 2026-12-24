@@ -53,6 +53,10 @@ impl App {
     pub(in crate::tui::app) fn switch_to_key(&mut self, key: char) {
         match WorkspaceId::from_key(key) {
             Some(id) if self.workspaces.exists(id) => self.switch_workspace(id),
+            Some(WorkspaceId::Custom(slot)) if self.workspaces.is_unreadable(slot) => self.toast(
+                ToastLevel::Info,
+                format!("this version cannot show workspace {key} of tui.json"),
+            ),
             Some(_) => self.toast(
                 ToastLevel::Info,
                 format!("no workspace on {key} yet, :workspace new NAME makes one"),
@@ -83,9 +87,8 @@ impl App {
         if self.draws_a_chart() {
             self.ensure_candles(true);
         }
-        let panes = self.workspaces.panes(self.workspace);
-        let bids = panes.contains(&PaneId::InvestBids);
-        if panes.iter().any(|pane| self.chain_pane_of(*pane).is_some()) {
+        let bids = self.pane_on_screen(PaneId::InvestBids);
+        if self.reads_the_chain() {
             self.ensure_chain();
         }
         if bids {

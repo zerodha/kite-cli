@@ -37,9 +37,7 @@ impl App {
         let account = watch.account().to_string();
         let remembered = settings.workspace_preferences(&account);
         let mut workspaces = Workspaces::default();
-        for (slot, custom) in settings.custom_workspaces() {
-            workspaces.set_custom(slot, custom);
-        }
+        workspaces.load(settings.custom_workspaces());
         let workspace = remembered
             .active
             .filter(|id| workspaces.exists(*id))
@@ -434,5 +432,49 @@ mod workspace_persistence_tests {
         app.on_key(char_key('j'));
         app.on_key(char_key('k'));
         assert_eq!(std::fs::read_to_string(&path).expect("read"), before);
+    }
+
+    #[tokio::test]
+    async fn a_zoomed_pane_takes_the_focus_from_a_hidden_one() {
+        let settings = settings::from_json(
+            r#"{"custom_workspaces":{"7":{"name":"Desk","layout":
+                {"split":"right","panes":["orders.orders","trading.watch"]}}},
+              "workspaces":{"version":2,"accounts":{"AB1234":{"active":"7",
+                "focused":{"7":"orders.orders"},"maximized":{"7":"trading.watch"}}}}}"#,
+        );
+        let mut app = app_for("AB1234", &settings);
+        assert_eq!(app.workspaces.title(app.workspace()), "Desk");
+        assert_eq!(app.focused_pane(), PaneId::TradingWatch);
+        app.orders = Some(vec![super::super::test_support::sample_order("OPEN")]);
+        super::super::test_support::screen(&app, 150, 40);
+        app.on_key(char_key('x'));
+        assert!(!matches!(
+            app.modals.last(),
+            Some(super::super::Modal::Confirm(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_new_workspace_on_a_reused_key_starts_unremembered() {
+        use crate::tui::workspace::{Custom, Slot, Template, WorkspaceId};
+        let path = scratch("reuse");
+        let slot = Slot::ALL[0];
+        let tree = Template::Simple.tree().expect("Simple has a layout");
+        let first = Custom::new("Old".into(), tree.clone());
+        settings::save_custom_workspace(&path, slot, &first).expect("save");
+        let read = || settings::from_json(&std::fs::read_to_string(&path).expect("read"));
+        let mut other = app_for("AB1234", &read());
+        other.settings_path = Some(path.clone());
+        other.on_key(char_key('7'));
+        other.on_key(char_key('z'));
+
+        let loaded = read().custom_workspaces().remove(0).1.expect("readable");
+        settings::delete_custom_workspace(&path, slot, &loaded).expect("delete");
+        let second = Custom::new("New".into(), tree);
+        settings::save_custom_workspace(&path, slot, &second).expect("save");
+        let app = app_for("AB1234", &read());
+        assert_eq!(app.workspace(), Preset::Overview);
+        assert_eq!(app.workspaces.maximized(WorkspaceId::Custom(slot)), None);
+        std::fs::remove_dir_all(path.parent().expect("parent")).ok();
     }
 }

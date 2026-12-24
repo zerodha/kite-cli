@@ -135,7 +135,7 @@ Up to three workspaces of your own sit after the built-in ones, on `7`, `8` and 
 | **Simple** | Watch and Chart |
 | **Blank** | Watch alone, to build from |
 
-A workspace shows each pane once. A pane is the same one everywhere: its cursor, sort order and chart interval carry over between workspaces, and each chart follows the pane it follows in the built-in workspaces. For example, **Chart** follows Watch even when Watch is not on screen. Jumping to a pane (`:positions`, `A`) stays in your workspace when it has that pane.
+A workspace shows each pane once. A pane is the same one everywhere: its cursor, sort order and chart interval carry over between workspaces, and each chart follows the pane it follows in the built-in workspaces. For example, **Chart** follows Watch even when Watch is not on screen, and the two option charts follow the option chain. Jumping to a pane (`:positions`, `A`) stays in your workspace when it has that pane.
 
 A name can be 20 characters long. The built-in workspaces cannot be changed; copy one instead. A copy of Overview has its four panes without the summary tiles.
 
@@ -582,7 +582,7 @@ Interactive preferences changed inside the TUI are written back to `tui.json` im
 | `positions_grouping` | `none` (the default), `underlying`, or `underlying_expiry`. Updated automatically when you press `u` on Positions. |
 | `splits` | Object mapping split keys to the fractional width/height (`0.0`–`1.0`) occupied by the first pane. Saved when a border drag ends; cleared by pressing `=`. |
 | `workspaces` | Per-user map tracking the active workspace, focused pane, and zoomed state. Managed automatically by the TUI. |
-| `custom_workspaces` | The workspaces you made, by number key (`7`, `8`, `9`), each with a `name` and a `layout`. Shared by every user ID. Managed automatically by the TUI. |
+| `custom_workspaces` | The workspaces you made, by number key (`7`, `8`, `9`), each with a `name` and a `layout`. Shared by every user ID. Managed automatically by the TUI, which does not overwrite a workspace that another window has changed: restart it to load the change. |
 | `selected_watch` | Per-user map tracking the last open watchlist ID. Managed automatically by the TUI. |
 | `poll_secs` | Background refresh intervals in seconds (clamped to `2`–`600`) for `orders`, `positions`, `holdings`, `margins`, `gtt`, and `alerts`. Mutual fund holdings share the `holdings` interval. |
 | `update_check` | Boolean (`true` by default when omitted). Set `false` to stop the TUI from checking GitHub for a newer release. See [Update notice](#update-notice). |

@@ -94,7 +94,7 @@ pub enum RowIdentity {
 
     Jump(&'static str),
 
-    Pane(&'static str),
+    Pane(PaneId),
     Theme(String),
 
     Watchlist(String),
@@ -261,7 +261,7 @@ pub(in crate::tui::app) fn row_identity(row: &PaletteRow) -> Option<RowIdentity>
         ExecItem::Action(action) => RowIdentity::Action(*action),
         ExecItem::Alert(inst) => RowIdentity::Alert(inst.label()),
         ExecItem::Jump(jump) => RowIdentity::Jump(jump.config_token()),
-        ExecItem::FocusPane(pane) => RowIdentity::Pane(pane.title()),
+        ExecItem::FocusPane(pane) => RowIdentity::Pane(*pane),
         ExecItem::Theme(name) => RowIdentity::Theme(name.clone()),
         ExecItem::Quit => RowIdentity::Quit,
         ExecItem::Workspace(cmd) => RowIdentity::Workspace(match cmd {

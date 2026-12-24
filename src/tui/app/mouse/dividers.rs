@@ -75,9 +75,7 @@ impl App {
     /// A custom workspace evens out its own dividers. The presets share one
     /// set, so in any of them every preset goes back to its own layout.
     pub(in crate::tui::app) fn reset_splits(&mut self) {
-        if let WorkspaceId::Custom(slot) = self.workspace
-            && self.chart_panel.is_none()
-        {
+        if let WorkspaceId::Custom(slot) = self.workspace {
             self.drag_split = None;
             let moved = self
                 .workspaces

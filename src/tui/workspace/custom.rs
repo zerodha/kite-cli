@@ -3,6 +3,7 @@
 
 use super::tree::{Extent, Node};
 use super::{Divider, PaneId};
+use crate::tui::format;
 use crate::tui::split::Axis;
 
 /// The place of a custom workspace. It keeps its key when another is deleted.
@@ -290,18 +291,88 @@ pub(super) fn share_of(ratio: f64) -> Option<u16> {
     Some(clamp_share(share))
 }
 
+/// The widest name: tabs share one line with the connection status.
+pub const NAME_CELLS: usize = 20;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Custom {
     name: String,
     tree: Tree,
     /// The tree's panes, in `Tab` order.
     panes: Vec<PaneId>,
+    /// Its entry in `tui.json` as last read or written, null before that.
+    saved: serde_json::Value,
+}
+
+/// Whether `Tree::from_json` leaves out part of a layout.
+fn has_unknown_panes(layout: &serde_json::Value) -> bool {
+    if let Some(token) = layout.as_str() {
+        return PaneId::from_token(token).is_none();
+    }
+    match layout.get("panes").and_then(serde_json::Value::as_array) {
+        Some(panes) => panes.len() > 2 || panes.iter().any(has_unknown_panes),
+        None => true,
+    }
+}
+
+fn readable_name(saved: &str) -> String {
+    let mut name = String::new();
+    for c in saved.trim().chars().filter(|c| !c.is_control()) {
+        name.push(c);
+        if format::display_width(&name) > NAME_CELLS {
+            name.pop();
+            break;
+        }
+    }
+    name
 }
 
 impl Custom {
     pub fn new(name: String, tree: Tree) -> Self {
         let panes = tree.panes();
-        Self { name, tree, panes }
+        Self {
+            name,
+            tree,
+            panes,
+            saved: serde_json::Value::Null,
+        }
+    }
+
+    /// Reads an entry of `tui.json`, or nothing if it has no pane to show.
+    pub fn from_saved(slot: Slot, saved: &serde_json::Value) -> Option<Self> {
+        let tree = Tree::from_json(saved.get("layout")?)?;
+        let name = saved.get("name").and_then(serde_json::Value::as_str);
+        let name = match readable_name(name.unwrap_or_default()) {
+            name if name.is_empty() => format!("Custom {}", slot.key()),
+            name => name,
+        };
+        Some(Self {
+            saved: saved.clone(),
+            ..Self::new(name, tree)
+        })
+    }
+
+    pub fn saved(&self) -> &serde_json::Value {
+        &self.saved
+    }
+
+    pub fn set_saved(&mut self, entry: serde_json::Value) {
+        self.saved = entry;
+    }
+
+    /// The entry to write. It keeps what a newer version saved: other fields,
+    /// and a layout whose panes this version cannot all show.
+    pub fn to_saved(&self) -> Result<serde_json::Value, String> {
+        let mut entry = self.saved.as_object().cloned().unwrap_or_default();
+        entry.insert("name".into(), self.name.clone().into());
+        let layout = entry.get("layout");
+        if layout.and_then(Tree::from_json).as_ref() != Some(&self.tree) {
+            if layout.is_some_and(has_unknown_panes) {
+                return Err("it has panes this version cannot show".to_string());
+            }
+            entry.insert("layout".into(), self.tree.to_json());
+        }
+        Ok(entry.into())
     }
 
     pub fn name(&self) -> &str {

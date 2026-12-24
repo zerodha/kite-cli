@@ -194,7 +194,7 @@ impl App {
         if workspaces.contains(on_screen, PaneId::OverviewMovers) {
             rows.push(item(
                 ExecItem::Action(MenuAction::CycleMoversUniverse),
-                Some("u"),
+                (pane == PaneId::OverviewMovers).then_some("u"),
             ));
         }
 
@@ -444,7 +444,8 @@ mod tests {
             })
         }
         for pane in Preset::ALL.into_iter().flat_map(Preset::panes).copied() {
-            let expected = (pane.preset() == Preset::Overview).then_some(Some("u"));
+            let expected = (pane.preset() == Preset::Overview)
+                .then_some((pane == PaneId::OverviewMovers).then_some("u"));
             assert_eq!(
                 movers_key(&App::preset_menu_rows(pane, &[])),
                 expected,

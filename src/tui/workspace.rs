@@ -3,7 +3,7 @@ mod registry;
 mod tree;
 
 use crate::tui::split::{Axis, Split, SplitRatios};
-pub use custom::{Custom, Slot, Template, Tree};
+pub use custom::{Custom, NAME_CELLS, Slot, Template, Tree};
 use ratatui::layout::Rect;
 pub use registry::{Band, PaneId, Preset, WorkspaceId, Workspaces, focus_next};
 use tree::{Extent, Node, copy, resolve_split};

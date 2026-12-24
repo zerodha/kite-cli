@@ -13,9 +13,7 @@ use std::time::Duration;
 mod custom_workspaces;
 mod workspace;
 
-pub use custom_workspaces::{
-    create_custom_workspace, delete_custom_workspace, save_custom_workspace,
-};
+pub use custom_workspaces::{delete_custom_workspace, save_custom_workspace};
 pub use workspace::{save_workspace_focus, save_workspace_preferences};
 
 const MIN_POLL: u64 = 2;

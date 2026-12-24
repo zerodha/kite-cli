@@ -125,8 +125,9 @@ impl PaneId {
             | PaneId::PortfolioMf
             | PaneId::OrdersBook
             | PaneId::OrdersGtt
-            | PaneId::OrdersAlerts
-            | PaneId::InvestBids => (40, 6),
+            | PaneId::OrdersAlerts => (40, 6),
+            // Its section tabs take three rows.
+            PaneId::InvestBids => (40, 9),
         }
     }
 
@@ -347,6 +348,8 @@ pub struct Workspaces {
     focused: [Option<PaneId>; WorkspaceId::COUNT],
     maximized: [Option<PaneId>; WorkspaceId::COUNT],
     custom: [Option<Custom>; Slot::COUNT],
+    /// Slots whose saved workspace cannot be read, so nothing may replace it.
+    unreadable: [bool; Slot::COUNT],
 }
 
 impl Workspaces {
@@ -373,7 +376,20 @@ impl Workspaces {
     pub fn free_slot(&self) -> Option<Slot> {
         Slot::ALL
             .into_iter()
-            .find(|slot| self.custom(*slot).is_none())
+            .find(|slot| self.custom(*slot).is_none() && !self.is_unreadable(*slot))
+    }
+
+    pub fn is_unreadable(&self, slot: Slot) -> bool {
+        self.unreadable[slot.index()]
+    }
+
+    pub fn load(&mut self, saved: Vec<(Slot, Option<Custom>)>) {
+        for (slot, custom) in saved {
+            match custom {
+                Some(custom) => self.set_custom(slot, custom),
+                None => self.unreadable[slot.index()] = true,
+            }
+        }
     }
 
     pub fn customs(&self) -> impl Iterator<Item = (Slot, &Custom)> {
@@ -455,7 +471,8 @@ impl Workspaces {
         let id = id.into();
         let focused = focused.filter(|pane| self.contains(id, *pane));
         let maximized = maximized.filter(|pane| self.contains(id, *pane));
-        self.focused[id.index()] = focused;
+        // Keys act on the focused pane, so it must be the one on screen.
+        self.focused[id.index()] = maximized.or(focused);
         self.maximized[id.index()] = maximized;
     }
 

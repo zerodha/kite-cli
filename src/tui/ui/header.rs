@@ -81,7 +81,7 @@ fn tab_pieces(
 }
 
 fn pieces_width(pieces: &[Piece]) -> u16 {
-    pieces.iter().map(Piece::width).sum()
+    pieces.iter().map(Piece::width).fold(0, u16::saturating_add)
 }
 
 fn strip_pieces(workspaces: &Workspaces, active: WorkspaceId, width: u16) -> Vec<Piece> {

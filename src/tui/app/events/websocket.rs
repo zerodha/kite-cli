@@ -104,20 +104,19 @@ impl App {
         };
         let (last_price, vol_cum) = (cached.last_price, cached.volume);
 
-        let session_open = self
+        let exchange = self
             .instruments
             .as_ref()
             .and_then(|store| store.by_token(token))
-            .is_some_and(|instrument| {
-                format::exchange_session_open(&instrument.exchange, tick_epoch)
-            });
+            .map(|instrument| instrument.exchange.as_str());
 
         if let Some(price) = last_price
-            && session_open
+            && let Some(exchange) = exchange
+            && format::exchange_session_open(exchange, tick_epoch)
         {
             self.candles
                 .fold_tick(token, price, vol_cum, |interval, last_epoch| {
-                    candle_bucket(last_epoch, tick_epoch, interval)
+                    candle_bucket(last_epoch, tick_epoch, interval, exchange)
                 });
         }
     }

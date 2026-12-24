@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-24
+
 ### Added
 
 - List only MTF holdings, with their MTF quantity and average price, as Kite web's MTF filter does. Press `u` on the TUI Holdings pane, or pass `--mtf` to `kite portfolio holdings`.

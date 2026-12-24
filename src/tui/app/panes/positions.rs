@@ -129,6 +129,9 @@ fn grouped_order(
     order
 }
 
+pub(in crate::tui::app) const COLLAPSED: &str =
+    "press U to expand the groups, then pick a position";
+
 impl App {
     /// Rebuilds the groups after the positions, the instrument list or the
     /// grouping changed. The cursor stays on its position.
@@ -153,6 +156,9 @@ impl App {
             Some(PositionGrouping::Underlying) => Some(PositionGrouping::UnderlyingExpiry),
             Some(PositionGrouping::UnderlyingExpiry) => None,
         };
+        if self.positions_grouping.is_none() {
+            self.expand_positions();
+        }
         self.regroup_positions();
         self.hit.borrow_mut().invalidate();
         if let Some(path) = self.settings_file()
@@ -181,9 +187,62 @@ impl App {
         (pane == PaneId::PortfolioPositions).then_some(&self.books.portfolio_positions)
     }
 
+    /// Whether Positions draws only group headers. No position is selected
+    /// then, because none is on screen: the cursor marks a group.
+    pub fn positions_collapsed(&self) -> bool {
+        self.positions_groups_collapsed && !self.position_groups.is_empty()
+    }
+
+    fn toggle_positions_groups_collapsed(&mut self) {
+        if self.position_groups.is_empty() {
+            self.toast(ToastLevel::Info, "press u to group positions first");
+            return;
+        }
+        if self.chart_panel_pane() == Some(PaneId::PortfolioPositions) {
+            self.close_chart_panel();
+        }
+        self.positions_groups_collapsed = !self.positions_groups_collapsed;
+        self.books.portfolio_positions.viewport().set(0);
+        self.hit.borrow_mut().invalidate();
+    }
+
+    pub(in crate::tui::app) fn expand_positions(&mut self) {
+        self.positions_groups_collapsed = false;
+    }
+
+    /// The row that starts the group `delta` groups away from the cursor's.
+    pub(in crate::tui::app) fn positions_group_step(&self, delta: isize) -> usize {
+        let order = self.positions_order_in(PaneId::PortfolioPositions);
+        let starts: Vec<usize> = (0..order.len())
+            .filter(|&row| {
+                row == 0
+                    || self.position_groups.of(order[row])
+                        != self.position_groups.of(order[row - 1])
+            })
+            .collect();
+        let row = self.pane_row(PaneId::PortfolioPositions);
+        let group = starts.partition_point(|&start| start <= row).max(1) - 1;
+        let target = group.saturating_add_signed(delta);
+        starts
+            .get(target)
+            .or(starts.last())
+            .copied()
+            .unwrap_or_default()
+    }
+
     pub(in crate::tui::app) fn key_positions(&mut self, pane: PaneId, key: KeyEvent) {
         if key.code == KeyCode::Char('u') {
             self.cycle_positions_grouping();
+            return;
+        }
+        if key.code == KeyCode::Char('U') {
+            self.toggle_positions_groups_collapsed();
+            return;
+        }
+        if self.positions_collapsed()
+            && matches!(key.code, KeyCode::Char('a' | 'b' | 'c' | 's' | 'x'))
+        {
+            self.toast(ToastLevel::Info, COLLAPSED);
             return;
         }
         let Some(position) = self.selected_position_in(pane).cloned() else {
@@ -308,6 +367,9 @@ impl App {
     }
 
     pub(in crate::tui::app) fn selected_position_in(&self, pane: PaneId) -> Option<&Position> {
+        if self.positions_collapsed() {
+            return None;
+        }
         let instance = self.positions_pane_of(pane)?;
         let order = self.positions_order_in(pane);
         let net = self.positions_net();
@@ -324,7 +386,8 @@ pub(in crate::tui::app) mod tests {
         scroll, test_app,
     };
     use super::super::super::{
-        App, Modal, PRODUCTS, PositionsSort, Side, TicketPrefs, segment_class,
+        App, KeyCode, KeyEvent, KeyModifiers, Modal, PRODUCTS, PositionsSort, Side, TicketPrefs,
+        segment_class,
     };
     use super::{position_key, positions_order};
     use crate::tui::data::{DataEvent, Position};
@@ -929,5 +992,124 @@ pub(in crate::tui::app) mod tests {
                 "▶ NFO:EXPIRED25J… NRML        25      100.00      110.00    +9,000.00  +10.00%",
             ]
         );
+    }
+
+    #[test]
+    fn shift_u_collapses_and_expands_position_groups() {
+        let mut app = grouped_app();
+        app.ticks.insert(1, ltp_tick(1, 112.0));
+        let expanded = table(&app);
+        assert_eq!(expanded.len(), 15);
+
+        app.on_key(char_key('U'));
+        assert!(app.positions_collapsed());
+        let collapsed = table(&app);
+        assert!(collapsed.iter().any(|row| row.contains("▸ NIFTY 50 (3)")));
+        assert!(collapsed.iter().any(|row| row.contains("+400.00")));
+        assert!(!collapsed.iter().any(|row| row.contains("NFO:NIFTY25JUL")));
+
+        app.on_key(char_key('u'));
+        assert!(app.positions_collapsed());
+        let collapsed_expiry = table(&app);
+        assert!(
+            collapsed_expiry
+                .iter()
+                .any(|row| row.contains("▸ NIFTY 50 - 17 Jul (2)"))
+        );
+        assert!(
+            !collapsed_expiry
+                .iter()
+                .any(|row| row.contains("NFO:NIFTY25717"))
+        );
+
+        app.on_key(char_key('U'));
+        assert!(!app.positions_collapsed());
+        assert!(table(&app).iter().any(|row| row.contains("NFO:NIFTY25717")));
+
+        // Turning grouping off resets collapsed state.
+        app.on_key(char_key('U'));
+        assert!(app.positions_collapsed());
+        app.on_key(char_key('u'));
+        assert!(!app.positions_collapsed());
+    }
+
+    #[tokio::test]
+    async fn keys_never_act_on_a_position_hidden_by_a_collapsed_group() {
+        let mut app = grouped_app();
+        app.on_key(char_key('U'));
+        for key in ['b', 's', 'x', 'c', 'a'] {
+            app.on_key(char_key(key));
+            assert!(app.modals.is_empty(), "{key} opened a form");
+            let toast = app.toasts.back().expect("a toast says why");
+            assert!(toast.text.contains("press U"), "{key}: {}", toast.text);
+        }
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(app.chart_panel_pane(), None);
+        app.on_key(char_key('n'));
+        assert!(
+            matches!(app.modals.last(), Some(Modal::Notes(state)) if state.attach.is_none()),
+            "a note attaches no hidden position"
+        );
+    }
+
+    #[test]
+    fn the_cursor_of_a_collapsed_table_moves_between_groups() {
+        let mut app = grouped_app();
+        app.on_key(char_key('U'));
+        app.on_key(char_key('g'));
+        let mut seen = vec![highlighted(&app)];
+        for _ in 1..app.position_groups.len() {
+            app.on_key(char_key('j'));
+            seen.push(highlighted(&app));
+        }
+        let headers: Vec<String> = screen(&app, 120, 24)
+            .lines()
+            .filter(|line| line.contains("▸ "))
+            .map(|line| line.replace('▶', " "))
+            .collect();
+        let seen: Vec<String> = seen.iter().map(|line| line.replace('▶', " ")).collect();
+        assert_eq!(seen, headers);
+
+        let last = highlighted(&app);
+        app.on_key(char_key('j'));
+        assert_eq!(highlighted(&app), last);
+        app.on_key(char_key('k'));
+        assert_eq!(highlighted(&app).replace('▶', " "), seen[seen.len() - 2]);
+
+        render(&app, 120, 24);
+        let (x, y) = screen(&app, 120, 24)
+            .lines()
+            .enumerate()
+            .find_map(|(y, line)| line.contains("▸ NIFTY 50 (").then_some((6, y)))
+            .expect("the header is drawn");
+        click(&mut app, 120, 24, x, u16::try_from(y).unwrap());
+        assert!(highlighted(&app).contains("▸ NIFTY 50 ("));
+        app.on_key(char_key('U'));
+        assert!(highlighted(&app).contains("NIFTY25"));
+    }
+
+    #[test]
+    fn collapsing_a_scrolled_table_shows_every_group_that_fits() {
+        let mut app = grouped_app();
+        app.on_key(char_key('G'));
+        render(&app, 120, 14);
+        app.on_key(char_key('U'));
+        let text = screen(&app, 120, 24);
+        assert_eq!(
+            text.matches("▸ ").count(),
+            app.position_groups.len(),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn shift_u_without_groups_says_how_to_make_them() {
+        let mut app = grouped_app();
+        app.on_key(char_key('u'));
+        app.on_key(char_key('u'));
+        app.on_key(char_key('U'));
+        assert!(!app.positions_collapsed());
+        let toast = app.toasts.back().expect("a toast");
+        assert!(toast.text.contains("press u"), "{}", toast.text);
     }
 }

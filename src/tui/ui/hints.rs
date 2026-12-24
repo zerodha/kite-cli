@@ -381,6 +381,7 @@ pub(super) fn hints_for(
                             "Enter:chart",
                             "S:sort",
                             "u:group",
+                            "U:collapse",
                             "r:refresh",
                             "z:zoom",
                             "=:dividers",

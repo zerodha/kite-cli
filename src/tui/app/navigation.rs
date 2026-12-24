@@ -240,6 +240,7 @@ impl App {
                     return;
                 };
                 self.show_pane(PaneId::PortfolioPositions);
+                self.expand_positions();
                 let order = self.positions_order_in(PaneId::PortfolioPositions);
                 let row = order.iter().position(|&i| i == target).unwrap_or(0);
                 self.set_selection(row);

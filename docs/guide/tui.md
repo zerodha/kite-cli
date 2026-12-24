@@ -186,6 +186,7 @@ The default workspace at session start. It is strictly read-only.
 - **Chart:** Press `Enter` to open an inline candlestick chart for the selected position; press `Enter` or `Esc` to close it. The instrument does not need to be in a watchlist.
 - **Alerts and sorting:** Press `a` to create a price alert for the selected position. Press `S` to cycle the sort column (`P&L`, `quantity`, `chg %`, `symbol`).
 - **Grouping:** Press `u` to group positions by underlying, press it again to split each underlying by expiry, and once more to turn grouping off. Each group has a header with its position count and its live P&L and day P&L totals. Open positions without an average price are counted but left out of the totals. The sort applies inside each group. Sorting by `P&L` also ranks the groups by their totals, `symbol` ranks them by name and expiry, and the other sorts rank a group by its first position. `Others`, for contracts missing from the instrument list, is always last. The cursor skips headers, so every key acts on the highlighted position. Rows stay ungrouped until the instrument list has loaded, and the pane title says so.
+- **Collapse groups:** Press `U` to show only the group headers, and `U` again to show the positions. The cursor then moves between groups. Order, alert and chart keys do nothing until you expand the groups, because no position is on screen. The TUI starts with groups expanded.
 - **Live streaming:** Positions and holdings subscribe to WebSocket LTP ticks automatically, so P&L updates in real time even for instruments not present in your watchlist.
 
 **Holdings** displays your demat equity holdings: symbol, quantity, average cost, live LTP, current value, P&L, change `%` from the average cost (Kite Web's `Net chg.`), and day `%`. The pane title displays total holdings value, total P&L, and day P&L (omitting summary figures if the pane is too narrow rather than truncating them). Discrepant or unpriced holdings display `N/A` and are excluded from portfolio totals, matching Kite Web. The pane refreshes every 30 seconds.
@@ -516,6 +517,7 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 | `x` | Positions | Open a ticket that exits the selected position |
 | `c` | Positions | Open product conversion form |
 | `u` | Positions | Cycle grouping: off, underlying, underlying and expiry |
+| `U` | Positions | Collapse / expand all groups |
 | `u` | Holdings | Show only MTF holdings, or all |
 | `S` | Positions, Orders, Holdings, MF, GTT, Alerts | Cycle sort column (`▲`/`▼` indicator; clicking a column header also sorts) |
 | `Space` / `Ctrl-A` | Orders | Mark selected open order / mark all open orders |

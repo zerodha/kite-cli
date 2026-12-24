@@ -123,9 +123,20 @@ impl App {
         }
     }
 
+    /// Steps by group while the groups are collapsed.
+    fn positions_step(&self, step: RowStep) -> RowStep {
+        match step {
+            RowStep::By(delta) if self.positions_collapsed() => {
+                RowStep::To(self.positions_group_step(delta))
+            }
+            step => step,
+        }
+    }
+
     fn move_cursor(&mut self, pane: PaneId, step: RowStep) -> Option<bool> {
         match pane {
             PaneId::PortfolioPositions => {
+                let step = self.positions_step(step);
                 let order = self.positions_order_in(pane);
                 let net = self
                     .positions

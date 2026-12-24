@@ -3,8 +3,9 @@ use super::search::instrument_row_spans;
 use super::side_color;
 use crate::tui::app::{App, ExecItem, PaletteAction, PaletteRow, PaletteState};
 use crate::tui::format;
-use crate::tui::palette::{Draft, Jump, WatchlistCmd, WatchlistDraft};
+use crate::tui::palette::{Draft, Jump, PaneCmd, WatchlistCmd, WatchlistDraft, WorkspaceCmd};
 use crate::tui::settings;
+use crate::tui::split::Axis;
 use crate::tui::ui::centered;
 use crate::tui::ui::{HitAction, HitList};
 use crate::tui::workspace::PaneId;
@@ -102,6 +103,7 @@ pub(super) fn draw_palette(frame: &mut Frame, state: &PaletteState, app: &App) {
 fn palette_empty_message(app: &App, state: &PaletteState) -> Option<&'static str> {
     match &state.draft {
         Draft::Order(order) if order.error.is_some() => None,
+        Draft::WorkspaceEdit(_) => None,
         Draft::Watchlist(WatchlistDraft::DeleteExtra | WatchlistDraft::RenameMissing { .. }) => {
             None
         }
@@ -172,6 +174,48 @@ fn action_content(action: &PaletteAction) -> Vec<Span<'static>> {
     }
 }
 
+fn titles(panes: &[PaneId]) -> String {
+    let titles: Vec<&str> = panes.iter().copied().map(PaneId::title).collect();
+    titles.join(" · ")
+}
+
+fn labelled(label: impl Into<String>, hint: &str) -> Vec<Span<'static>> {
+    vec![
+        Span::styled(label.into(), format::bold()),
+        Span::styled(format!(" , {hint}"), format::dim()),
+    ]
+}
+
+fn workspace_row(cmd: &WorkspaceCmd) -> Vec<Span<'static>> {
+    let (label, hint) = match cmd {
+        WorkspaceCmd::Open { name, panes, .. } => (format!("→ {name}"), titles(panes)),
+        WorkspaceCmd::New { template, .. } => (
+            template.title().to_string(),
+            template
+                .tree()
+                .map_or("the panes on screen now".to_string(), |tree| {
+                    titles(&tree.panes())
+                }),
+        ),
+        WorkspaceCmd::Rename(name) => (format!("rename → {name}"), "rename this workspace".into()),
+        WorkspaceCmd::Delete => ("Delete workspace…".into(), "delete this workspace".into()),
+    };
+    labelled(label, &hint)
+}
+
+fn pane_row(cmd: PaneCmd, shown: bool) -> Vec<Span<'static>> {
+    let (label, hint) = match (cmd, shown) {
+        (PaneCmd::Insert(Axis::Horizontal, pane), false) => (pane.full_name(), "add to the right"),
+        (PaneCmd::Insert(Axis::Horizontal, pane), true) => (pane.full_name(), "move to the right"),
+        (PaneCmd::Insert(Axis::Vertical, pane), false) => (pane.full_name(), "add below"),
+        (PaneCmd::Insert(Axis::Vertical, pane), true) => (pane.full_name(), "move below"),
+        (PaneCmd::Replace(pane), false) => (pane.full_name(), "show here instead"),
+        (PaneCmd::Replace(pane), true) => (pane.full_name(), "swap places"),
+        (PaneCmd::Remove, _) => ("Remove pane", "give its space to the next pane"),
+    };
+    labelled(label, hint)
+}
+
 fn row_content(item: &ExecItem) -> Vec<Span<'static>> {
     match item {
         ExecItem::Order {
@@ -203,10 +247,9 @@ fn row_content(item: &ExecItem) -> Vec<Span<'static>> {
             Span::styled(" , open the alert form", format::dim()),
         ],
         ExecItem::Jump(Jump::Workspace(preset)) => {
-            let panes: Vec<&str> = preset.panes().iter().copied().map(PaneId::title).collect();
             vec![
                 Span::styled(format!("→ {}", preset.title()), format::bold()),
-                Span::styled(format!(" , {}", panes.join(" · ")), format::dim()),
+                Span::styled(format!(" , {}", titles(preset.panes())), format::dim()),
             ]
         }
         ExecItem::Jump(Jump::Pane(pane)) => vec![
@@ -217,9 +260,11 @@ fn row_content(item: &ExecItem) -> Vec<Span<'static>> {
             ),
         ],
         ExecItem::FocusPane(pane) => vec![
-            Span::styled(format!("→ {}", pane.title()), format::bold()),
+            Span::styled(format!("→ {}", pane.full_name()), format::bold()),
             Span::styled(" , focus this pane", format::dim()),
         ],
+        ExecItem::Workspace(cmd) => workspace_row(cmd),
+        ExecItem::Pane { cmd, shown } => pane_row(*cmd, *shown),
         ExecItem::Quit => vec![Span::styled("Quit", format::bold())],
         ExecItem::Watchlist(cmd) => {
             let (label, hint) = match cmd {

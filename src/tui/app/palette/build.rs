@@ -1,12 +1,14 @@
 use super::super::{
     App, ExecItem, MenuAction, PaletteAction, PaletteRow, PaletteState, RowIdentity, Side,
 };
+use super::menu::open_workspace;
 use crate::tui::instruments::Instrument;
 use crate::tui::palette::{
-    CompletionEdit, CompletionTarget, Draft, Jump, OrderDraft, WatchlistCmd, WatchlistDraft,
+    CompletionEdit, CompletionTarget, Draft, Jump, OrderDraft, PaneCmd, PaneVerb, WatchlistCmd,
+    WatchlistDraft, WorkspaceCmd, WorkspaceDraft,
 };
 use crate::tui::settings;
-use crate::tui::workspace::PaneId;
+use crate::tui::workspace::{PaneId, Template, WorkspaceId};
 use std::ops::Range;
 
 impl App {
@@ -52,7 +54,7 @@ impl App {
         let draft = crate::tui::palette::analyze(input);
         if draft == Draft::Browse {
             return PaletteBuild {
-                rows: Self::browse_rows(self.focused_pane(), &self.hidden_panes(), input),
+                rows: self.browse_rows(input),
                 draft,
                 ambiguous: false,
                 truncated: false,
@@ -66,8 +68,8 @@ impl App {
         build
     }
 
-    fn browse_rows(pane: PaneId, hidden: &[PaneId], input: &str) -> Vec<PaletteRow> {
-        Self::menu_rows(pane, hidden)
+    fn browse_rows(&self, input: &str) -> Vec<PaletteRow> {
+        self.open_menu_rows()
             .into_iter()
             .map(|row| match row {
                 PaletteRow::Item { action, key } => PaletteRow::Item {
@@ -108,6 +110,10 @@ impl App {
             ExecItem::Action(MenuAction::NewAlert) => {
                 Self::keyword_edit(input, "alert").unwrap_or_else(fallback)
             }
+            ExecItem::Workspace(WorkspaceCmd::Open { name, .. }) => {
+                let form = format!("workspace {name}");
+                crate::tui::palette::complete(input, CompletionTarget::Form(&form))
+            }
             ExecItem::Instrument(inst) => {
                 crate::tui::palette::complete(input, CompletionTarget::Instrument(&inst.label()))
             }
@@ -143,19 +149,10 @@ impl App {
             }
 
             Draft::Workspace { arg, query } => {
-                for preset in crate::tui::palette::workspace_matches(query) {
-                    build.rows.push(exec_row(
-                        ExecItem::Jump(Jump::Workspace(preset)),
-                        Some(crate::tui::palette::complete(
-                            input,
-                            CompletionTarget::WorkspaceName {
-                                arg,
-                                name: preset.title(),
-                            },
-                        )),
-                    ));
-                }
+                self.workspace_rows(input, arg, query, &mut build);
             }
+            Draft::WorkspaceEdit(edit) => self.workspace_edit_rows(edit, &mut build),
+            Draft::Pane { verb, query } => self.pane_rows(input, *verb, query, &mut build),
             Draft::Quit => {
                 build
                     .rows
@@ -170,6 +167,167 @@ impl App {
             Draft::Search => self.search_rows(input, &mut build),
         }
         build
+    }
+
+    fn workspace_rows(
+        &self,
+        input: &str,
+        arg: &Range<usize>,
+        query: &str,
+        build: &mut PaletteBuild,
+    ) {
+        for id in self.workspaces_named(query) {
+            let item = match id {
+                WorkspaceId::Preset(preset) => ExecItem::Jump(Jump::Workspace(preset)),
+                WorkspaceId::Custom(slot) => {
+                    let Some(custom) = self.workspaces.custom(slot) else {
+                        continue;
+                    };
+                    open_workspace(slot, custom)
+                }
+            };
+            let name = self.workspaces.title(id);
+            let target = CompletionTarget::WorkspaceName { arg, name };
+            let edit = crate::tui::palette::complete(input, target);
+            build.rows.push(exec_row(item, Some(edit)));
+        }
+        let custom = self.open_custom().is_some();
+        for (form, syntax, offered) in [
+            (
+                "workspace new ",
+                "workspace new NAME: make your own",
+                self.workspaces.free_slot().is_some(),
+            ),
+            (
+                "workspace rename ",
+                "workspace rename NAME: rename this one",
+                custom,
+            ),
+            (
+                "workspace delete",
+                "workspace delete: delete this one",
+                custom,
+            ),
+        ] {
+            let verb = form["workspace ".len()..].trim_end();
+            if offered && verb.starts_with(&query.to_ascii_lowercase()) {
+                let edit = crate::tui::palette::complete(input, CompletionTarget::Form(form));
+                build
+                    .rows
+                    .push(complete_row(form.to_string(), syntax.to_string(), edit));
+            }
+        }
+    }
+
+    fn workspace_edit_rows(&self, edit: &WorkspaceDraft, build: &mut PaletteBuild) {
+        if self.workspace_edit_issue(edit).is_some() {
+            return;
+        }
+        let commands = match edit {
+            WorkspaceDraft::New { name } => Template::ALL
+                .into_iter()
+                .map(|template| WorkspaceCmd::New {
+                    name: name.clone(),
+                    template,
+                })
+                .collect(),
+            WorkspaceDraft::Rename { name } => vec![WorkspaceCmd::Rename(name.clone())],
+            WorkspaceDraft::Delete => vec![WorkspaceCmd::Delete],
+        };
+        for cmd in commands {
+            build.rows.push(exec_row(ExecItem::Workspace(cmd), None));
+        }
+    }
+
+    /// What still stops the command, for the line under the input.
+    pub(in crate::tui::app) fn workspace_edit_issue(
+        &self,
+        edit: &WorkspaceDraft,
+    ) -> Option<String> {
+        let open = self.open_custom().map(|(slot, _)| slot);
+        let (name, keep, syntax) = match edit {
+            WorkspaceDraft::New { .. } if self.workspaces.free_slot().is_none() => {
+                return Some("Keys 7, 8 and 9 are taken. Delete a workspace first".to_string());
+            }
+            WorkspaceDraft::New { name } => (name, None, "workspace new NAME"),
+            WorkspaceDraft::Rename { .. } | WorkspaceDraft::Delete if open.is_none() => {
+                return Some("Only a workspace you made can be renamed or deleted".to_string());
+            }
+            WorkspaceDraft::Rename { name } => (name, open, "workspace rename NAME"),
+            WorkspaceDraft::Delete => return None,
+        };
+        if name.is_empty() {
+            return Some(syntax.to_string());
+        }
+        self.workspace_name_issue(name, keep)
+    }
+
+    fn pane_rows(
+        &self,
+        input: &str,
+        verb: Option<PaneVerb>,
+        query: &str,
+        build: &mut PaletteBuild,
+    ) {
+        if self.open_custom().is_none() {
+            let form = "workspace new ";
+            let edit = crate::tui::palette::complete(input, CompletionTarget::Form(form));
+            let syntax = "workspace new NAME: copy this one, then change the copy";
+            build
+                .rows
+                .push(complete_row(form.to_string(), syntax.to_string(), edit));
+            return;
+        }
+        let Some(verb) = verb else {
+            let query = query.to_ascii_lowercase();
+            for verb in PaneVerb::ALL
+                .into_iter()
+                .filter(|verb| verb.word().starts_with(&query))
+            {
+                let form = match verb {
+                    PaneVerb::Remove => "pane remove".to_string(),
+                    _ => format!("pane {} ", verb.word()),
+                };
+                let edit = crate::tui::palette::complete(input, CompletionTarget::Form(&form));
+                build
+                    .rows
+                    .push(complete_row(form, verb.syntax().to_string(), edit));
+            }
+            return;
+        };
+        if verb == PaneVerb::Remove {
+            if !query.is_empty() {
+                return;
+            }
+            let cmd = PaneCmd::Remove;
+            build
+                .rows
+                .push(exec_row(ExecItem::Pane { cmd, shown: true }, None));
+            return;
+        }
+        let focused = self.focused_pane();
+        let query = query.to_ascii_lowercase();
+        if focused.full_name().eq_ignore_ascii_case(&query) {
+            return;
+        }
+        let mut panes: Vec<PaneId> = PaneId::ALL
+            .into_iter()
+            .filter(|pane| *pane != focused)
+            .filter(|pane| pane.full_name().to_ascii_lowercase().contains(&query))
+            .collect();
+        panes.sort_by_key(|pane| {
+            let exact = pane.full_name().eq_ignore_ascii_case(&query);
+            (!exact, self.pane_on_screen(*pane))
+        });
+        for pane in panes {
+            let form = format!("pane {} {}", verb.word(), pane.full_name());
+            let edit = crate::tui::palette::complete(input, CompletionTarget::Form(&form));
+            let item = ExecItem::Pane {
+                cmd: verb.command(pane),
+                shown: self.pane_on_screen(pane),
+            };
+            build.rows.push(exec_row(item, Some(edit)));
+        }
     }
 
     fn keyword_edit(input: &str, word: &str) -> Option<CompletionEdit> {
@@ -282,8 +440,7 @@ impl App {
                 if !word.starts_with(&prefix.to_ascii_lowercase()) {
                     continue;
                 }
-                let edit =
-                    crate::tui::palette::complete(input, CompletionTarget::WatchlistForm(form));
+                let edit = crate::tui::palette::complete(input, CompletionTarget::Form(form));
                 if edit.is_noop(input) {
                     continue;
                 }
@@ -322,7 +479,7 @@ impl App {
                         ExecItem::Watchlist(command),
                         Some(crate::tui::palette::complete(
                             input,
-                            CompletionTarget::WatchlistForm(&form),
+                            CompletionTarget::Form(&form),
                         )),
                     ));
                 }
@@ -379,7 +536,8 @@ impl App {
     fn search_rows(&self, input: &str, build: &mut PaletteBuild) {
         let text = input.trim();
         let needle = text.to_ascii_lowercase();
-        for item in Self::menu_exec_items(self.focused_pane(), &self.hidden_panes())
+        for item in self
+            .menu_exec_items()
             .into_iter()
             .filter(|item| menu_label(item).to_ascii_lowercase().contains(&needle))
         {
@@ -463,9 +621,15 @@ fn menu_label(item: &ExecItem) -> String {
     match item {
         ExecItem::Jump(Jump::Workspace(preset)) => preset.title().to_string(),
         ExecItem::Jump(Jump::Pane(pane)) => format!("{} ({})", pane.title(), pane.preset().title()),
-        ExecItem::FocusPane(pane) => format!("Focus {}", pane.title()),
+        ExecItem::FocusPane(pane) => format!("Focus {}", pane.full_name()),
         ExecItem::Theme(name) => format!("theme · {name}"),
         ExecItem::Action(action) => action.label().to_string(),
+        ExecItem::Workspace(WorkspaceCmd::Open { name, .. }) => name.clone(),
+        ExecItem::Workspace(WorkspaceCmd::Delete) => "Delete workspace…".to_string(),
+        ExecItem::Pane {
+            cmd: PaneCmd::Remove,
+            ..
+        } => "Remove pane".to_string(),
         _ => String::new(),
     }
 }
@@ -571,7 +735,7 @@ mod tests {
     #[test]
     fn the_new_alert_row_is_offered_from_every_pane() {
         for view in Preset::ALL.into_iter().flat_map(Preset::panes).copied() {
-            let rows = super::App::menu_rows(view, &[]);
+            let rows = super::App::preset_menu_rows(view, &[]);
             let key = rows
                 .iter()
                 .find_map(|row| match row {

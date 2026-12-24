@@ -12,6 +12,8 @@ impl App {
             ExecItem::Jump(Jump::Pane(pane)) => self.show_pane(pane),
             ExecItem::FocusPane(pane) => self.focus_or_zoom(pane),
             ExecItem::Watchlist(cmd) => self.exec_watchlist(cmd),
+            ExecItem::Workspace(cmd) => self.exec_workspace(cmd),
+            ExecItem::Pane { cmd, .. } => self.exec_pane(cmd),
             ExecItem::Theme(name) => self.apply_theme(&name),
             ExecItem::Action(action) => self.exec_menu_action(action),
             ExecItem::Instrument(inst) => {
@@ -113,6 +115,13 @@ impl App {
                     .push(Modal::Search(SearchState::from_pane(origin)));
             }
             MenuAction::ManageWatchlists => self.open_watchlist_manager(),
+            MenuAction::NewWorkspace => self.open_palette_with_input("workspace new ".to_string()),
+            MenuAction::RenameWorkspace => {
+                self.open_palette_with_input("workspace rename ".to_string());
+            }
+            MenuAction::PaneRight => self.open_palette_with_input("pane right ".to_string()),
+            MenuAction::PaneBelow => self.open_palette_with_input("pane below ".to_string()),
+            MenuAction::PaneReplace => self.open_palette_with_input("pane replace ".to_string()),
             MenuAction::SwitchTheme => self.open_theme_picker(),
             MenuAction::RefreshAll => self.refresh_active(),
             MenuAction::Help => self.modals.push(Modal::Help(0)),

@@ -2,8 +2,7 @@ use super::{ChartHit, ControlIntent, ModalField};
 use crate::tui::app::{AlertFormStage, App, Modal, SortTarget};
 use crate::tui::bids::Section as BidsSection;
 use crate::tui::pane_state::ChartId;
-use crate::tui::split::Split;
-use crate::tui::workspace::{PaneId, Preset};
+use crate::tui::workspace::{Divider, PaneId, WorkspaceId};
 use crossterm::event::KeyEvent;
 use ratatui::layout::{Position, Rect};
 
@@ -33,7 +32,7 @@ pub enum HitAction {
         scroll: usize,
     },
     Key(KeyEvent),
-    Workspace(Preset),
+    Workspace(WorkspaceId),
     BidsSection(BidsSection),
     Header {
         owner: PaneId,
@@ -41,7 +40,7 @@ pub enum HitAction {
     },
     Capture,
     Divider {
-        split: Split,
+        split: Divider,
         span: Rect,
     },
 }
@@ -74,7 +73,7 @@ pub enum HitText {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Surface {
-    workspace: Preset,
+    workspace: WorkspaceId,
     focused: PaneId,
     maximized: Option<PaneId>,
     modals: Vec<(std::mem::Discriminant<Modal>, Option<AlertFormStage>)>,

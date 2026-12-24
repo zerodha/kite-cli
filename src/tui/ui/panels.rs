@@ -1,7 +1,8 @@
 use super::HitAction;
 use crate::tui::app::App;
 use crate::tui::format;
-use crate::tui::split::{Axis as SplitAxis, Split};
+use crate::tui::split::Axis as SplitAxis;
+use crate::tui::workspace::Divider;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -36,11 +37,11 @@ pub fn focus_border(block: Block<'static>, focused: bool) -> Block<'static> {
     }
 }
 
-fn divider_strip(split: Split, first: Rect, second: Rect) -> Option<Rect> {
+fn divider_strip(axis: SplitAxis, first: Rect, second: Rect) -> Option<Rect> {
     if first.is_empty() || second.is_empty() {
         return None;
     }
-    match split.axis() {
+    match axis {
         SplitAxis::Horizontal if second.x == first.right() => Some(Rect {
             x: first.right() - 1,
             y: first.y,
@@ -57,8 +58,8 @@ fn divider_strip(split: Split, first: Rect, second: Rect) -> Option<Rect> {
     }
 }
 
-pub fn push_divider(app: &App, split: Split, span: Rect, first: Rect, second: Rect) {
-    if let Some(strip) = divider_strip(split, first, second) {
+pub fn push_divider(app: &App, split: Divider, span: Rect, first: Rect, second: Rect) {
+    if let Some(strip) = divider_strip(split.axis(), first, second) {
         app.hit
             .borrow_mut()
             .push(strip, HitAction::Divider { split, span });
@@ -113,7 +114,7 @@ mod tests {
         let list = Rect::new(4, 2, 60, 20);
         let detail = Rect::new(64, 2, 40, 20);
         assert_eq!(
-            super::divider_strip(Split::TradingRoot, list, detail),
+            super::divider_strip(Split::TradingRoot.axis(), list, detail),
             Some(Rect::new(63, 2, 1, 20)),
             "one column, the list's own right border"
         );
@@ -121,29 +122,29 @@ mod tests {
         let upper = Rect::new(4, 2, 60, 12);
         let lower = Rect::new(4, 14, 60, 8);
         assert_eq!(
-            super::divider_strip(Split::OverviewBooks, upper, lower),
+            super::divider_strip(Split::OverviewBooks.axis(), upper, lower),
             Some(Rect::new(4, 13, 60, 1)),
             "one row, the upper book's own bottom border"
         );
 
         assert_eq!(
-            super::divider_strip(Split::TradingRoot, list, Rect::new(70, 2, 40, 20)),
+            super::divider_strip(Split::TradingRoot.axis(), list, Rect::new(70, 2, 40, 20)),
             None
         );
         assert_eq!(
-            super::divider_strip(Split::TradingRoot, list, Rect::new(50, 2, 40, 20)),
+            super::divider_strip(Split::TradingRoot.axis(), list, Rect::new(50, 2, 40, 20)),
             None
         );
         assert_eq!(
-            super::divider_strip(Split::TradingRoot, list, Rect::new(64, 2, 0, 20)),
+            super::divider_strip(Split::TradingRoot.axis(), list, Rect::new(64, 2, 0, 20)),
             None
         );
         assert_eq!(
-            super::divider_strip(Split::TradingRoot, Rect::new(4, 2, 0, 20), detail),
+            super::divider_strip(Split::TradingRoot.axis(), Rect::new(4, 2, 0, 20), detail),
             None
         );
         assert_eq!(
-            super::divider_strip(Split::OverviewBooks, upper, Rect::new(4, 20, 60, 8)),
+            super::divider_strip(Split::OverviewBooks.axis(), upper, Rect::new(4, 20, 60, 8)),
             None
         );
     }

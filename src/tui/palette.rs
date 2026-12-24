@@ -1,7 +1,75 @@
 use std::ops::Range;
 
 use crate::tui::app::Side;
-use crate::tui::workspace::{PaneId, Preset};
+use crate::tui::split::Axis;
+use crate::tui::workspace::{PaneId, Preset, Slot, Template};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum WorkspaceCmd {
+    Open {
+        slot: Slot,
+        name: String,
+        panes: Vec<PaneId>,
+    },
+    New {
+        name: String,
+        template: Template,
+    },
+    Rename(String),
+    Delete,
+}
+
+/// A change to the focused pane of a custom workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneCmd {
+    Insert(Axis, PaneId),
+    Replace(PaneId),
+    Remove,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PaneVerb {
+    Right,
+    Below,
+    Replace,
+    Remove,
+}
+
+impl PaneVerb {
+    pub const ALL: [PaneVerb; 4] = [
+        PaneVerb::Right,
+        PaneVerb::Below,
+        PaneVerb::Replace,
+        PaneVerb::Remove,
+    ];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            PaneVerb::Right => "right",
+            PaneVerb::Below => "below",
+            PaneVerb::Replace => "replace",
+            PaneVerb::Remove => "remove",
+        }
+    }
+
+    pub fn syntax(self) -> &'static str {
+        match self {
+            PaneVerb::Right => "pane right NAME: add it to the right of this pane",
+            PaneVerb::Below => "pane below NAME: add it below this pane",
+            PaneVerb::Replace => "pane replace NAME: show it here instead",
+            PaneVerb::Remove => "pane remove: give the space to the next pane",
+        }
+    }
+
+    pub fn command(self, pane: PaneId) -> PaneCmd {
+        match self {
+            PaneVerb::Right => PaneCmd::Insert(Axis::Horizontal, pane),
+            PaneVerb::Below => PaneCmd::Insert(Axis::Vertical, pane),
+            PaneVerb::Replace => PaneCmd::Replace(pane),
+            PaneVerb::Remove => PaneCmd::Remove,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum WatchlistCmd {
@@ -40,8 +108,8 @@ impl Jump {
     }
 }
 
-pub const WORKSPACE_SYNTAX: &str =
-    "workspace NAME: Overview, Trading, Portfolio, Option Chain, Orders, IPO & Bids";
+pub const WORKSPACE_SYNTAX: &str = "workspace NAME · workspace new NAME";
+pub const PANE_SYNTAX: &str = "pane right NAME · below NAME · replace NAME · remove";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Keyword {
@@ -64,6 +132,7 @@ impl Keyword {
         }
         match self.word {
             "workspace" => WORKSPACE_SYNTAX.to_string(),
+            "pane" => PANE_SYNTAX.to_string(),
             "buy" | "sell" => format!("{} SYMBOL [QTY] [@PRICE]", self.word),
             "alert" => "alert [SYMBOL]: new price alert".to_string(),
             "theme" => "theme PRESET: Enter saves".to_string(),
@@ -74,7 +143,7 @@ impl Keyword {
     }
 }
 
-pub const CATALOG: [Keyword; 21] = [
+pub const CATALOG: [Keyword; 22] = [
     Keyword {
         word: "buy",
         arg: ArgKind::Required,
@@ -176,6 +245,11 @@ pub const CATALOG: [Keyword; 21] = [
         jump: None,
     },
     Keyword {
+        word: "pane",
+        arg: ArgKind::Required,
+        jump: None,
+    },
+    Keyword {
         word: "quit",
         arg: ArgKind::None,
         jump: None,
@@ -259,7 +333,38 @@ pub enum Draft {
         arg: Range<usize>,
         query: String,
     },
+    WorkspaceEdit(WorkspaceDraft),
+    Pane {
+        verb: Option<PaneVerb>,
+        query: String,
+    },
     Quit,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum WorkspaceDraft {
+    New { name: String },
+    Rename { name: String },
+    Delete,
+}
+
+/// The words that follow `workspace` as commands. No name may start with one.
+pub const WORKSPACE_VERBS: [&str; 3] = ["new", "rename", "delete"];
+
+fn analyze_workspace(query: &str) -> Option<WorkspaceDraft> {
+    let (verb, rest) = split_word(query);
+    let name = rest.to_string();
+    match verb.to_ascii_lowercase().as_str() {
+        "new" => Some(WorkspaceDraft::New { name }),
+        "rename" => Some(WorkspaceDraft::Rename { name }),
+        "delete" if rest.is_empty() => Some(WorkspaceDraft::Delete),
+        _ => None,
+    }
+}
+
+fn split_word(text: &str) -> (&str, &str) {
+    text.split_once(char::is_whitespace)
+        .map_or((text, ""), |(word, rest)| (word, rest.trim()))
 }
 
 pub fn analyze(input: &str) -> Draft {
@@ -305,7 +410,23 @@ pub fn analyze(input: &str) -> Draft {
     }
 
     if lower_first == "workspace" {
-        return argument(|arg, query| Draft::Workspace { arg, query });
+        return argument(|arg, query| match analyze_workspace(&query) {
+            Some(edit) => Draft::WorkspaceEdit(edit),
+            None => Draft::Workspace { arg, query },
+        });
+    }
+
+    if lower_first == "pane" {
+        return argument(|_, query| {
+            let (word, rest) = split_word(&query);
+            let verb = PaneVerb::ALL
+                .into_iter()
+                .find(|verb| verb.word().eq_ignore_ascii_case(word));
+            Draft::Pane {
+                verb,
+                query: if verb.is_some() { rest } else { word }.to_string(),
+            }
+        });
     }
 
     if trimmed.split_whitespace().count() == 1
@@ -457,7 +578,8 @@ pub enum CompletionTarget<'a> {
         range: &'a Range<usize>,
         name: &'a str,
     },
-    WatchlistForm(&'a str),
+    /// A command written out in full.
+    Form(&'a str),
     MenuLabel(&'a str),
     WorkspaceName {
         arg: &'a Range<usize>,
@@ -493,7 +615,7 @@ pub fn complete(input: &str, target: CompletionTarget<'_>) -> CompletionEdit {
             range: range.clone(),
             text: name.to_string(),
         },
-        CompletionTarget::WatchlistForm(form) => CompletionEdit::whole(input, form),
+        CompletionTarget::Form(form) => CompletionEdit::whole(input, form),
         CompletionTarget::RenameSpace => CompletionEdit {
             range: input.len()..input.len(),
             text: " ".to_string(),
@@ -664,7 +786,7 @@ mod tests {
         assert_eq!(words("W"), vec!["wl", "watch", "workspace"]);
         assert_eq!(words("s"), vec!["sell"]);
         assert_eq!(words("t"), vec!["theme", "trading"]);
-        assert_eq!(words("p"), vec!["positions", "portfolio"]);
+        assert_eq!(words("p"), vec!["positions", "portfolio", "pane"]);
         assert_eq!(words("d"), vec!["derivatives"]);
         assert_eq!(words("o"), vec!["orders", "overview"]);
         assert_eq!(words(""), Vec::<&str>::new());
@@ -933,7 +1055,7 @@ mod tests {
         assert_eq!(name_edit("wl my  ", "MyList"), "wl MyList");
 
         let sub = |input: &str, form: &'static str| {
-            complete(input, CompletionTarget::WatchlistForm(form)).apply(input)
+            complete(input, CompletionTarget::Form(form)).apply(input)
         };
         assert_eq!(sub("wl", "wl rename "), "wl rename ");
         assert_eq!(sub("wl re", "wl rename "), "wl rename ");

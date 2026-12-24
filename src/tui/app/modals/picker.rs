@@ -1,5 +1,5 @@
 use super::super::{App, Modal};
-use crate::tui::workspace::Preset;
+use crate::tui::workspace::WorkspaceId;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -7,17 +7,13 @@ pub struct WorkspacePickerState {
     pub selected: usize,
 }
 
-impl WorkspacePickerState {
-    pub fn preset(self) -> Preset {
-        Preset::ALL[self.selected.min(Preset::COUNT - 1)]
-    }
-}
-
 impl App {
     pub(in crate::tui::app) fn open_workspace_picker(&mut self) {
-        let selected = Preset::ALL
+        let selected = self
+            .workspaces
+            .ids()
             .iter()
-            .position(|preset| *preset == self.workspace())
+            .position(|id| *id == self.workspace())
             .unwrap_or(0);
         self.modals
             .push(Modal::WorkspacePicker(WorkspacePickerState { selected }));
@@ -29,20 +25,25 @@ impl App {
         mut state: WorkspacePickerState,
     ) {
         let ctrl = key.modifiers == KeyModifiers::CONTROL;
-        let last = Preset::COUNT - 1;
+        let ids = self.workspaces.ids();
+        let last = ids.len() - 1;
         match key.code {
             KeyCode::Esc | KeyCode::Char('`') => return,
             KeyCode::Enter => {
-                self.switch_workspace(state.preset());
+                self.switch_workspace(ids[state.selected.min(last)]);
                 return;
             }
             KeyCode::Char(c) if c.is_ascii_digit() => {
-                if let Some(preset) = Preset::from_key(c) {
-                    self.switch_workspace(preset);
+                if let Some(id) = WorkspaceId::from_key(c).filter(|id| ids.contains(id)) {
+                    self.switch_workspace(id);
                     return;
                 }
             }
             KeyCode::Char('n') if ctrl => state.selected = (state.selected + 1).min(last),
+            KeyCode::Char('n') => {
+                self.open_palette_with_input("workspace new ".to_string());
+                return;
+            }
             KeyCode::Char('p') if ctrl => state.selected = state.selected.saturating_sub(1),
             KeyCode::Char('j') | KeyCode::Down => state.selected = (state.selected + 1).min(last),
             KeyCode::Char('k') | KeyCode::Up => state.selected = state.selected.saturating_sub(1),

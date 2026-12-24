@@ -94,7 +94,7 @@ mod tests {
         }
     }
 
-    const TALL: u16 = 96;
+    const TALL: u16 = 116;
 
     fn modal_rows(pane: PaneId, w: u16, h: u16) -> Vec<String> {
         let app = test_app(pane);

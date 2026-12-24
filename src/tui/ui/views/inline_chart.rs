@@ -22,7 +22,7 @@ impl ChartSplit {
 
     pub(super) fn push_divider(&self, app: &App, area: Rect) {
         if let (Some(split), Some(chart)) = (self.divider, self.chart) {
-            ui::push_divider(app, split, area, self.table, chart);
+            ui::push_divider(app, split.into(), area, self.table, chart);
         }
     }
 }

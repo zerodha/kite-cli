@@ -3,25 +3,19 @@ use crate::tui::app::{App, WorkspacePickerState};
 use crate::tui::format;
 use crate::tui::ui::forms;
 use crate::tui::ui::{HitList, always, nav};
-use crate::tui::workspace::{PaneId, Preset};
+use crate::tui::workspace::{PaneId, WorkspaceId, Workspaces};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::ListItem;
 
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "fixed preset count is far below u16::MAX"
-)]
-const PICKER_BODY_ROWS: u16 = 1 + Preset::COUNT as u16;
-
-const PICKER_TOO_SMALL: &str = "Esc closes · 1-6 still switch.";
+const PICKER_TOO_SMALL: &str = "Esc closes · 1-9 still switch.";
 
 pub(in crate::tui::ui) fn workspace_picker_footer() -> &'static forms::FormFooter {
     const {
         &forms::FormFooter {
-            help: &["j/k or Up/Down Select", "1-6 Switch"],
+            help: &["j/k or Up/Down Select", "1-9 Switch", "n New"],
             actions: &[
                 forms::FormAction {
                     key: "Enter",
@@ -35,16 +29,28 @@ pub(in crate::tui::ui) fn workspace_picker_footer() -> &'static forms::FormFoote
                 },
             ],
             hints: &[
-                nav(&["j/k:select", "1-6:switch"]),
+                nav(&["j/k:select", "1-9:switch", "n:new"]),
                 always(&["Enter:switch", "Esc:close"]),
             ],
         }
     }
 }
 
-fn picker_row(preset: Preset, content: u16) -> Line<'static> {
-    let panes: Vec<&str> = preset.panes().iter().copied().map(PaneId::title).collect();
-    let lead = format!("{}  {:<13}", preset.key(), preset.title());
+fn picker_row(workspaces: &Workspaces, id: WorkspaceId, content: u16) -> Line<'static> {
+    let panes: Vec<&str> = workspaces
+        .panes(id)
+        .iter()
+        .copied()
+        .map(PaneId::title)
+        .collect();
+    let widest = workspaces
+        .ids()
+        .into_iter()
+        .map(|id| format::display_width(workspaces.title(id)))
+        .max()
+        .unwrap_or(0);
+    let title = format::pad_or_clip(workspaces.title(id), widest + 1);
+    let lead = format!("{}  {title}", id.key());
     let room = usize::from(content)
         .saturating_sub(SELECT_MARKER.len())
         .saturating_sub(format::display_width(&lead));
@@ -55,14 +61,16 @@ fn picker_row(preset: Preset, content: u16) -> Line<'static> {
 }
 
 pub(super) fn draw_workspace_picker(frame: &mut Frame, state: WorkspacePickerState, app: &App) {
-    let layout = forms::ModalLayout::measure(frame.area(), PICKER_BODY_ROWS);
+    let ids = app.workspaces.ids();
+    let rows = u16::try_from(ids.len()).unwrap_or(u16::MAX);
+    let layout = forms::ModalLayout::measure(frame.area(), rows + 1);
     let Some(layout) = forms::draw_frame(
         frame,
         app,
         layout,
         "Workspaces",
         Style::default().fg(format::accent()),
-        &format!("on screen: {}", app.workspace().title()),
+        &format!("on screen: {}", app.workspaces.title(app.workspace())),
         PICKER_TOO_SMALL,
     ) else {
         return;
@@ -74,11 +82,11 @@ pub(super) fn draw_workspace_picker(frame: &mut Frame, state: WorkspacePickerSta
         0,
         section_line("Switch workspace", layout.content),
     );
-    let shown = body.height.saturating_sub(1).min(PICKER_BODY_ROWS - 1);
+    let shown = body.height.saturating_sub(1).min(rows);
     if shown > 0 {
-        let items: Vec<ListItem> = Preset::ALL
-            .into_iter()
-            .map(|preset| ListItem::new(picker_row(preset, layout.content)))
+        let items: Vec<ListItem> = ids
+            .iter()
+            .map(|id| ListItem::new(picker_row(&app.workspaces, *id, layout.content)))
             .collect();
         let list_area = Rect {
             y: body.y + 1,
@@ -90,7 +98,7 @@ pub(super) fn draw_workspace_picker(frame: &mut Frame, state: WorkspacePickerSta
             app,
             list_area,
             items,
-            Some(state.selected.min(Preset::COUNT - 1)),
+            Some(state.selected.min(ids.len() - 1)),
             HitList::WorkspacePicker,
             SELECT_MARKER,
         );

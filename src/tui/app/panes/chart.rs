@@ -70,6 +70,7 @@ impl App {
     pub fn open_chart_panel_for_test(&mut self, pane: PaneId) {
         let binding = ChartBinding::of_book(pane).expect("a chart-capable book pane");
         self.chart_panel = Some(ChartPanel {
+            workspace: self.workspace,
             pane,
             focused: self.focused_pane(),
             maximized: self.workspaces.maximized(self.workspace),
@@ -145,6 +146,7 @@ impl App {
             self.workspaces.toggle_maximize(self.workspace, pane);
         }
         self.chart_panel = Some(ChartPanel {
+            workspace: self.workspace,
             pane,
             focused,
             maximized,
@@ -179,7 +181,7 @@ impl App {
 
         self.chart_maximized = false;
         self.workspaces
-            .restore(panel.pane.preset(), Some(panel.focused), panel.maximized);
+            .restore(panel.workspace, Some(panel.focused), panel.maximized);
         self.chart_pane.resolve(None);
         self.hit.borrow_mut().invalidate();
         self.sync_subscriptions();
@@ -227,7 +229,12 @@ impl App {
     }
 
     pub(in crate::tui::app) fn draws_a_chart(&self) -> bool {
-        self.open_chart().is_some() || self.workspace.panes().iter().any(|pane| pane.is_chart())
+        self.open_chart().is_some()
+            || self
+                .workspaces
+                .panes(self.workspace)
+                .iter()
+                .any(|pane| pane.is_chart())
     }
 
     pub(in crate::tui::app) fn clear_chart_cursors(&mut self) {
@@ -354,7 +361,7 @@ mod tests {
         let saved = |path: &std::path::Path| {
             let prefs = settings::from_json(&std::fs::read_to_string(path).expect("written"))
                 .workspace_preferences("AB1234");
-            let find = |slots: &[(Preset, PaneId)]| {
+            let find = |slots: &[(crate::tui::workspace::WorkspaceId, PaneId)]| {
                 slots
                     .iter()
                     .find(|(preset, _)| *preset == Preset::Orders)

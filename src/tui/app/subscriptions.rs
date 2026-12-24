@@ -27,18 +27,27 @@ impl App {
             }
         }
 
-        demands.absorb(self.watch_pane.demands(
-            &self.watch,
-            self.workspace.panes().contains(&PaneId::TradingDepth),
-        ));
+        demands.absorb(
+            self.watch_pane.demands(
+                &self.watch,
+                self.workspaces
+                    .contains(self.workspace, PaneId::TradingDepth),
+            ),
+        );
 
-        for pane in self.workspace.panes().iter().copied() {
+        for pane in self.workspaces.panes(self.workspace).iter().copied() {
             match pane {
                 PaneId::DerivativesChain => demands.absorb(self.derivatives_chain.demands()),
 
                 PaneId::TradingChart => demands.absorb(self.trading_chart.demands()),
                 PaneId::DerivativesChart => demands.absorb(self.derivatives_chart.demands()),
-                PaneId::DerivativesLeg => demands.absorb(self.derivatives_leg.demands()),
+                PaneId::DerivativesLeg => {
+                    demands.absorb(self.derivatives_leg.demands());
+                    // The strike it opens on is the one nearest the spot.
+                    if let Some(spot) = self.derivatives_chain.spot_token() {
+                        demands.want(Reserve::Visible, spot, StreamMode::Quote);
+                    }
+                }
                 _ => {}
             }
         }

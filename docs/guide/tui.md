@@ -83,11 +83,11 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 
 ## Getting around
 
-- **Switch workspaces:** Press `1` through `6`, cycle with `←` and `→`, or click a workspace tab in the header.
-- **Workspace picker:** Press `` ` `` to open a list of all workspaces with their number keys and constituent panes. Navigate with `j`/`k`, arrow keys, or the scroll wheel; click a row, press `Enter`, or press a number key to switch; press `Esc` to close.
+- **Switch workspaces:** Press `1` through `6` (`7` through `9` open [the ones you made](#your-own-workspaces)), cycle with `←` and `→`, or click a workspace tab in the header.
+- **Workspace picker:** Press `` ` `` to open a list of all workspaces with their number keys and constituent panes. Navigate with `j`/`k`, arrow keys, or the scroll wheel; click a row, press `Enter`, or press a number key to switch; press `n` to make a new workspace, or `Esc` to close.
 - **Switch panes:** Press `Tab` and `Shift-Tab` to move focus between panes in the active workspace, or click anywhere inside a pane. The focused pane has an accented border and a `>` before its title.
 - **Zoom a pane:** Press `z` to expand the focused pane to the full workspace area. Press `z` again to restore the split layout.
-- **Resize panes:** Drag the border between two panes with the mouse. Divider positions are persisted to `tui.json`. Press `=` to reset all borders in the workspace to their default proportions.
+- **Resize panes:** Drag the border between two panes with the mouse. Divider positions are persisted to `tui.json`. Press `=` to put the borders of every built-in workspace back to their default proportions. In a workspace you made, `=` gives both sides of each border the same space.
 - **Move selection:** Press `j`/`k` or `↓`/`↑` to move up and down tables. Press `g` and `G` to jump to the first and last row (except in Watch and Holdings, where `g` opens a GTT ticket).
 - **Refresh data:** Press `r` to refresh the focused pane from Kite (on the Alerts pane, `r` toggles the selected alert and `R` refreshes).
 - **Help overlay:** Press `?` to view all keyboard shortcuts for the focused pane. Scroll with `j`/`k`, `PageUp`/`PageDown`, and `g`/`G`. Close with `?`, `q`, or `Esc`.
@@ -99,13 +99,13 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 
 **Colours and column fitting:** Gains, buys, and bids render in green; losses, sells, and asks render in red. When a table column does not fit the available pane width, the TUI hides the entire column rather than truncating numbers. In Watch, Positions, Holdings, Movers and MF, a percentage too wide for its column drops its decimals, and from 1,000,000% uses `M` (for example, `+1.2M%`).
 
-**Small terminals:** Below 120 columns or 30 rows, a workspace renders only its focused pane across the full body. The pane title indicates how many sibling panes are hidden, and `Tab` cycles through them.
+**Small terminals:** Below 120 columns or 30 rows, a workspace renders only its focused pane across the full body. The pane title indicates how many sibling panes are hidden, and `Tab` cycles through them. A workspace you made does this only when its own panes do not fit.
 
 ---
 
 ## Workspaces and panes
 
-Each workspace consists of a fixed arrangement of panes. Every pane maintains its own cursor position, sort order, scroll offset, and batch marks independently.
+The six built-in workspaces have a fixed arrangement of panes, and you can [build your own](#your-own-workspaces). Every pane maintains its own cursor position, sort order, scroll offset, and batch marks independently.
 
 | Key | Workspace | Panes |
 | --- | --- | --- |
@@ -117,6 +117,27 @@ Each workspace consists of a fixed arrangement of panes. Every pane maintains it
 | `6` | **IPO & Bids** | Bids |
 
 The **Open orders** pane in the Trading workspace and the **Orders** pane in the Orders workspace read the same order book as two independent views. Open orders lists only open and pending orders. The Orders workspace lists all of today's orders. Sorting, marking, or scrolling one does not affect the other.
+
+### Your own workspaces
+
+Up to three workspaces of your own sit after the built-in ones, on `7`, `8` and `9`.
+
+- **Make one:** Type `:workspace new NAME`, or press `Ctrl-K` and pick **New workspace…**. Then pick what it starts with: a copy of the workspace on screen, or a template.
+- **Change its panes:** Focus a pane, press `Ctrl-K` and pick **Add pane to the right…**, **Add pane below…**, **Replace pane…** or **Remove pane**. The same commands are `:pane right NAME`, `:pane below NAME`, `:pane replace NAME` and `:pane remove`. Adding a pane that is already on screen moves it, and replacing with one swaps the two.
+- **Resize:** Drag the border between two panes, as in any workspace.
+- **Rename or delete:** `:workspace rename NAME` and `:workspace delete` act on the workspace on screen. Deleting one leaves the others on their keys.
+
+| Template | Panes |
+| --- | --- |
+| **Trade** | Watch on the left; Chart above Positions and Orders on the right |
+| **Invest** | Holdings above MF on the left; Watch above Funds on the right |
+| **Scalper** | Option chain on the left; Leg chart, Positions and Open orders on the right |
+| **Simple** | Watch and Chart |
+| **Blank** | Watch alone, to build from |
+
+A workspace shows each pane once. A pane is the same one everywhere: its cursor, sort order and chart interval carry over between workspaces, and each chart follows the pane it follows in the built-in workspaces. For example, **Chart** follows Watch even when Watch is not on screen, and the two option charts follow the option chain. Jumping to a pane (`:positions`, `A`) stays in your workspace when it has that pane.
+
+A name can be 20 characters long. The built-in workspaces cannot be changed; copy one instead. A copy of Overview has its four panes without the summary tiles.
 
 ### Overview
 
@@ -393,6 +414,9 @@ Press `:` to open the command palette. Press `Tab` to autocomplete, `Enter` to e
 | `SYMBOL` | Search for `SYMBOL` to add it to the active watchlist or jump to it |
 | `watch`, `positions`, `orders`, `holdings`, `mf`, `gtt`, `alerts`, `bids` (or unique prefix) | Jump directly to that pane |
 | `overview`, `trading`, `portfolio`, `derivatives`, `invest`, `workspace NAME` | Switch to that workspace (`derivatives` opens Option Chain, `invest` opens IPO & Bids) |
+| `workspace new NAME` | Make [your own workspace](#your-own-workspaces) |
+| `workspace rename NAME`, `workspace delete` | Rename or delete the workspace on screen, if you made it |
+| `pane right NAME`, `pane below NAME`, `pane replace NAME`, `pane remove` | Change the panes of a workspace you made |
 | `auction` | Open the Bids pane (use `[`/`]` to switch to the Auctions section) |
 | `wl NAME` | Switch to the account watchlist named `NAME`, or create it if it does not exist |
 | `wl rename NAME` | Rename the currently open watchlist on your account |
@@ -411,7 +435,8 @@ Press `:` to open the command palette. Press `Tab` to autocomplete, `Enter` to e
 **Action menu (`Ctrl-K`):** Opens the same modal with an empty query, presenting contextual actions organised by group:
 
 - **Suggested:** Refresh, instrument search, new alert, theme picker, notes, and help.
-- **Switch workspace:** All six workspaces (`1` through `6`).
+- **Switch workspace:** Every workspace with its number key, and **New workspace…**.
+- **Change workspace:** Add, replace and remove panes, rename and delete. Only in a workspace you made.
 - **Panes:** All panes belonging to the active workspace (including panes hidden on narrow terminals).
 - **View:** Toggle chart, cycle interval, and toggle volume—plus contextual controls where visible (chart indicator, movers universe, alert trigger history on Alerts, and **Create or switch watchlist…** on Watch).
 - **App:** Show settings file path, log out, and quit.
@@ -428,7 +453,8 @@ Press `?` anywhere in the TUI to view the contextual shortcut list for the curre
 
 | Key | Action |
 | --- | --- |
-| `1` – `6` | Switch workspace (`Overview`, `Trading`, `Portfolio`, `Option Chain`, `Orders`, `IPO & Bids`). `7` – `0` are unbound |
+| `1` – `6` | Switch workspace (`Overview`, `Trading`, `Portfolio`, `Option Chain`, `Orders`, `IPO & Bids`). |
+| `7` – `9` | Switch to a workspace you made |
 | `→` / `←` | Next / previous workspace |
 | `Tab` / `Shift-Tab` | Next / previous pane in the active workspace |
 | `` ` `` | Open the workspace picker |
@@ -436,7 +462,7 @@ Press `?` anywhere in the TUI to view the contextual shortcut list for the curre
 | `j` / `k`, `↓` / `↑` | Move selection down / up |
 | `G` | Jump to last row |
 | `g` | Jump to first row (except in Watch and Holdings, where `g` opens a GTT ticket) |
-| `=` | Reset all dragged pane borders to default proportions |
+| `=` | Reset all dragged pane borders to default proportions (in a workspace you made, make them even) |
 | `:` | Open command palette |
 | `Ctrl-K` | Open action menu |
 | `T` | Open theme picker |
@@ -556,6 +582,7 @@ Interactive preferences changed inside the TUI are written back to `tui.json` im
 | `positions_grouping` | `none` (the default), `underlying`, or `underlying_expiry`. Updated automatically when you press `u` on Positions. |
 | `splits` | Object mapping split keys to the fractional width/height (`0.0`–`1.0`) occupied by the first pane. Saved when a border drag ends; cleared by pressing `=`. |
 | `workspaces` | Per-user map tracking the active workspace, focused pane, and zoomed state. Managed automatically by the TUI. |
+| `custom_workspaces` | The workspaces you made, by number key (`7`, `8`, `9`), each with a `name` and a `layout`. Shared by every user ID. Managed automatically by the TUI, which does not overwrite a workspace that another window has changed: restart it to load the change. |
 | `selected_watch` | Per-user map tracking the last open watchlist ID. Managed automatically by the TUI. |
 | `poll_secs` | Background refresh intervals in seconds (clamped to `2`–`600`) for `orders`, `positions`, `holdings`, `margins`, `gtt`, and `alerts`. Mutual fund holdings share the `holdings` interval. |
 | `update_check` | Boolean (`true` by default when omitted). Set `false` to stop the TUI from checking GitHub for a newer release. See [Update notice](#update-notice). |

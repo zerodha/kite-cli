@@ -1,6 +1,6 @@
 use super::{App, Modal};
 use crate::tui::data;
-use crate::tui::workspace::{PaneId, Preset};
+use crate::tui::workspace::PaneId;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -137,6 +137,19 @@ impl App {
         }
     }
 
+    fn focus_snapshot(&mut self, positions: bool) {
+        let pane = if positions {
+            PaneId::OverviewPositions
+        } else {
+            PaneId::OverviewHoldings
+        };
+        if self.pane_on_screen(pane) {
+            self.focus_pane(pane);
+        } else {
+            self.show_pane(pane);
+        }
+    }
+
     fn key_view(&mut self, key: KeyEvent) {
         let pane = self.focused_pane();
         match key.code {
@@ -151,15 +164,13 @@ impl App {
             KeyCode::Char('`') => self.open_workspace_picker(),
 
             KeyCode::Char(c) if c.is_ascii_digit() => {
-                if let Some(preset) = Preset::from_key(c) {
-                    self.switch_workspace(preset);
-                }
+                self.switch_to_key(c);
             }
 
             KeyCode::Tab => self.cycle_pane(1),
             KeyCode::BackTab => self.cycle_pane(-1),
-            KeyCode::Right => self.switch_workspace(self.workspace.cycle(1)),
-            KeyCode::Left => self.switch_workspace(self.workspace.cycle(-1)),
+            KeyCode::Right => self.switch_workspace(self.workspaces.cycle(self.workspace, 1)),
+            KeyCode::Left => self.switch_workspace(self.workspaces.cycle(self.workspace, -1)),
 
             KeyCode::Char('z') => self.toggle_maximize(),
 
@@ -224,12 +235,16 @@ impl App {
 
             KeyCode::Char('=') => self.reset_splits(),
 
-            KeyCode::Char('[' | ']') if self.workspace == Preset::Overview => {
-                self.focus_pane(if key.code == KeyCode::Char('[') {
+            KeyCode::Char('[' | ']')
+                if matches!(
+                    pane,
                     PaneId::OverviewPositions
-                } else {
-                    PaneId::OverviewHoldings
-                });
+                        | PaneId::OverviewHoldings
+                        | PaneId::OverviewIndices
+                        | PaneId::OverviewMovers
+                ) =>
+            {
+                self.focus_snapshot(key.code == KeyCode::Char('['));
             }
             KeyCode::Char('[' | ']') if pane == PaneId::InvestBids => {
                 let delta = if key.code == KeyCode::Char('[') {

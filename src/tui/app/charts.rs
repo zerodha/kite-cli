@@ -183,7 +183,7 @@ impl App {
             }
         };
         want(self.open_chart().and_then(ChartPane::key));
-        for pane in self.workspace.panes().iter().copied() {
+        for pane in self.workspaces.panes(self.workspace).iter().copied() {
             // The leg changes with every strike, so a hidden one must not
             // spend historical requests.
             if pane == PaneId::DerivativesLeg && !self.pane_is_visible(pane) {

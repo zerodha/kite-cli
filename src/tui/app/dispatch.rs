@@ -53,6 +53,7 @@ impl App {
                 self.modals.pop();
             }
             PendingAction::DeleteNote { id, label } => self.delete_note(id, &label),
+            PendingAction::DeleteWorkspace { slot, name } => self.delete_workspace(slot, &name),
             PendingAction::DeleteWatchlist { watch, name } => self.send_mutation(
                 Mutation::Delete {
                     watch: marketwatch::WatchId::from(watch.as_str()),

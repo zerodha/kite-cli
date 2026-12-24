@@ -1,12 +1,17 @@
 use super::{App, ToastLevel};
 use crate::tui::data;
 use crate::tui::settings;
-use crate::tui::workspace::Preset;
+use crate::tui::workspace::PaneId;
 use tokio::task::JoinHandle;
 
 impl App {
     pub fn ensure_movers(&mut self) -> Option<JoinHandle<()>> {
-        if self.workspace != Preset::Overview || self.movers.is_some() || self.movers_inflight {
+        if !self
+            .workspaces
+            .contains(self.workspace, PaneId::OverviewMovers)
+            || self.movers.is_some()
+            || self.movers_inflight
+        {
             return None;
         }
         Some(self.refresh_movers())

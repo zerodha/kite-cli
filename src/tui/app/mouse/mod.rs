@@ -42,8 +42,8 @@ impl App {
 
         if let Some((id, hover)) = self.chart_pointer(column, row) {
             let owner = self
-                .workspace()
-                .panes()
+                .workspaces
+                .panes(self.workspace)
                 .iter()
                 .copied()
                 .find(|pane| self.chart_of(*pane).is_some_and(|chart| chart.id() == id));
@@ -85,7 +85,7 @@ impl App {
                 self.place_note_caret(region.rect, scroll, column, row);
             }
             ui::HitAction::Pane(pane) => self.focus_pane(pane),
-            ui::HitAction::Workspace(preset) => self.switch_workspace(preset),
+            ui::HitAction::Workspace(id) => self.switch_workspace(id),
             ui::HitAction::ModalControl { field, intent } => self.modal_control(field, intent),
             ui::HitAction::Key(key) => self.on_key(key),
 
@@ -97,7 +97,7 @@ impl App {
                 self.drag_split = Some(SplitDrag {
                     split,
                     span,
-                    origin: split.axis_pos(column, row),
+                    origin: split.axis().position(column, row),
                     moved: false,
                 });
             }
@@ -143,7 +143,7 @@ mod tests {
         test_app, text_at, ticket_app, ticket_option, ticket_row,
     };
     use super::super::{KeyCode, KeyEvent, KeyModifiers, Modal, PositionsSort, TicketField, ui};
-    use crate::tui::workspace::{PaneId, Preset};
+    use crate::tui::workspace::{PaneId, Preset, WorkspaceId};
     use kiteconnect::OrderType;
 
     #[test]
@@ -172,7 +172,7 @@ mod tests {
             for start in Preset::ALL {
                 app.set_workspace(start);
                 render(&app, width, height);
-                let tabs: Vec<(Preset, ratatui::layout::Rect)> = app
+                let tabs: Vec<(WorkspaceId, ratatui::layout::Rect)> = app
                     .hit
                     .borrow()
                     .regions
@@ -183,7 +183,8 @@ mod tests {
                     })
                     .collect();
                 if width >= 80 {
-                    let targets: Vec<Preset> = tabs.iter().map(|(preset, _)| *preset).collect();
+                    let targets: Vec<WorkspaceId> =
+                        tabs.iter().map(|(preset, _)| *preset).collect();
                     assert_eq!(targets, Preset::ALL, "{width}x{height}");
                 }
                 for (target, rect) in tabs {
@@ -202,19 +203,10 @@ mod tests {
     }
 
     fn pane_outer(app: &super::super::App, pane: PaneId) -> ratatui::layout::Rect {
-        use crate::tui::workspace::{Request, resolve};
-        let preset = app.workspace();
         let body = ratatui::layout::Rect::new(0, 1, W, H - 2);
-        let resolved = resolve(
-            body,
-            &Request {
-                preset,
-                focused: app.focused_pane(),
-                maximized: app.workspaces.maximized(preset),
-                ratios: &app.splits,
-                overview: None,
-            },
-        );
+        let resolved = app
+            .workspaces
+            .resolve(app.workspace(), body, &app.splits, None);
         resolved
             .rect(pane)
             .unwrap_or_else(|| panic!("{pane:?} is drawn at {W}x{H}"))

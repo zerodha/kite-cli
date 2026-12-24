@@ -5,7 +5,9 @@ pub(super) mod state;
 
 use super::modals::theme::{preview_theme, restore_theme};
 use super::{App, ExecItem, KeyCode, KeyEvent, KeyModifiers, Modal, PaletteAction, PaletteState};
-use crate::tui::palette::{CompletionEdit, Draft, WatchlistDraft};
+use crate::tui::palette::{
+    CompletionEdit, Draft, PANE_SYNTAX, PaneVerb, WatchlistDraft, WorkspaceDraft,
+};
 use build::side_word;
 
 impl App {
@@ -13,7 +15,7 @@ impl App {
         self.open_palette_with_input(String::new());
     }
 
-    fn open_palette_with_input(&mut self, input: String) {
+    pub(in crate::tui::app) fn open_palette_with_input(&mut self, input: String) {
         let mut state = PaletteState {
             input,
             ..PaletteState::from_pane(self.focused_pane())
@@ -161,7 +163,29 @@ impl App {
             }
             Draft::Watchlist(wl) => self.watchlist_context(wl),
             Draft::Jump { jump, .. } => jump.syntax(),
-            Draft::Workspace { query, .. } => Self::workspace_context(query),
+            Draft::Workspace { query, .. } => self.workspace_context(query),
+            Draft::WorkspaceEdit(edit) => {
+                self.workspace_edit_issue(edit)
+                    .unwrap_or_else(|| match edit {
+                        WorkspaceDraft::New { .. } => "Pick what it starts with".to_string(),
+                        WorkspaceDraft::Rename { name } => {
+                            format!("Rename {} → {name}", self.workspaces.title(self.workspace))
+                        }
+                        WorkspaceDraft::Delete => {
+                            format!("Delete {}", self.workspaces.title(self.workspace))
+                        }
+                    })
+            }
+            Draft::Pane {
+                verb: Some(PaneVerb::Remove),
+                query,
+            } if !query.is_empty() => {
+                "pane remove takes no name, it removes the focused pane".to_string()
+            }
+            Draft::Pane { verb: None, .. } => PANE_SYNTAX.to_string(),
+            Draft::Pane {
+                verb: Some(verb), ..
+            } => verb.syntax().to_string(),
             Draft::Quit => "quit: leave the terminal".to_string(),
             Draft::Partial => match crate::tui::palette::keyword_matches(state.input.trim()).next()
             {

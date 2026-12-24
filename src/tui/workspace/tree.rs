@@ -1,5 +1,6 @@
-use super::{PaneId, PaneRect, Seam};
-use crate::tui::split::{Axis, Split, SplitRatios};
+use super::custom::{HALF, Tree, share_of};
+use super::{Divider, PaneId, PaneRect, Seam};
+use crate::tui::split::{Axis, SplitRatios};
 use ratatui::layout::Rect;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +58,7 @@ impl Extent {
 pub(super) enum Node {
     Leaf(PaneId),
     Split {
-        split: Option<Split>,
+        split: Option<Divider>,
         axis: Axis,
         first: Extent,
         children: (Box<Node>, Box<Node>),
@@ -88,8 +89,8 @@ pub(super) fn resolve_split(
             };
             let fallback = first.length(total);
             let length = match split {
-                Some(split) => ratios.length(*split, total, fallback),
-                None => fallback,
+                Some(Divider::Fixed(split)) => ratios.length(*split, total, fallback),
+                Some(Divider::Custom { .. }) | None => fallback,
             }
             .min(total);
             let (head, tail) = divide(area, *axis, length);
@@ -103,6 +104,44 @@ pub(super) fn resolve_split(
                     second: tail,
                 });
             }
+        }
+    }
+}
+
+/// A tree the user can edit, as the fixed one looks with its dividers where
+/// they are now.
+pub(super) fn copy(node: &Node, ratios: &SplitRatios) -> Tree {
+    match node {
+        Node::Leaf(pane) => Tree::Pane(*pane),
+        Node::Split {
+            split,
+            axis,
+            first,
+            children,
+        } => {
+            let dragged = match split {
+                Some(Divider::Fixed(split)) => ratios.get(*split),
+                Some(Divider::Custom { .. }) | None => None,
+            };
+            let share = match (dragged, first) {
+                (Some(ratio), _) => share_of(f64::from(ratio)).unwrap_or(HALF),
+                (None, Extent::Ratio { bps, .. }) => *bps,
+                (
+                    None,
+                    Extent::Fraction {
+                        numerator,
+                        denominator,
+                        ..
+                    },
+                ) => share_of(f64::from(*numerator) / f64::from(*denominator)).unwrap_or(HALF),
+                (None, Extent::Content { .. }) => HALF,
+            };
+            Tree::split(
+                *axis,
+                share,
+                copy(&children.0, ratios),
+                copy(&children.1, ratios),
+            )
         }
     }
 }

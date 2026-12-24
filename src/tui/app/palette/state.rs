@@ -1,6 +1,6 @@
 use super::super::{MenuAction, Side};
 use crate::tui::instruments::Instrument;
-use crate::tui::palette::{CompletionEdit, Draft, Jump, WatchlistCmd};
+use crate::tui::palette::{CompletionEdit, Draft, Jump, PaneCmd, WatchlistCmd, WorkspaceCmd};
 use crate::tui::settings::Theme;
 use crate::tui::workspace::PaneId;
 
@@ -20,6 +20,14 @@ pub enum ExecItem {
     FocusPane(PaneId),
 
     Watchlist(WatchlistCmd),
+
+    Workspace(WorkspaceCmd),
+
+    Pane {
+        cmd: PaneCmd,
+        /// Whether the workspace already shows the pane, so that it moves.
+        shown: bool,
+    },
 
     Quit,
 
@@ -86,10 +94,12 @@ pub enum RowIdentity {
 
     Jump(&'static str),
 
-    Pane(&'static str),
+    Pane(PaneId),
     Theme(String),
 
     Watchlist(String),
+    Workspace(String),
+    EditPane(PaneCmd),
     Quit,
 
     Alert(String),
@@ -146,6 +156,17 @@ impl PaletteState {
                 ExecItem::Theme(_) => "saves theme",
                 ExecItem::Quit => "quits",
                 ExecItem::Jump(Jump::Workspace(_)) => "switches workspace",
+                ExecItem::Workspace(cmd) => match cmd {
+                    WorkspaceCmd::Open { .. } => "switches workspace",
+                    WorkspaceCmd::New { .. } => "makes the workspace",
+                    WorkspaceCmd::Rename(_) => "renames the workspace",
+                    WorkspaceCmd::Delete => "confirms delete",
+                },
+                ExecItem::Pane { cmd, .. } => match cmd {
+                    PaneCmd::Insert(..) => "adds the pane",
+                    PaneCmd::Replace(_) => "replaces the pane",
+                    PaneCmd::Remove => "removes the pane",
+                },
                 ExecItem::Jump(Jump::Pane(_)) => "opens the pane",
                 ExecItem::FocusPane(_) => "focuses the pane",
                 ExecItem::Instrument(_) => "adds to watch",
@@ -240,9 +261,16 @@ pub(in crate::tui::app) fn row_identity(row: &PaletteRow) -> Option<RowIdentity>
         ExecItem::Action(action) => RowIdentity::Action(*action),
         ExecItem::Alert(inst) => RowIdentity::Alert(inst.label()),
         ExecItem::Jump(jump) => RowIdentity::Jump(jump.config_token()),
-        ExecItem::FocusPane(pane) => RowIdentity::Pane(pane.title()),
+        ExecItem::FocusPane(pane) => RowIdentity::Pane(*pane),
         ExecItem::Theme(name) => RowIdentity::Theme(name.clone()),
         ExecItem::Quit => RowIdentity::Quit,
+        ExecItem::Workspace(cmd) => RowIdentity::Workspace(match cmd {
+            WorkspaceCmd::Open { slot, .. } => format!("open {}", slot.key()),
+            WorkspaceCmd::New { template, .. } => format!("new {}", template.title()),
+            WorkspaceCmd::Rename(_) => "rename".to_string(),
+            WorkspaceCmd::Delete => "delete".to_string(),
+        }),
+        ExecItem::Pane { cmd, .. } => RowIdentity::EditPane(*cmd),
         ExecItem::Watchlist(cmd) => RowIdentity::Watchlist(match cmd {
             WatchlistCmd::Switch(name) => format!("switch {name}"),
             WatchlistCmd::SwitchId { id, .. } => format!("switch-id {id}"),

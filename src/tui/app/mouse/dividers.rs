@@ -1,4 +1,5 @@
 use super::super::{App, ToastLevel, settings, ui};
+use crate::tui::workspace::{Divider, Tree, WorkspaceId};
 
 impl App {
     pub(in crate::tui::app) fn drag_divider(&mut self, column: u16, row: u16) -> bool {
@@ -20,13 +21,23 @@ impl App {
             return false;
         }
 
-        if !drag.moved && split.axis_pos(column, row) == drag.origin {
+        if !drag.moved && split.axis().position(column, row) == drag.origin {
             return true;
         }
-        if let Some(ratio) = split.ratio_at(span, column, row) {
+        if let Some(ratio) = split.axis().ratio_at(span, column, row) {
             drag.moved = true;
             self.drag_split = Some(drag);
-            self.splits.set(split, ratio);
+            match split {
+                Divider::Fixed(split) => self.splits.set(split, ratio),
+                Divider::Custom { slot, node, .. } => {
+                    if let Some(custom) = self.workspaces.custom_mut(slot) {
+                        custom.edit(|tree| {
+                            tree.set_ratio(node.into(), ratio);
+                            true
+                        });
+                    }
+                }
+            }
         }
         true
     }
@@ -38,7 +49,15 @@ impl App {
         if !drag.moved {
             return;
         }
-        let split = drag.split;
+        let split = match drag.split {
+            Divider::Fixed(split) => split,
+            Divider::Custom { slot, .. } => {
+                if let Err(err) = self.save_layout(slot) {
+                    self.toast_error(format!("divider moved but not saved: {err}"));
+                }
+                return;
+            }
+        };
         let Some(ratio) = self.splits.get(split) else {
             return;
         };
@@ -53,7 +72,25 @@ impl App {
         }
     }
 
+    /// A custom workspace evens out its own dividers. The presets share one
+    /// set, so in any of them every preset goes back to its own layout.
     pub(in crate::tui::app) fn reset_splits(&mut self) {
+        if let WorkspaceId::Custom(slot) = self.workspace {
+            self.drag_split = None;
+            let moved = self
+                .workspaces
+                .custom_mut(slot)
+                .is_some_and(|custom| custom.edit(Tree::even_out));
+            if !moved {
+                self.toast(ToastLevel::Info, "panes are already even");
+                return;
+            }
+            match self.save_layout(slot) {
+                Ok(()) => self.toast(ToastLevel::Info, "panes evened out"),
+                Err(err) => self.toast_error(format!("panes evened out but not saved: {err}")),
+            }
+            return;
+        }
         if self.splits.is_default() {
             self.toast(ToastLevel::Info, "dividers already at defaults");
             return;
@@ -110,7 +147,7 @@ mod divider_drag_tests {
         hit.regions
             .iter()
             .find_map(|region| match region.action {
-                ui::HitAction::Divider { split: got, span } if got == split => {
+                ui::HitAction::Divider { split: got, span } if got == split.into() => {
                     Some((region.rect, span))
                 }
                 _ => None,

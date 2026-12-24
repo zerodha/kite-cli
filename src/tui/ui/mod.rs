@@ -100,29 +100,26 @@ pub fn draw(frame: &mut Frame, app: &App) {
 
 fn draw_workspace(frame: &mut Frame, body: Rect, app: &App) {
     app.workspace_body.set(body);
-    let preset = app.workspace();
+    let on_screen = app.workspace();
     let focus = app.focused_pane();
 
-    let indices: RefCell<Vec<Line<'static>>> = RefCell::new(Vec::new());
+    // The Overview sizes its Indices pane by these lines, so they are kept.
+    let indices: RefCell<Option<Vec<Line<'static>>>> = RefCell::new(None);
     let index_rows = |outer: u16| {
         let lines = dashboard::index_lines(app, outer.saturating_sub(2));
         let rows = lines.len();
-        *indices.borrow_mut() = lines;
+        *indices.borrow_mut() = Some(lines);
         rows
     };
     let content = workspace::OverviewContent {
         positions: app.positions.as_ref().map_or(0, |p| p.net.len()),
         index_rows: &index_rows,
     };
-    let resolved = workspace::resolve(
+    let resolved = app.workspaces.resolve(
+        on_screen,
         body,
-        &workspace::Request {
-            preset,
-            focused: focus,
-            maximized: app.workspaces.maximized(preset),
-            ratios: &app.splits,
-            overview: (preset == Preset::Overview).then_some(&content),
-        },
+        &app.splits,
+        (on_screen == Preset::Overview).then_some(&content),
     );
 
     if let Some(kpi) = resolved.band(workspace::Band::Kpi) {
@@ -157,13 +154,16 @@ fn draw_pane(
     app: &App,
     pane: PaneId,
     focused: bool,
-    indices: &RefCell<Vec<Line<'static>>>,
+    indices: &RefCell<Option<Vec<Line<'static>>>>,
 ) {
     match pane {
         PaneId::OverviewPositions => dashboard::draw_positions_panel(frame, area, app, focused),
         PaneId::OverviewHoldings => dashboard::draw_holdings_panel(frame, area, app, focused),
         PaneId::OverviewIndices => {
-            dashboard::render_index_panel(frame, area, indices.take(), focused);
+            let lines = indices
+                .take()
+                .unwrap_or_else(|| dashboard::index_lines(app, area.width.saturating_sub(2)));
+            dashboard::render_index_panel(frame, area, lines, focused);
         }
         PaneId::OverviewMovers => dashboard::draw_movers(frame, area, app, focused),
         PaneId::TradingWatch => views::draw_watch_list(frame, area, app, pane, focused),
@@ -181,7 +181,7 @@ fn draw_pane(
             area,
             app,
             app.watch_pane.selected(&app.watch),
-            app.workspaces.maximized(Preset::Trading) == Some(pane),
+            app.workspaces.maximized(app.workspace()) == Some(pane),
             focused,
         ),
         PaneId::TradingOrders | PaneId::OrdersBook => {

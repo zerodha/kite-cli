@@ -1,7 +1,7 @@
 use super::super::{App, ExecItem, PaletteAction, PaletteRow};
-use crate::tui::palette::Jump;
+use crate::tui::palette::{Jump, PaneCmd, WorkspaceCmd};
 use crate::tui::pane_state::ChartBinding;
-use crate::tui::workspace::{PaneId, Preset};
+use crate::tui::workspace::{Custom, PaneId, Preset, Slot, WorkspaceId, Workspaces};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuAction {
@@ -17,6 +17,11 @@ pub enum MenuAction {
     AlertHistory,
     NewSearch,
     ManageWatchlists,
+    NewWorkspace,
+    RenameWorkspace,
+    PaneRight,
+    PaneBelow,
+    PaneReplace,
     SwitchTheme,
     RefreshAll,
     Help,
@@ -39,6 +44,11 @@ impl MenuAction {
             MenuAction::AlertHistory => "Alert trigger history…",
             MenuAction::NewSearch => "Search instrument…",
             MenuAction::ManageWatchlists => "Create or switch watchlist…",
+            MenuAction::NewWorkspace => "New workspace…",
+            MenuAction::RenameWorkspace => "Rename workspace…",
+            MenuAction::PaneRight => "Add pane to the right…",
+            MenuAction::PaneBelow => "Add pane below…",
+            MenuAction::PaneReplace => "Replace pane…",
             MenuAction::SwitchTheme => "Switch theme…",
             MenuAction::RefreshAll => "Refresh",
             MenuAction::Help => "Help",
@@ -50,8 +60,57 @@ impl MenuAction {
     }
 }
 
+pub(in crate::tui::app) fn open_workspace(slot: Slot, custom: &Custom) -> ExecItem {
+    ExecItem::Workspace(WorkspaceCmd::Open {
+        slot,
+        name: custom.name().to_string(),
+        panes: custom.panes().to_vec(),
+    })
+}
+
+fn change_items(alone: bool) -> impl Iterator<Item = ExecItem> {
+    let remove = ExecItem::Pane {
+        cmd: PaneCmd::Remove,
+        shown: true,
+    };
+    [
+        ExecItem::Action(MenuAction::PaneRight),
+        ExecItem::Action(MenuAction::PaneBelow),
+        ExecItem::Action(MenuAction::PaneReplace),
+    ]
+    .into_iter()
+    .chain((!alone).then_some(remove))
+    .chain([
+        ExecItem::Action(MenuAction::RenameWorkspace),
+        ExecItem::Workspace(WorkspaceCmd::Delete),
+    ])
+}
+
 impl App {
-    pub(in crate::tui::app) fn menu_rows(pane: PaneId, hidden: &[PaneId]) -> Vec<PaletteRow> {
+    /// The menu for what is on screen now.
+    pub(in crate::tui::app) fn open_menu_rows(&self) -> Vec<PaletteRow> {
+        Self::menu_rows(
+            self.focused_pane(),
+            &self.hidden_panes(),
+            &self.workspaces,
+            self.workspace,
+        )
+    }
+
+    #[cfg(test)]
+    pub(in crate::tui::app) fn preset_menu_rows(
+        pane: PaneId,
+        hidden: &[PaneId],
+    ) -> Vec<PaletteRow> {
+        Self::menu_rows(pane, hidden, &Workspaces::default(), pane.preset().into())
+    }
+
+    fn menu_rows(
+        pane: PaneId,
+        hidden: &[PaneId],
+        workspaces: &Workspaces,
+        on_screen: WorkspaceId,
+    ) -> Vec<PaletteRow> {
         const KEYS: [&str; Preset::COUNT] = ["1", "2", "3", "4", "5", "6"];
         let item = |item, key| PaletteRow::Item {
             action: PaletteAction::Execute {
@@ -89,9 +148,19 @@ impl App {
         for (preset, key) in Preset::ALL.into_iter().zip(KEYS) {
             rows.push(item(ExecItem::Jump(Jump::Workspace(preset)), Some(key)));
         }
+        for (slot, custom) in workspaces.customs() {
+            rows.push(item(open_workspace(slot, custom), Some(slot.key())));
+        }
+        rows.push(item(ExecItem::Action(MenuAction::NewWorkspace), None));
+
+        if let WorkspaceId::Custom(_) = on_screen {
+            rows.push(PaletteRow::Header("Change workspace"));
+            let alone = workspaces.panes(on_screen).len() == 1;
+            rows.extend(change_items(alone).map(|change| item(change, None)));
+        }
 
         rows.push(PaletteRow::Header("Panes"));
-        for pane in pane.preset().panes().iter().copied() {
+        for pane in workspaces.panes(on_screen).iter().copied() {
             rows.push(item(
                 ExecItem::FocusPane(pane),
                 hidden.contains(&pane).then_some("hidden"),
@@ -122,10 +191,10 @@ impl App {
                 Some("I"),
             ));
         }
-        if pane.preset() == Preset::Overview {
+        if workspaces.contains(on_screen, PaneId::OverviewMovers) {
             rows.push(item(
                 ExecItem::Action(MenuAction::CycleMoversUniverse),
-                Some("u"),
+                (pane == PaneId::OverviewMovers).then_some("u"),
             ));
         }
 
@@ -149,8 +218,8 @@ impl App {
         rows
     }
 
-    pub(in crate::tui::app) fn menu_exec_items(pane: PaneId, hidden: &[PaneId]) -> Vec<ExecItem> {
-        Self::menu_rows(pane, hidden)
+    pub(in crate::tui::app) fn menu_exec_items(&self) -> Vec<ExecItem> {
+        self.open_menu_rows()
             .into_iter()
             .filter_map(|row| row.item().cloned())
             .collect()
@@ -177,7 +246,7 @@ mod tests {
 
     #[test]
     fn menu_rows_are_grouped_and_navigable() {
-        let rows = App::menu_rows(PaneId::TradingWatch, &[]);
+        let rows = App::preset_menu_rows(PaneId::TradingWatch, &[]);
         assert!(matches!(
             rows.first(),
             Some(PaletteRow::Header("Suggested"))
@@ -214,7 +283,7 @@ mod tests {
             ]
         );
 
-        let trading = App::menu_rows(PaneId::TradingWatch, &[PaneId::TradingDepth]);
+        let trading = App::preset_menu_rows(PaneId::TradingWatch, &[PaneId::TradingDepth]);
         let panes: Vec<&'static str> = trading
             .iter()
             .filter_map(|row| match row.item() {
@@ -267,20 +336,20 @@ mod tests {
             PaneId::OrdersBook,
         ] {
             assert_eq!(
-                cycle_interval_key(&App::menu_rows(pane, &[])),
+                cycle_interval_key(&App::preset_menu_rows(pane, &[])),
                 Some("i"),
                 "{pane:?}"
             );
         }
         assert_eq!(
-            cycle_interval_key(&App::menu_rows(PaneId::PortfolioMf, &[])),
+            cycle_interval_key(&App::preset_menu_rows(PaneId::PortfolioMf, &[])),
             None
         );
     }
 
     #[test]
     fn watch_menu_offers_watchlist_management() {
-        let watch_rows = App::menu_rows(PaneId::TradingWatch, &[]);
+        let watch_rows = App::preset_menu_rows(PaneId::TradingWatch, &[]);
         let manage = |row: &PaletteRow| {
             matches!(
                 row.item(),
@@ -298,7 +367,10 @@ mod tests {
             .copied()
             .filter(|pane| *pane != PaneId::TradingWatch)
         {
-            assert!(!App::menu_rows(pane, &[]).iter().any(manage), "{pane:?}");
+            assert!(
+                !App::preset_menu_rows(pane, &[]).iter().any(manage),
+                "{pane:?}"
+            );
         }
     }
 
@@ -331,7 +403,7 @@ mod tests {
             PaneId::PortfolioHoldings,
         ] {
             assert_eq!(
-                indicator_key(&App::menu_rows(pane, &[])),
+                indicator_key(&App::preset_menu_rows(pane, &[])),
                 Some(Some("I")),
                 "{pane:?} must advertise I"
             );
@@ -345,7 +417,7 @@ mod tests {
             PaneId::InvestBids,
         ] {
             assert_eq!(
-                indicator_key(&App::menu_rows(pane, &[])),
+                indicator_key(&App::preset_menu_rows(pane, &[])),
                 None,
                 "{pane:?} has no chart, so the row must not be offered at all"
             );
@@ -372,8 +444,13 @@ mod tests {
             })
         }
         for pane in Preset::ALL.into_iter().flat_map(Preset::panes).copied() {
-            let expected = (pane.preset() == Preset::Overview).then_some(Some("u"));
-            assert_eq!(movers_key(&App::menu_rows(pane, &[])), expected, "{pane:?}");
+            let expected = (pane.preset() == Preset::Overview)
+                .then_some((pane == PaneId::OverviewMovers).then_some("u"));
+            assert_eq!(
+                movers_key(&App::preset_menu_rows(pane, &[])),
+                expected,
+                "{pane:?}"
+            );
         }
     }
 

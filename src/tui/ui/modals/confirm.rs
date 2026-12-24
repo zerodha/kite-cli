@@ -96,6 +96,12 @@ pub(in crate::tui::ui) fn confirm_footer(state: &ConfirmState) -> &'static forms
             "delete watchlist",
             Destructive
         ),
+        PendingAction::DeleteWorkspace { .. } => confirm_footer!(
+            "n/Esc keeps the workspace.",
+            "Delete workspace",
+            "delete workspace",
+            Destructive
+        ),
         PendingAction::DeleteNote { .. } => confirm_footer!(
             "n/Esc keeps the note and returns to the list.",
             "Delete locally",
@@ -212,6 +218,13 @@ fn confirm_copy(state: &ConfirmState) -> ConfirmCopy {
             subtitle: "Sent to Kite | deletes the list below",
             section: "Watchlist",
             impact: &["Deletes this list and every instrument on it from your Kite account."],
+            wide_note: None,
+        },
+        PendingAction::DeleteWorkspace { .. } => ConfirmCopy {
+            title: confirm(),
+            subtitle: "Local change | nothing is sent to Kite",
+            section: "Layout",
+            impact: &["Deletes this layout from tui.json. Your data in its panes stays."],
             wide_note: None,
         },
         PendingAction::DeleteNote { .. } => ConfirmCopy {
@@ -677,7 +690,7 @@ mod render_tests {
             );
             seen.push(primary.label);
         }
-        assert_eq!(seen.len(), 12, "every variant is covered");
+        assert_eq!(seen.len(), 13, "every variant is covered");
     }
 
     fn every_pending_action() -> Vec<PendingAction> {
@@ -717,6 +730,10 @@ mod render_tests {
             PendingAction::DeleteWatchlist {
                 watch: "1".to_string(),
                 name: "Longs".to_string(),
+            },
+            PendingAction::DeleteWorkspace {
+                slot: crate::tui::workspace::Slot::ALL[0],
+                name: "Scalping".to_string(),
             },
         ]
     }

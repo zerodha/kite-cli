@@ -1,10 +1,39 @@
+mod custom;
 mod registry;
 mod tree;
 
 use crate::tui::split::{Axis, Split, SplitRatios};
+pub use custom::{Custom, Slot, Template, Tree};
 use ratatui::layout::Rect;
-pub use registry::{Band, PaneId, Preset, Workspaces, focus_next};
-use tree::{Extent, Node, resolve_split};
+pub use registry::{Band, PaneId, Preset, WorkspaceId, Workspaces, focus_next};
+use tree::{Extent, Node, copy, resolve_split};
+
+/// A border the mouse can drag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Divider {
+    Fixed(Split),
+    /// The split numbered `node` in a custom workspace.
+    Custom {
+        slot: Slot,
+        node: u8,
+        axis: Axis,
+    },
+}
+
+impl From<Split> for Divider {
+    fn from(split: Split) -> Self {
+        Divider::Fixed(split)
+    }
+}
+
+impl Divider {
+    pub fn axis(self) -> Axis {
+        match self {
+            Divider::Fixed(split) => split.axis(),
+            Divider::Custom { axis, .. } => axis,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PaneRect {
@@ -14,7 +43,7 @@ pub struct PaneRect {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Seam {
-    pub split: Split,
+    pub split: Divider,
     pub span: Rect,
     pub first: Rect,
     pub second: Rect,
@@ -66,12 +95,79 @@ pub struct OverviewContent<'a> {
     pub index_rows: &'a dyn Fn(u16) -> usize,
 }
 
-pub struct Request<'a> {
+struct Request<'a> {
     pub preset: Preset,
     pub focused: PaneId,
     pub maximized: Option<PaneId>,
     pub ratios: &'a SplitRatios,
     pub overview: Option<&'a OverviewContent<'a>>,
+}
+
+impl Workspaces {
+    pub fn resolve(
+        &self,
+        id: WorkspaceId,
+        body: Rect,
+        ratios: &SplitRatios,
+        overview: Option<&OverviewContent<'_>>,
+    ) -> Resolved {
+        let (focused, maximized) = (self.focused(id), self.maximized(id));
+        match id {
+            WorkspaceId::Preset(preset) => resolve(
+                body,
+                &Request {
+                    preset,
+                    focused,
+                    maximized,
+                    ratios,
+                    overview,
+                },
+            ),
+            WorkspaceId::Custom(slot) => {
+                let Some(custom) = self.custom(slot) else {
+                    return finish(&[], Vec::new(), Vec::new(), Vec::new(), body);
+                };
+                let (width, height) = custom.tree().minimum();
+                let alone = maximized
+                    .or_else(|| (body.width < width || body.height < height).then_some(focused));
+                if let Some(id) = alone {
+                    let panes = vec![PaneRect { id, outer: body }];
+                    return finish(custom.panes(), panes, Vec::new(), Vec::new(), body);
+                }
+                let (mut panes, mut seams) = (Vec::new(), Vec::new());
+                resolve_split(
+                    &custom.tree().node(slot),
+                    body,
+                    ratios,
+                    &mut panes,
+                    &mut seams,
+                );
+                finish(custom.panes(), panes, Vec::new(), seams, body)
+            }
+        }
+    }
+
+    /// The layout of a workspace, to build another from.
+    pub fn tree(&self, id: WorkspaceId, ratios: &SplitRatios) -> Tree {
+        match id {
+            WorkspaceId::Preset(preset @ Preset::Overview) => {
+                let request = Request {
+                    preset,
+                    focused: preset.default_focus(),
+                    maximized: None,
+                    ratios,
+                    overview: None,
+                };
+                copy(&overview_main(Rect::default(), &request), ratios)
+            }
+            WorkspaceId::Preset(preset) => copy(&composite_tree(preset), ratios),
+            WorkspaceId::Custom(slot) => self
+                .custom(slot)
+                .map_or(Tree::Pane(PaneId::TradingWatch), |custom| {
+                    custom.tree().clone()
+                }),
+        }
+    }
 }
 
 const COMPACT_BODY_HEIGHT: u16 = 28;
@@ -90,13 +186,13 @@ const POSITIONS_CHROME: u16 = 5;
 
 const INDICES_CHROME: u16 = 2;
 
-pub fn resolve(body: Rect, request: &Request<'_>) -> Resolved {
+fn resolve(body: Rect, request: &Request<'_>) -> Resolved {
     let maximized = request
         .maximized
         .filter(|pane| request.preset.panes().contains(pane));
     if let Some(pane) = maximized {
         return finish(
-            request.preset,
+            request.preset.panes(),
             vec![PaneRect {
                 id: pane,
                 outer: body,
@@ -118,14 +214,13 @@ pub fn resolve(body: Rect, request: &Request<'_>) -> Resolved {
 }
 
 fn finish(
-    preset: Preset,
+    defined: &[PaneId],
     panes: Vec<PaneRect>,
     bands: Vec<(Band, Rect)>,
     seams: Vec<Seam>,
     body: Rect,
 ) -> Resolved {
-    let hidden = preset
-        .panes()
+    let hidden = defined
         .iter()
         .copied()
         .filter(|pane| !panes.iter().any(|drawn| drawn.id == *pane))
@@ -151,7 +246,7 @@ fn resolve_composite(body: Rect, request: &Request<'_>) -> Resolved {
             request.preset.default_focus()
         };
         return finish(
-            request.preset,
+            request.preset.panes(),
             vec![PaneRect {
                 id: leaf,
                 outer: body,
@@ -170,13 +265,13 @@ fn resolve_composite(body: Rect, request: &Request<'_>) -> Resolved {
         &mut panes,
         &mut seams,
     );
-    finish(request.preset, panes, Vec::new(), seams, body)
+    finish(request.preset.panes(), panes, Vec::new(), seams, body)
 }
 
 fn composite_tree(preset: Preset) -> Node {
     fn seam(split: Split, numerator: u16, denominator: u16, one: Node, two: Node) -> Node {
         Node::Split {
-            split: Some(split),
+            split: Some(split.into()),
             axis: split.axis(),
             first: Extent::Fraction {
                 numerator,
@@ -313,7 +408,7 @@ fn resolve_overview(body: Rect, request: &Request<'_>) -> Resolved {
         );
     }
 
-    finish(request.preset, panes, bands, seams, body)
+    finish(request.preset.panes(), panes, bands, seams, body)
 }
 
 fn overview_main(main: Rect, request: &Request<'_>) -> Node {
@@ -331,12 +426,12 @@ fn overview_main(main: Rect, request: &Request<'_>) -> Node {
         .map_or(0, |content| (content.index_rows)(main.width - left_w));
 
     Node::Split {
-        split: Some(Split::OverviewMain),
+        split: Some(Split::OverviewMain.into()),
         axis: Axis::Horizontal,
         first: books,
         children: (
             Box::new(Node::Split {
-                split: Some(Split::OverviewBooks),
+                split: Some(Split::OverviewBooks.into()),
                 axis: Axis::Vertical,
                 first: Extent::Content {
                     length: u16::try_from(positions)
@@ -370,8 +465,8 @@ fn overview_main(main: Rect, request: &Request<'_>) -> Node {
 #[cfg(test)]
 mod tests {
     use super::{
-        Band, Extent, OverviewContent, PaneId, Preset, Request, Resolved, Workspaces, focus_next,
-        resolve,
+        Band, Divider, Extent, OverviewContent, PaneId, Preset, Request, Resolved, Workspaces,
+        focus_next, resolve,
     };
     use crate::tui::split::{Split, SplitRatios};
     use ratatui::layout::{Constraint, Layout, Rect};
@@ -1148,16 +1243,16 @@ mod tests {
     fn the_overview_records_both_of_its_draggable_seams() {
         let area = body(120, 35);
         let resolved = resolve_overview_at(area, 2, 4, PaneId::OverviewPositions);
-        let seams: Vec<Split> = resolved.seams().iter().map(|seam| seam.split).collect();
+        let seams: Vec<Divider> = resolved.seams().iter().map(|seam| seam.split).collect();
         assert_eq!(
             seams,
-            [Split::OverviewBooks, Split::OverviewMain],
+            [Split::OverviewBooks, Split::OverviewMain].map(Divider::from),
             "innermost seam first"
         );
         let books = resolved
             .seams()
             .iter()
-            .find(|seam| seam.split == Split::OverviewBooks)
+            .find(|seam| seam.split == Split::OverviewBooks.into())
             .unwrap();
         assert_eq!(
             books.first,
@@ -1170,7 +1265,7 @@ mod tests {
         let main = resolved
             .seams()
             .iter()
-            .find(|seam| seam.split == Split::OverviewMain)
+            .find(|seam| seam.split == Split::OverviewMain.into())
             .unwrap();
         assert_eq!(
             main.span,

@@ -151,15 +151,13 @@ impl App {
             KeyCode::Char('`') => self.open_workspace_picker(),
 
             KeyCode::Char(c) if c.is_ascii_digit() => {
-                if let Some(preset) = Preset::from_key(c) {
-                    self.switch_workspace(preset);
-                }
+                self.switch_to_key(c);
             }
 
             KeyCode::Tab => self.cycle_pane(1),
             KeyCode::BackTab => self.cycle_pane(-1),
-            KeyCode::Right => self.switch_workspace(self.workspace.cycle(1)),
-            KeyCode::Left => self.switch_workspace(self.workspace.cycle(-1)),
+            KeyCode::Right => self.switch_workspace(self.workspaces.cycle(self.workspace, 1)),
+            KeyCode::Left => self.switch_workspace(self.workspaces.cycle(self.workspace, -1)),
 
             KeyCode::Char('z') => self.toggle_maximize(),
 

@@ -10,8 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 use std::time::Duration;
 
+mod custom_workspaces;
 mod workspace;
 
+pub use custom_workspaces::{
+    create_custom_workspace, delete_custom_workspace, save_custom_workspace,
+};
 pub use workspace::{save_workspace_focus, save_workspace_preferences};
 
 const MIN_POLL: u64 = 2;
@@ -544,6 +548,7 @@ pub struct Settings {
     #[serde(default, deserialize_with = "split_entries")]
     pub splits: HashMap<String, f32>,
     pub workspaces: Option<serde_json::Value>,
+    pub custom_workspaces: Option<serde_json::Value>,
     pub update_check: Option<bool>,
 }
 

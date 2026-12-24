@@ -21,6 +21,7 @@ mod panes;
 mod reconcile;
 mod state;
 mod subscriptions;
+mod workspaces;
 
 use crate::cli::StreamMode;
 use crate::positions::{PositionGrouping, PositionGroups};
@@ -41,13 +42,15 @@ use crate::tui::pane_state::{self, ChartPane};
 use crate::tui::pane_state::{ChartBinding, ChartId};
 use crate::tui::price_trail::PriceTrails;
 use crate::tui::settings;
-use crate::tui::split::{Split, SplitRatios};
+use crate::tui::split::SplitRatios;
 #[cfg(test)]
 use crate::tui::ticket::PendingAction;
 #[cfg(test)]
 use crate::tui::ticket::TicketField;
 use crate::tui::ui;
-use crate::tui::workspace::{PaneId, Preset, Workspaces};
+#[cfg(test)]
+use crate::tui::workspace::Preset;
+use crate::tui::workspace::{Divider, PaneId, WorkspaceId, Workspaces};
 use charts::now_epoch;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 #[cfg(test)]
@@ -103,6 +106,7 @@ pub const FLASH_TTL: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ChartPanel {
+    workspace: WorkspaceId,
     pane: PaneId,
 
     focused: PaneId,
@@ -202,7 +206,7 @@ pub struct ChartHover {
 
 #[derive(Debug, Clone, Copy)]
 struct SplitDrag {
-    split: Split,
+    split: Divider,
     span: ratatui::layout::Rect,
 
     origin: u16,
@@ -216,7 +220,7 @@ pub const SESSION_EXPIRED: &str = "access token expired";
     reason = "flags govern independent session, chart, fetch and action state"
 )]
 pub struct App {
-    workspace: Preset,
+    workspace: WorkspaceId,
 
     pub workspaces: Workspaces,
 

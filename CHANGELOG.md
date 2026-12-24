@@ -5,12 +5,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Build your own TUI workspaces. `:workspace new NAME` starts one from the panes on screen or from a template (Trade, Invest, Scalper, Simple, Blank), and puts it on `7`, `8` or `9`. Add, move, replace and remove its panes from `Ctrl-K`, or with `:pane right NAME`, `below`, `replace` and `remove`. Layouts are saved in `tui.json`.
+
 ### Changed
 
 - Commands and TUI searches that use the instrument master are much faster. Kite CLI keeps a compact copy, `instruments.bin` (about 15 MB), next to `instruments.json` instead of parsing 100 MB of JSON each time: `kite market search` is 10 to 30 times faster.
 - The daily instrument download takes about 1 second on a busy machine, where it could take 5 seconds or more.
 - TUI charts draw candle bodies to an eighth of a row. Every price used to round to a whole row, so bodies looked too tall and small moves looked alike.
 - A TUI chart loads as soon as you select another row. It always waited 300 ms; now it waits only while you move quickly through a list.
+
+### Fixed
+
+- Zooming the Overview's Indices pane shows its rows. It was empty.
 
 ## [0.2.11] - 2026-12-24
 

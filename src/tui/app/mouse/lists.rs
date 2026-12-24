@@ -65,8 +65,9 @@ impl App {
             }
 
             ui::HitList::WorkspacePicker => {
+                let count = self.workspaces.ids().len();
                 if let Some(Modal::WorkspacePicker(state)) = self.modals.last_mut() {
-                    state.selected = index.min(crate::tui::workspace::Preset::COUNT - 1);
+                    state.selected = index.min(count - 1);
                 }
             }
             ui::HitList::EventLog => {
@@ -219,7 +220,7 @@ pub(in crate::tui::app) mod tests {
                     offset: 0,
                 }
         });
-        app.focus_pane_for_test(app.workspace().default_focus());
+        app.focus_pane_for_test(app.workspaces.panes(app.workspace())[0]);
         click(&mut app, W, H, rows.rect.x + 4, rows.rect.y + 1 + 4);
         assert_eq!(app.pane_row(pane), 0, "blank space is not a record");
         assert_eq!(app.focused_pane(), pane, "but it focuses the pane");

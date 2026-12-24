@@ -64,7 +64,7 @@ impl App {
 
     pub(in crate::tui::app) fn ensure_chain(&mut self) {
         let mut rebuilt = false;
-        for pane in self.workspace.panes().iter().copied() {
+        for pane in self.workspaces.panes(self.workspace).to_vec() {
             if self
                 .chain_pane_of(pane)
                 .is_some_and(|instance| instance.chain().is_none())
@@ -229,7 +229,7 @@ impl App {
 
     pub(in crate::tui::app) fn recenter_chain(&mut self) {
         let mut moved = false;
-        for pane in self.workspace.panes().iter().copied() {
+        for pane in self.workspaces.panes(self.workspace).to_vec() {
             let Some(spot) = self
                 .chain_pane_of(pane)
                 .and_then(pane_state::ChainPane::spot_token)
@@ -352,6 +352,32 @@ mod tests {
                 .insert(SeriesKey::new(token, ChartInterval::M5), bars);
         }
         app
+    }
+
+    #[tokio::test]
+    async fn a_custom_workspace_streams_and_draws_the_chain_as_the_preset_does() {
+        use crate::tui::workspace::{Custom, Slot, Template, WorkspaceId};
+        let mut app = priced_workspace();
+        let preset = app.desired_subscriptions();
+        assert!(preset.contains_key(&1000) && preset.contains_key(&2005));
+        let tree = app.workspaces.tree(app.workspace(), &app.splits);
+        app.workspaces
+            .set_custom(Slot::ALL[0], Custom::new("Copy".into(), tree));
+        app.switch_workspace(WorkspaceId::Custom(Slot::ALL[0]));
+        assert_eq!(app.desired_subscriptions(), preset);
+
+        let scalper = Template::Scalper.tree().expect("Scalper has a layout");
+        app.workspaces
+            .set_custom(Slot::ALL[1], Custom::new("Scalper".into(), scalper));
+        app.switch_workspace(WorkspaceId::Custom(Slot::ALL[1]));
+        app.on_key(char_key('l'));
+        let text = screen(&app, 160, 45);
+        assert!(text.contains("Leg chart | NFO:NIFTY24000PE | 5m"), "{text}");
+        assert!(text.contains("Open orders"), "{text}");
+        assert!(app.desired_subscriptions().contains_key(&2000));
+
+        app.switch_workspace(Preset::Overview);
+        assert!(!app.desired_subscriptions().contains_key(&2000));
     }
 
     #[test]

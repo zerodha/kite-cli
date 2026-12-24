@@ -6,6 +6,27 @@ pub enum Axis {
     Vertical,
 }
 
+impl Axis {
+    pub fn ratio_at(self, span: Rect, column: u16, row: u16) -> Option<f32> {
+        let (start, total, pos) = match self {
+            Axis::Horizontal => (span.x, span.width, column),
+            Axis::Vertical => (span.y, span.height, row),
+        };
+        if total == 0 {
+            return None;
+        }
+        let first = pos.saturating_sub(start).saturating_add(1).min(total);
+        Some(f32::from(first) / f32::from(total))
+    }
+
+    pub fn position(self, column: u16, row: u16) -> u16 {
+        match self {
+            Axis::Horizontal => column,
+            Axis::Vertical => row,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Split {
     ChartRight,
@@ -94,25 +115,6 @@ impl Split {
             Split::DerivativesRoot => (CHAIN_MIN_W, CHART_MIN_W),
             Split::OrdersRoot => (ORDERS_MIN_W, BOOK_MIN_W),
             Split::PortfolioLeft | Split::OrdersRight => (BOOK_MIN_H, BOOK_MIN_H),
-        }
-    }
-
-    pub fn ratio_at(self, span: Rect, column: u16, row: u16) -> Option<f32> {
-        let (start, total, pos) = match self.axis() {
-            Axis::Horizontal => (span.x, span.width, column),
-            Axis::Vertical => (span.y, span.height, row),
-        };
-        if total == 0 {
-            return None;
-        }
-        let first = pos.saturating_sub(start).saturating_add(1).min(total);
-        Some(f32::from(first) / f32::from(total))
-    }
-
-    pub fn axis_pos(self, column: u16, row: u16) -> u16 {
-        match self.axis() {
-            Axis::Horizontal => column,
-            Axis::Vertical => row,
         }
     }
 
@@ -248,12 +250,14 @@ mod tests {
             height: 40,
         };
         assert_eq!(Split::ChartRight.axis(), Axis::Horizontal);
-        assert_eq!(Split::ChartRight.ratio_at(span, 59, 20), Some(0.5));
-        assert_eq!(Split::ChartBottom.ratio_at(span, 60, 23), Some(0.5));
-        assert_eq!(Split::ChartRight.ratio_at(span, 0, 20), Some(0.01));
-        assert_eq!(Split::ChartRight.ratio_at(span, 500, 20), Some(1.0));
+        assert_eq!(Split::ChartRight.axis().ratio_at(span, 59, 20), Some(0.5));
+        assert_eq!(Split::ChartBottom.axis().ratio_at(span, 60, 23), Some(0.5));
+        assert_eq!(Split::ChartRight.axis().ratio_at(span, 0, 20), Some(0.01));
+        assert_eq!(Split::ChartRight.axis().ratio_at(span, 500, 20), Some(1.0));
         assert_eq!(
-            Split::ChartRight.ratio_at(Rect::new(0, 0, 0, 10), 0, 0),
+            Split::ChartRight
+                .axis()
+                .ratio_at(Rect::new(0, 0, 0, 10), 0, 0),
             None
         );
     }

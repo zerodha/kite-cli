@@ -782,13 +782,19 @@ pub enum PendingAction {
         watch: String,
         name: String,
     },
+    DeleteWorkspace {
+        slot: crate::tui::workspace::Slot,
+        name: String,
+    },
 }
 
 impl PendingAction {
     pub fn effect(&self) -> ConfirmEffect {
         match self {
             Self::Logout => ConfirmEffect::Logout,
-            Self::DeleteNote { .. } | Self::DiscardAlertDraft => ConfirmEffect::Local,
+            Self::DeleteNote { .. } | Self::DeleteWorkspace { .. } | Self::DiscardAlertDraft => {
+                ConfirmEffect::Local
+            }
             Self::Place { .. }
             | Self::Modify { .. }
             | Self::ConvertPosition { .. }

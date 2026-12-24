@@ -3,7 +3,7 @@ use crate::app::release::Version;
 use crate::tui::app::App;
 use crate::tui::event::WsState;
 use crate::tui::format;
-use crate::tui::workspace::Preset;
+use crate::tui::workspace::{WorkspaceId, Workspaces};
 
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
@@ -36,7 +36,8 @@ enum Piece {
     MoreLeft,
     MoreRight,
     Tab {
-        target: Preset,
+        target: WorkspaceId,
+        title: String,
         key: Option<char>,
         active: bool,
     },
@@ -50,9 +51,7 @@ impl Piece {
             Piece::Gap => format::display_width(TAB_GAP),
             Piece::MoreLeft => format::display_width(MORE_LEFT),
             Piece::MoreRight => format::display_width(MORE_RIGHT),
-            Piece::Tab { target, key, .. } => {
-                format::display_width(target.title()) + key.map_or(0, |_| 2)
-            }
+            Piece::Tab { title, key, .. } => format::display_width(title) + key.map_or(0, |_| 2),
         };
         u16::try_from(cells).unwrap_or(u16::MAX)
     }
@@ -60,18 +59,21 @@ impl Piece {
 
 fn tab_pieces(
     range: std::ops::Range<usize>,
-    active: Preset,
+    workspaces: &Workspaces,
+    active: WorkspaceId,
     applied: &[Squeeze],
     pieces: &mut Vec<Piece>,
 ) {
     let keys = !applied.contains(&Squeeze::Keys);
+    let ids = workspaces.ids();
     for idx in range.clone() {
-        let target = Preset::ALL[idx];
+        let target = ids[idx];
         if idx > range.start {
             pieces.push(Piece::Gap);
         }
         pieces.push(Piece::Tab {
             target,
+            title: workspaces.title(target).to_string(),
             key: keys.then(|| target.key()),
             active: target == active,
         });
@@ -82,9 +84,10 @@ fn pieces_width(pieces: &[Piece]) -> u16 {
     pieces.iter().map(Piece::width).sum()
 }
 
-fn strip_pieces(active: Preset, width: u16) -> Vec<Piece> {
+fn strip_pieces(workspaces: &Workspaces, active: WorkspaceId, width: u16) -> Vec<Piece> {
     let budget = width.saturating_sub(STATUS_FLOOR);
-    let count = Preset::ALL.len();
+    let ids = workspaces.ids();
+    let count = ids.len();
     for level in 0..=SQUEEZES.len() {
         let applied = &SQUEEZES[..level];
         let mut pieces = Vec::new();
@@ -92,7 +95,7 @@ fn strip_pieces(active: Preset, width: u16) -> Vec<Piece> {
             pieces.push(Piece::Brand);
         }
         pieces.push(Piece::Edge);
-        tab_pieces(0..count, active, applied, &mut pieces);
+        tab_pieces(0..count, workspaces, active, applied, &mut pieces);
         if pieces_width(&pieces) <= budget {
             return pieces;
         }
@@ -100,16 +103,13 @@ fn strip_pieces(active: Preset, width: u16) -> Vec<Piece> {
 
     let window = |lo: usize, hi: usize| {
         let mut pieces = vec![if lo > 0 { Piece::MoreLeft } else { Piece::Edge }];
-        tab_pieces(lo..hi, active, &SQUEEZES, &mut pieces);
+        tab_pieces(lo..hi, workspaces, active, &SQUEEZES, &mut pieces);
         if hi < count {
             pieces.push(Piece::MoreRight);
         }
         pieces
     };
-    let at = Preset::ALL
-        .iter()
-        .position(|preset| *preset == active)
-        .unwrap_or(0);
+    let at = ids.iter().position(|id| *id == active).unwrap_or(0);
     let (mut lo, mut hi) = (at, at + 1);
     if pieces_width(&window(lo, hi)) > budget {
         return Vec::new();
@@ -214,7 +214,7 @@ fn active_label_style() -> Style {
 pub(super) fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
     let mut spans = Vec::new();
     let mut x = area.x;
-    for piece in strip_pieces(app.workspace(), area.width) {
+    for piece in strip_pieces(&app.workspaces, app.workspace(), area.width) {
         let width = piece.width();
         match piece {
             Piece::Brand => spans.push(Span::styled(BRAND, format::bold().fg(format::accent()))),
@@ -224,6 +224,7 @@ pub(super) fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
             Piece::MoreRight => spans.push(Span::styled(MORE_RIGHT, format::dim())),
             Piece::Tab {
                 target,
+                title,
                 key,
                 active,
             } => {
@@ -239,7 +240,7 @@ pub(super) fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
                     ));
                     spans.push(Span::styled(" ", style));
                 }
-                spans.push(Span::styled(target.title(), style));
+                spans.push(Span::styled(title, style));
                 app.hit.borrow_mut().push(
                     Rect {
                         x,
@@ -291,7 +292,7 @@ mod tests {
     use crate::tui::settings::{self, Theme};
     use crate::tui::ui::HitAction;
     use crate::tui::ui::chrome_tests::{FIXTURE_NOW, FIXTURE_UPTIME, root_buffer, row, test_app};
-    use crate::tui::workspace::Preset;
+    use crate::tui::workspace::{Custom, PaneId, Preset, Slot, Tree, WorkspaceId};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use ratatui::buffer::Buffer;
@@ -528,7 +529,7 @@ mod tests {
         terminal
             .draw(|frame| {
                 draw_header(frame, frame.area(), app);
-                let strip = pieces_width(&strip_pieces(app.workspace(), width));
+                let strip = pieces_width(&strip_pieces(&app.workspaces, app.workspace(), width));
                 let status_area = Rect {
                     x: strip,
                     y: 0,
@@ -555,7 +556,7 @@ mod tests {
         row(terminal.backend().buffer(), 0)
     }
 
-    fn drawn_tabs(app: &App, width: u16) -> (Buffer, Vec<(Preset, Rect, String)>) {
+    fn drawn_tabs(app: &App, width: u16) -> (Buffer, Vec<(WorkspaceId, Rect, String)>) {
         app.hit.borrow_mut().invalidate();
         let mut terminal = Terminal::new(TestBackend::new(width, 1)).unwrap();
         terminal
@@ -580,11 +581,37 @@ mod tests {
         (buffer, tabs)
     }
 
-    fn spellings(preset: Preset) -> Vec<String> {
-        vec![
-            preset.title().to_string(),
-            format!("{} {}", preset.key(), preset.title()),
-        ]
+    fn spellings(app: &App, id: WorkspaceId) -> [String; 2] {
+        let title = app.workspaces.title(id);
+        [title.to_string(), format!("{} {title}", id.key())]
+    }
+
+    #[test]
+    fn custom_workspaces_follow_the_presets_on_the_strip() {
+        let _guard = settings::theme_guard(Theme::DEFAULT);
+        let mut app = test_app();
+        for slot in Slot::ALL {
+            let tree = Tree::Pane(PaneId::TradingWatch);
+            let name = format!("My list {}", slot.key());
+            app.workspaces.set_custom(slot, Custom::new(name, tree));
+        }
+        for width in [200u16, 120, 80, 40] {
+            for active in app.workspaces.ids() {
+                app.set_workspace(active);
+                let (_, tabs) = drawn_tabs(&app, width);
+                let targets: Vec<WorkspaceId> = tabs.iter().map(|(id, ..)| *id).collect();
+                assert!(
+                    targets.contains(&active),
+                    "{active:?} is off {width} columns"
+                );
+                if width == 200 {
+                    assert_eq!(targets, app.workspaces.ids());
+                }
+                for (id, _, text) in &tabs {
+                    assert!(spellings(&app, *id).contains(text), "{id:?} drew {text:?}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -595,21 +622,24 @@ mod tests {
             for active in Preset::ALL {
                 app.set_workspace(active);
                 let (buffer, tabs) = drawn_tabs(&app, width);
-                let targets: Vec<Preset> = tabs.iter().map(|(preset, ..)| *preset).collect();
+                let targets: Vec<WorkspaceId> = tabs.iter().map(|(preset, ..)| *preset).collect();
                 if width >= 80 {
                     assert_eq!(targets, Preset::ALL, "width {width} lost a tab");
                 } else {
                     let start = Preset::ALL
                         .iter()
-                        .position(|preset| *preset == targets[0])
+                        .position(|preset| targets[0] == *preset)
                         .unwrap();
                     assert_eq!(targets, Preset::ALL[start..start + targets.len()]);
-                    assert!(targets.contains(&active), "{active:?} is off the strip");
+                    assert!(
+                        targets.contains(&active.into()),
+                        "{active:?} is off the strip"
+                    );
                     assert!(targets.len() > 1, "width {width} kept no neighbour");
                 }
                 for (preset, rect, text) in &tabs {
                     assert!(
-                        spellings(*preset).contains(text),
+                        spellings(&app, *preset).contains(text),
                         "width {width}: {preset:?} drew {text:?}"
                     );
                     for x in [rect.x - 1, rect.right()] {

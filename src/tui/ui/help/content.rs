@@ -48,13 +48,13 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 "Getting around",
                 vec![
                     b(
-                        "1-6",
-                        "the six workspaces, in strip order: Overview, Trading, Portfolio, Option Chain, Orders, IPO & Bids",
+                        "1-9",
+                        "the workspaces, in strip order: Overview, Trading, Portfolio, Option Chain, Orders, IPO & Bids, then the ones you made",
                     ),
                     b("← / →", "previous / next workspace"),
                     b(
                         "`",
-                        "workspace picker: every workspace with its number key and its panes",
+                        "workspace picker: every workspace, its number key and its panes; n makes one",
                     ),
                     b("Tab / Shift-Tab", "next / previous pane of the workspace"),
                     b(
@@ -81,9 +81,14 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                         "Ctrl-K",
                         "commands, the browsable action menu, which also lists every workspace and every pane of the one on screen",
                     ),
+                    b(":workspace NAME", "switch workspace by name"),
                     b(
-                        ":workspace NAME",
-                        "switch workspace by name: Overview, Trading, Portfolio, Option Chain, Orders or IPO & Bids",
+                        ":workspace new NAME",
+                        "make your own workspace; rename NAME and delete change the one on screen",
+                    ),
+                    b(
+                        ":pane right NAME",
+                        "in a workspace you made: add a pane; also below, replace and remove",
                     ),
                     b("Tab", "in the palette: complete, never run"),
                     b("r", "refresh account data"),
@@ -438,7 +443,7 @@ fn seam_group() -> HelpGroup {
             ),
             b(
                 "=",
-                "put every dragged divider back where the preset had it",
+                "put every dragged divider back · in a workspace you made, give both sides of each the same space",
             ),
         ],
     )
@@ -832,7 +837,7 @@ mod tests {
             .map(|(k, _)| *k)
             .collect();
         for req in [
-            "1-6",
+            "1-9",
             "← / →",
             "Tab / Shift-Tab",
             "z",

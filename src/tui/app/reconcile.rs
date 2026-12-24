@@ -79,13 +79,16 @@ impl App {
     }
 
     pub(in crate::tui::app) fn links_read(&self, source: PaneId) -> bool {
-        self.workspace.panes().iter().any(|pane| match pane {
-            PaneId::TradingDepth => source == PaneId::TradingWatch,
-            _ if pane.is_chart() => self
-                .chart_of(*pane)
-                .is_some_and(|chart| chart.binding().source() == Some(source)),
-            _ => false,
-        })
+        self.workspaces
+            .panes(self.workspace)
+            .iter()
+            .any(|pane| match pane {
+                PaneId::TradingDepth => source == PaneId::TradingWatch,
+                _ if pane.is_chart() => self
+                    .chart_of(*pane)
+                    .is_some_and(|chart| chart.binding().source() == Some(source)),
+                _ => false,
+            })
     }
 
     pub(in crate::tui::app) fn reconcile_book(&mut self, book: Book) {

@@ -36,20 +36,26 @@ impl App {
 
         let account = watch.account().to_string();
         let remembered = settings.workspace_preferences(&account);
-        let workspace = remembered.active.unwrap_or(Preset::Overview);
         let mut workspaces = Workspaces::default();
-        for preset in Preset::ALL {
+        for (slot, custom) in settings.custom_workspaces() {
+            workspaces.set_custom(slot, custom);
+        }
+        let workspace = remembered
+            .active
+            .filter(|id| workspaces.exists(*id))
+            .unwrap_or(Preset::Overview.into());
+        for id in workspaces.ids() {
             let focused = remembered
                 .focused
                 .iter()
-                .find(|(saved, _)| *saved == preset)
+                .find(|(saved, _)| *saved == id)
                 .map(|(_, pane)| *pane);
             let maximized = remembered
                 .maximized
                 .iter()
-                .find(|(saved, _)| *saved == preset)
+                .find(|(saved, _)| *saved == id)
                 .map(|(_, pane)| *pane);
-            workspaces.restore(preset, focused, maximized);
+            workspaces.restore(id, focused, maximized);
         }
         let (interval, volume, indicator) = (
             settings.chart_interval().unwrap_or(ChartInterval::M5),
@@ -292,11 +298,11 @@ mod workspace_persistence_tests {
         let saved = settings::from_json(&std::fs::read_to_string(&path).expect("read"));
         assert_eq!(
             saved.workspace_preferences("AB1234").active,
-            Some(Preset::Portfolio)
+            Some(Preset::Portfolio.into())
         );
         assert_eq!(
             saved.workspace_preferences("CD5678").active,
-            Some(Preset::Derivatives),
+            Some(Preset::Derivatives.into()),
             "the other account's workspace is untouched"
         );
     }
@@ -358,10 +364,11 @@ mod workspace_persistence_tests {
             hit.regions
                 .iter()
                 .find_map(|region| match region.action {
-                    crate::tui::ui::HitAction::Divider {
-                        split: Split::TradingRoot,
-                        span,
-                    } => Some((region.rect, span)),
+                    crate::tui::ui::HitAction::Divider { split, span }
+                        if split == Split::TradingRoot.into() =>
+                    {
+                        Some((region.rect, span))
+                    }
                     _ => None,
                 })
                 .expect("the seam recorded its divider")
@@ -412,7 +419,7 @@ mod workspace_persistence_tests {
         let saved = settings::from_json(&std::fs::read_to_string(&path).expect("read"));
         assert_eq!(
             saved.workspace_preferences("AB1234").active,
-            Some(Preset::Trading)
+            Some(Preset::Trading.into())
         );
 
         app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
@@ -420,7 +427,7 @@ mod workspace_persistence_tests {
         let saved = settings::from_json(&std::fs::read_to_string(&path).expect("read"));
         assert_eq!(
             saved.workspace_preferences("AB1234").focused,
-            vec![(Preset::Trading, PaneId::TradingChart)]
+            vec![(Preset::Trading.into(), PaneId::TradingChart)]
         );
 
         let before = std::fs::read_to_string(&path).expect("read");

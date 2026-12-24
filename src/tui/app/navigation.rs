@@ -1,12 +1,16 @@
+use super::ToastLevel;
 use super::panes::holdings::holding_key;
 use super::panes::positions::position_key;
 use super::{App, Modal};
 use crate::tui::settings;
-use crate::tui::workspace::{self, PaneId, Preset};
+use crate::tui::workspace::{self, PaneId, WorkspaceId};
 
 impl App {
+    /// Opens a pane where it is, or in the preset that has it.
     pub(in crate::tui::app) fn show_pane(&mut self, pane: PaneId) {
-        self.switch_workspace(pane.preset());
+        if !self.workspaces.contains(self.workspace, pane) {
+            self.switch_workspace(pane.preset());
+        }
         if self
             .workspaces
             .maximized(self.workspace)
@@ -28,14 +32,14 @@ impl App {
         self.workspaces.toggle_maximize(self.workspace, pane);
     }
 
-    pub fn workspace(&self) -> Preset {
+    pub fn workspace(&self) -> WorkspaceId {
         self.workspace
     }
 
     #[cfg(test)]
-    pub fn set_workspace(&mut self, preset: Preset) {
+    pub fn set_workspace(&mut self, workspace: impl Into<WorkspaceId>) {
         self.workspaces.clear_maximize(self.workspace);
-        self.workspace = preset;
+        self.workspace = workspace.into();
 
         self.refresh_linked_charts();
     }
@@ -45,8 +49,21 @@ impl App {
         self.focus_pane(pane);
     }
 
-    pub(in crate::tui::app) fn switch_workspace(&mut self, preset: Preset) {
-        if self.workspace == preset {
+    /// Opens the workspace on a number key, if the key has one.
+    pub(in crate::tui::app) fn switch_to_key(&mut self, key: char) {
+        match WorkspaceId::from_key(key) {
+            Some(id) if self.workspaces.exists(id) => self.switch_workspace(id),
+            Some(_) => self.toast(
+                ToastLevel::Info,
+                format!("no workspace on {key} yet, :workspace new NAME makes one"),
+            ),
+            None => {}
+        }
+    }
+
+    pub(in crate::tui::app) fn switch_workspace(&mut self, workspace: impl Into<WorkspaceId>) {
+        let workspace = workspace.into();
+        if self.workspace == workspace {
             return;
         }
 
@@ -54,21 +71,24 @@ impl App {
         if self.workspaces.clear_maximize(self.workspace) {
             self.remember_workspace_focus();
         }
-        self.workspace = preset;
+        self.workspace = workspace;
         self.remember_workspace();
+        self.load_workspace();
+    }
+
+    /// Asks Kite for what the panes on screen need.
+    pub(in crate::tui::app) fn load_workspace(&mut self) {
         self.clear_chart_cursors();
         self.sync_subscriptions();
         if self.draws_a_chart() {
             self.ensure_candles(true);
         }
-        if preset
-            .panes()
-            .iter()
-            .any(|pane| self.chain_pane_of(*pane).is_some())
-        {
+        let panes = self.workspaces.panes(self.workspace);
+        let bids = panes.contains(&PaneId::InvestBids);
+        if panes.iter().any(|pane| self.chain_pane_of(*pane).is_some()) {
             self.ensure_chain();
         }
-        if preset == Preset::Invest {
+        if bids {
             self.refresh_bids();
         }
 
@@ -106,7 +126,7 @@ impl App {
         }
     }
 
-    fn remember_workspace_focus(&mut self) {
+    pub(in crate::tui::app) fn remember_workspace_focus(&mut self) {
         let Some(path) = self.settings_file() else {
             return;
         };
@@ -128,7 +148,7 @@ impl App {
         let order = if self.workspaces.maximized(self.workspace).is_some() {
             std::slice::from_ref(&focused)
         } else {
-            self.workspace.panes()
+            self.workspaces.panes(self.workspace)
         };
         let next = workspace::focus_next(order, focused, delta);
         self.focus_pane(next);
@@ -139,19 +159,12 @@ impl App {
     pub(in crate::tui::app) fn pane_is_visible(&self, pane: PaneId) -> bool {
         let body = self.workspace_body.get();
         !body.is_empty()
-            && self.workspace.panes().contains(&pane)
-            && workspace::resolve(
-                body,
-                &workspace::Request {
-                    preset: self.workspace,
-                    focused: self.focused_pane(),
-                    maximized: self.workspaces.maximized(self.workspace),
-                    ratios: &self.splits,
-                    overview: None,
-                },
-            )
-            .rect(pane)
-            .is_some()
+            && self.workspaces.contains(self.workspace, pane)
+            && self
+                .workspaces
+                .resolve(self.workspace, body, &self.splits, None)
+                .rect(pane)
+                .is_some()
     }
 
     pub(in crate::tui::app) fn hidden_panes(&self) -> Vec<PaneId> {
@@ -171,21 +184,18 @@ impl App {
 
     pub(in crate::tui::app) fn focus_or_zoom(&mut self, pane: PaneId) {
         self.focus_pane(pane);
-        if self.hidden_panes().contains(&pane) && self.workspace.panes().contains(&pane) {
+        if self.hidden_panes().contains(&pane) && self.workspaces.contains(self.workspace, pane) {
             self.workspaces.toggle_maximize(self.workspace, pane);
             self.remember_workspace_focus();
         }
         self.hit.borrow_mut().invalidate();
     }
 
-    pub(in crate::tui::app) fn workspace_context(query: &str) -> String {
+    pub(in crate::tui::app) fn workspace_context(&self, query: &str) -> String {
         if query.is_empty() {
             return crate::tui::palette::WORKSPACE_SYNTAX.to_string();
         }
-        if crate::tui::palette::workspace_matches(query)
-            .next()
-            .is_none()
-        {
+        if self.workspaces_named(query).is_empty() {
             format!("No workspace named {query}")
         } else {
             "Tab completes the name · Enter switches".to_string()
@@ -202,7 +212,12 @@ impl App {
     }
 
     /// Moves to another pane of this workspace, taking the zoom along.
+    /// A workspace without the pane gives way to the one that has it.
     pub(in crate::tui::app) fn swap_to(&mut self, pane: PaneId) {
+        if !self.workspaces.contains(self.workspace, pane) {
+            self.show_pane(pane);
+            return;
+        }
         self.focus_pane(pane);
         if self.focused_pane() != pane {
             self.workspaces.toggle_maximize(self.workspace, pane);

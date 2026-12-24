@@ -1,5 +1,5 @@
 use super::{Settings, read_document, set_paths};
-use crate::tui::workspace::{PaneId, Preset};
+use crate::tui::workspace::{PaneId, WorkspaceId};
 use std::path::Path;
 
 const WORKSPACES_VERSION: u64 = 2;
@@ -63,9 +63,9 @@ const WORKSPACES_KEY: &str = "workspaces";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkspacePreferences {
-    pub active: Option<Preset>,
-    pub focused: Vec<(Preset, PaneId)>,
-    pub maximized: Vec<(Preset, PaneId)>,
+    pub active: Option<WorkspaceId>,
+    pub focused: Vec<(WorkspaceId, PaneId)>,
+    pub maximized: Vec<(WorkspaceId, PaneId)>,
 }
 
 impl Settings {
@@ -104,22 +104,27 @@ impl Settings {
         prefs.active = account
             .get("active")
             .and_then(serde_json::Value::as_str)
-            .and_then(Preset::from_config_token);
-        prefs.focused = panes_by_preset(account.get("focused"));
-        prefs.maximized = panes_by_preset(account.get("maximized"));
+            .and_then(WorkspaceId::from_config_token);
+        prefs.focused = panes_by_workspace(account.get("focused"));
+        prefs.maximized = panes_by_workspace(account.get("maximized"));
         prefs
     }
 }
 
-fn panes_by_preset(raw: Option<&serde_json::Value>) -> Vec<(Preset, PaneId)> {
+fn panes_by_workspace(raw: Option<&serde_json::Value>) -> Vec<(WorkspaceId, PaneId)> {
     let Some(map) = raw.and_then(serde_json::Value::as_object) else {
         return Vec::new();
     };
     map.iter()
         .filter_map(|(workspace, pane)| {
-            let preset = Preset::from_config_token(workspace)?;
-            let pane = PaneId::from_config_token(preset, pane.as_str()?)?;
-            Some((preset, pane))
+            let workspace = WorkspaceId::from_config_token(workspace)?;
+            let pane = PaneId::from_token(pane.as_str()?)?;
+            let known = match workspace {
+                WorkspaceId::Preset(preset) => preset.panes().contains(&pane),
+                // Its layout is read separately and checks this itself.
+                WorkspaceId::Custom(_) => true,
+            };
+            known.then_some((workspace, pane))
         })
         .collect()
 }
@@ -127,7 +132,7 @@ fn panes_by_preset(raw: Option<&serde_json::Value>) -> Vec<(Preset, PaneId)> {
 pub fn save_workspace_preferences(
     path: &Path,
     user_id: &str,
-    workspace: Preset,
+    workspace: WorkspaceId,
 ) -> Result<(), String> {
     save_workspace_settings_at(
         path,
@@ -141,7 +146,7 @@ pub fn save_workspace_preferences(
 pub fn save_workspace_focus(
     path: &Path,
     user_id: &str,
-    workspace: Preset,
+    workspace: WorkspaceId,
     focused: PaneId,
     maximized: Option<PaneId>,
 ) -> Result<(), String> {
@@ -291,12 +296,12 @@ mod tests {
         );
         assert_eq!(
             prefs.focused,
-            vec![(Preset::Trading, PaneId::TradingOrders)],
+            vec![(Preset::Trading.into(), PaneId::TradingOrders)],
             "only the entry naming a pane its own workspace draws survives"
         );
         assert_eq!(
             prefs.maximized,
-            vec![(Preset::Trading, PaneId::TradingChart)]
+            vec![(Preset::Trading.into(), PaneId::TradingChart)]
         );
     }
 
@@ -310,10 +315,10 @@ mod tests {
             }}}}"#,
         );
         let prefs = settings.workspace_preferences("AB1234");
-        assert_eq!(prefs.active, Some(Preset::Invest));
+        assert_eq!(prefs.active, Some(Preset::Invest.into()));
         assert_eq!(
             prefs.focused,
-            vec![(Preset::Portfolio, PaneId::PortfolioMf)]
+            vec![(Preset::Portfolio.into(), PaneId::PortfolioMf)]
         );
         assert_eq!(prefs.maximized, Vec::new());
     }
@@ -327,11 +332,14 @@ mod tests {
             }}}"#,
         );
         let first = settings.workspace_preferences("AB1234");
-        assert_eq!(first.active, Some(Preset::Trading));
-        assert_eq!(first.focused, vec![(Preset::Trading, PaneId::TradingDepth)]);
+        assert_eq!(first.active, Some(Preset::Trading.into()));
+        assert_eq!(
+            first.focused,
+            vec![(Preset::Trading.into(), PaneId::TradingDepth)]
+        );
 
         let second = settings.workspace_preferences("CD5678");
-        assert_eq!(second.active, Some(Preset::Portfolio));
+        assert_eq!(second.active, Some(Preset::Portfolio.into()));
         assert_eq!(second.focused.len(), 0);
 
         assert_eq!(
@@ -355,11 +363,11 @@ mod tests {
         )
         .expect("write");
 
-        super::save_workspace_preferences(&path, "AB1234", Preset::Trading).expect("save");
+        super::save_workspace_preferences(&path, "AB1234", Preset::Trading.into()).expect("save");
         super::save_workspace_focus(
             &path,
             "AB1234",
-            Preset::Trading,
+            Preset::Trading.into(),
             PaneId::TradingOrders,
             Some(PaneId::TradingOrders),
         )
@@ -368,19 +376,19 @@ mod tests {
         let raw = std::fs::read_to_string(&path).expect("read");
         let settings = from_json(&raw);
         let prefs = settings.workspace_preferences("AB1234");
-        assert_eq!(prefs.active, Some(Preset::Trading));
+        assert_eq!(prefs.active, Some(Preset::Trading.into()));
         assert_eq!(
             prefs.focused,
-            vec![(Preset::Trading, PaneId::TradingOrders)]
+            vec![(Preset::Trading.into(), PaneId::TradingOrders)]
         );
         assert_eq!(
             prefs.maximized,
-            vec![(Preset::Trading, PaneId::TradingOrders)]
+            vec![(Preset::Trading.into(), PaneId::TradingOrders)]
         );
 
         assert_eq!(
             settings.workspace_preferences("CD5678").active,
-            Some(Preset::Derivatives)
+            Some(Preset::Derivatives.into())
         );
         assert_eq!(settings.theme(), super::super::preset("dracula").unwrap());
         let document: serde_json::Value = serde_json::from_str(&raw).expect("json");
@@ -388,11 +396,20 @@ mod tests {
         assert_eq!(document["workspaces"]["future_field"], json!(["kept"]));
         assert_eq!(document["workspaces"]["version"], json!(2));
 
-        super::save_workspace_focus(&path, "AB1234", Preset::Trading, PaneId::TradingWatch, None)
-            .expect("save");
+        super::save_workspace_focus(
+            &path,
+            "AB1234",
+            Preset::Trading.into(),
+            PaneId::TradingWatch,
+            None,
+        )
+        .expect("save");
         let prefs = from_json(&std::fs::read_to_string(&path).expect("read"))
             .workspace_preferences("AB1234");
-        assert_eq!(prefs.focused, vec![(Preset::Trading, PaneId::TradingWatch)]);
+        assert_eq!(
+            prefs.focused,
+            vec![(Preset::Trading.into(), PaneId::TradingWatch)]
+        );
         assert_eq!(prefs.maximized.len(), 0);
     }
 
@@ -402,13 +419,13 @@ mod tests {
         let original = r#"{"theme":"dracula",}"#;
         std::fs::write(&path, original).expect("write");
 
-        let err = super::save_workspace_preferences(&path, "AB1234", Preset::Trading)
+        let err = super::save_workspace_preferences(&path, "AB1234", Preset::Trading.into())
             .expect_err("a document that cannot be read cannot be written back");
         assert!(err.contains("not valid JSON"), "{err}");
         let err = super::save_workspace_focus(
             &path,
             "AB1234",
-            Preset::Trading,
+            Preset::Trading.into(),
             PaneId::TradingWatch,
             None,
         )
@@ -424,13 +441,13 @@ mod tests {
             "accounts":{"CD5678":{"active":"derivatives"}}}}"#;
         std::fs::write(&path, original).expect("write");
 
-        let err = super::save_workspace_preferences(&path, "AB1234", Preset::Trading)
+        let err = super::save_workspace_preferences(&path, "AB1234", Preset::Trading.into())
             .expect_err("a newer schema is not overwritten");
         assert!(err.contains("workspaces version 3"), "{err}");
         let err = super::save_workspace_focus(
             &path,
             "AB1234",
-            Preset::Trading,
+            Preset::Trading.into(),
             PaneId::TradingWatch,
             None,
         )
@@ -450,11 +467,11 @@ mod tests {
     fn a_non_object_workspaces_field_is_replaced_by_the_write() {
         let path = scratch("workspaces-scalar");
         std::fs::write(&path, r#"{"theme":"dracula","workspaces":"trading"}"#).expect("write");
-        super::save_workspace_preferences(&path, "AB1234", Preset::Portfolio).expect("save");
+        super::save_workspace_preferences(&path, "AB1234", Preset::Portfolio.into()).expect("save");
         let settings = from_json(&std::fs::read_to_string(&path).expect("read"));
         assert_eq!(
             settings.workspace_preferences("AB1234").active,
-            Some(Preset::Portfolio)
+            Some(Preset::Portfolio.into())
         );
         assert_eq!(settings.theme(), super::super::preset("dracula").unwrap());
     }
@@ -462,15 +479,27 @@ mod tests {
     #[test]
     fn a_version_one_single_view_migrates_to_the_workspace_holding_its_pane() {
         for (token, preset, pane) in [
-            ("watch", Preset::Trading, PaneId::TradingWatch),
-            ("positions", Preset::Portfolio, PaneId::PortfolioPositions),
-            ("holdings", Preset::Portfolio, PaneId::PortfolioHoldings),
-            ("orders", Preset::Orders, PaneId::OrdersBook),
-            ("gtt", Preset::Orders, PaneId::OrdersGtt),
-            ("alerts", Preset::Orders, PaneId::OrdersAlerts),
-            ("mf", Preset::Portfolio, PaneId::PortfolioMf),
-            ("bids", Preset::Invest, PaneId::InvestBids),
-            ("chain", Preset::Derivatives, PaneId::DerivativesChain),
+            ("watch", Preset::Trading.into(), PaneId::TradingWatch),
+            (
+                "positions",
+                Preset::Portfolio.into(),
+                PaneId::PortfolioPositions,
+            ),
+            (
+                "holdings",
+                Preset::Portfolio.into(),
+                PaneId::PortfolioHoldings,
+            ),
+            ("orders", Preset::Orders.into(), PaneId::OrdersBook),
+            ("gtt", Preset::Orders.into(), PaneId::OrdersGtt),
+            ("alerts", Preset::Orders.into(), PaneId::OrdersAlerts),
+            ("mf", Preset::Portfolio.into(), PaneId::PortfolioMf),
+            ("bids", Preset::Invest.into(), PaneId::InvestBids),
+            (
+                "chain",
+                Preset::Derivatives.into(),
+                PaneId::DerivativesChain,
+            ),
         ] {
             let settings = from_json(&format!(
                 r#"{{"workspaces":{{"version":1,"accounts":{{"AB1234":{{
@@ -494,7 +523,7 @@ mod tests {
                 assert!(
                     prefs
                         .focused
-                        .contains(&(Preset::Trading, PaneId::TradingChart)),
+                        .contains(&(Preset::Trading.into(), PaneId::TradingChart)),
                     "{token}: {prefs:?}"
                 );
             }
@@ -502,7 +531,7 @@ mod tests {
                 assert!(
                     prefs
                         .maximized
-                        .contains(&(Preset::Portfolio, PaneId::PortfolioFunds)),
+                        .contains(&(Preset::Portfolio.into(), PaneId::PortfolioFunds)),
                     "{token}: {prefs:?}"
                 );
             }
@@ -512,7 +541,7 @@ mod tests {
         );
         assert_eq!(
             overview.workspace_preferences("AB1234").active,
-            Some(Preset::Overview)
+            Some(Preset::Overview.into())
         );
     }
 
@@ -527,19 +556,31 @@ mod tests {
             }}}"#,
         )
         .expect("write");
-        super::save_workspace_focus(&path, "AB1234", Preset::Trading, PaneId::TradingDepth, None)
-            .expect("a version 1 file takes the write");
+        super::save_workspace_focus(
+            &path,
+            "AB1234",
+            Preset::Trading.into(),
+            PaneId::TradingDepth,
+            None,
+        )
+        .expect("a version 1 file takes the write");
 
         let raw = std::fs::read_to_string(&path).expect("read");
         let document: serde_json::Value = serde_json::from_str(&raw).expect("json");
         assert_eq!(document["workspaces"]["version"], json!(2));
         let settings = from_json(&raw);
         let first = settings.workspace_preferences("AB1234");
-        assert_eq!(first.active, Some(Preset::Trading));
-        assert_eq!(first.focused, vec![(Preset::Trading, PaneId::TradingDepth)]);
+        assert_eq!(first.active, Some(Preset::Trading.into()));
+        assert_eq!(
+            first.focused,
+            vec![(Preset::Trading.into(), PaneId::TradingDepth)]
+        );
         let second = settings.workspace_preferences("CD5678");
-        assert_eq!(second.active, Some(Preset::Orders));
-        assert_eq!(second.focused, vec![(Preset::Orders, PaneId::OrdersGtt)]);
+        assert_eq!(second.active, Some(Preset::Orders.into()));
+        assert_eq!(
+            second.focused,
+            vec![(Preset::Orders.into(), PaneId::OrdersGtt)]
+        );
         assert_eq!(settings.theme(), super::super::preset("dracula").unwrap());
     }
 }

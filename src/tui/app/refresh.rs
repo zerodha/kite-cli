@@ -201,12 +201,15 @@ impl Refresh {
     /// How old a resource on screen may get before it is read again.
     fn interval(&self, resource: Resource, now: Instant, live: bool, open: bool) -> Duration {
         let mut interval = self.age_limit(resource);
-        // Kite sends no postback for an alert, so a live ticker does not help.
-        if live && resource != Alerts {
-            interval = interval.max(RECONCILE);
-        }
-        if now.duration_since(self.last_input) >= IDLE {
-            interval = (interval * 6).min(Duration::from_secs(crate::tui::settings::MAX_POLL));
+        // Kite sends no postback for an alert, and its bell is for someone who
+        // has looked away, so neither a live ticker nor idling slows this check.
+        if resource != Alerts {
+            if live {
+                interval = interval.max(RECONCILE);
+            }
+            if now.duration_since(self.last_input) >= IDLE {
+                interval = (interval * 6).min(Duration::from_secs(crate::tui::settings::MAX_POLL));
+            }
         }
         if !open {
             interval = interval.max(IDLE);
@@ -494,20 +497,20 @@ mod tests {
     }
 
     #[test]
-    fn idle_slows_alerts_and_the_first_input_refreshes_once() {
+    fn idle_slows_every_book_but_alerts_and_the_first_input_refreshes_once() {
         let start = Instant::now();
         let mut state = loaded(start);
-        assert_eq!(
-            state.interval(Alerts, start, true, true),
-            Duration::from_secs(60)
-        );
-        assert_eq!(state.interval(Alerts, start, true, false), IDLE);
         let now = start + IDLE;
-        assert_eq!(
-            state.interval(Alerts, now, true, true),
-            Duration::from_secs(360)
-        );
-        assert!(!state.due(now, true, |_| true).contains(&true));
+        for at in [start, now] {
+            assert_eq!(state.interval(Alerts, at, true, true), RECONCILE);
+            assert_eq!(state.interval(Alerts, at, true, false), IDLE);
+        }
+        assert_eq!(state.interval(Orders, start, true, true), RECONCILE);
+        assert_eq!(state.interval(Orders, now, true, true), RECONCILE * 6);
+        let due = state.due(now, true, |_| true);
+        for r in ALL {
+            assert_eq!(due[r as usize], r == Alerts, "{r:?}");
+        }
         state.input(now);
         let due = state.due(now, true, |_| true);
         for r in ALL {
@@ -519,9 +522,9 @@ mod tests {
         }
         state.input(now);
         assert!(!state.due(now, true, |_| true).contains(&true));
-        state.intervals.alerts = Duration::from_secs(120);
+        state.intervals.gtt = Duration::from_secs(120);
         assert_eq!(
-            state.interval(Alerts, now + IDLE, true, true),
+            state.interval(Gtt, now + IDLE, true, true),
             Duration::from_secs(600)
         );
     }
@@ -560,10 +563,10 @@ mod tests {
             [720, 720, 120, 0, 120, 120, 60, 60],
             "without postbacks, orders and positions poll as they used to"
         );
-        for (live, open) in [(true, true), (true, false)] {
-            let idle = reads(live, open, false);
-            assert!(idle.iter().sum::<u32>() <= 100, "{idle:?}");
-            assert!(idle[Orders as usize] >= 10, "{idle:?}");
+        for (open, alerts) in [(true, 60), (false, 12)] {
+            let idle = reads(true, open, false);
+            assert!((10..=14).contains(&idle[Orders as usize]), "{idle:?}");
+            assert_eq!(idle[Alerts as usize], alerts);
         }
     }
 

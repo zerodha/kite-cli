@@ -343,7 +343,7 @@ Press `A` from any pane to jump to the Alerts pane and refresh the alert list fr
 
 **When an alert fires:** The TUI does not evaluate alert conditions locally against the tick stream. Instead, whenever an Alerts refresh detects that an alert's trigger count has increased during the current session, the TUI displays a notification in the message bar and rings the terminal bell (up to one poll interval after the server trigger). Historical trigger counts already present when the session starts do not fire notifications.
 
-By default, the TUI checks alerts every 60 seconds while an enabled alert's exchange is open. It uses the exchange schedule for each side of the alert, including currency and commodity sessions. Otherwise it waits at least five minutes. After five minutes without input, the interval increases sixfold, up to ten minutes. The next input restores the active interval and refreshes stale data on screen. The schedule knows weekdays and trading hours, but not exchange holidays or special sessions. An alert that you create elsewhere and that fires before the TUI first sees it is not announced.
+By default, the TUI checks alerts every 60 seconds while an enabled alert's exchange is open. It uses the exchange schedule for each side of the alert, including currency and commodity sessions. Otherwise it waits at least five minutes. It keeps this pace while you are away from the keyboard. The schedule knows weekdays and trading hours, but not exchange holidays or special sessions. An alert that you create elsewhere and that fires before the TUI first sees it is not announced.
 
 ### Alert to order (ATO)
 
@@ -725,7 +725,9 @@ The TUI fetches only the books that the panes on screen need. Alerts and availab
 | Live prices connected | 60 seconds, or `poll_secs` if longer | `poll_secs` |
 | Live prices disconnected | `poll_secs` | `poll_secs` |
 | Outside trading hours | At least 5 minutes | At least 5 minutes |
-| No input for 5 minutes | 6 times longer, up to 10 minutes | 6 times longer, up to 10 minutes |
+| No input for 5 minutes | 6 times longer, up to 10 minutes | No change |
+
+The first input after a break refreshes any data on screen that is older than `poll_secs`.
 
 If a refresh fails, the header marks the book as stale next to the connection state, and hides the available funds if they are the stale part. The TUI retries twice, then every five minutes.
 

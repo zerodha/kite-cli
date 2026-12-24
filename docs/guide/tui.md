@@ -171,6 +171,7 @@ The default workspace at session start. It is strictly read-only.
 
 - **Trade:** Press `b` or `s` to open the order ticket. Pressing `s` pre-fills the free (unpledged) quantity.
 - **GTT stop-loss / target:** Press `g` to open a `SELL` GTT ticket pre-filled with the holding's free quantity.
+- **MTF filter:** Press `u` to list only MTF holdings, with their MTF quantity and average price, and press it again to list everything. Tickets opened from the filtered list use the `MTF` product and quantity. The full list applies the `CNC` average to MTF shares too, as Kite Web does.
 - **CDSL authorisation and alerts:** On the Holdings pane, `a` opens the CDSL TPIN/OTP authorisation flow (for accounts requiring sell consent), `B` opens the price-alert form for the selected holding, and `A` jumps to the Alerts workspace pane.
 - **Sort and chart:** Press `S` to cycle the sort order. Press `c` to toggle an inline candlestick chart.
 
@@ -488,6 +489,7 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 | `x` | Positions | Open a ticket that exits the selected position |
 | `c` | Positions | Open product conversion form |
 | `u` | Positions | Cycle grouping: off, underlying, underlying and expiry |
+| `u` | Holdings | Show only MTF holdings, or all |
 | `S` | Positions, Orders, Holdings, MF, GTT, Alerts | Cycle sort column (`▲`/`▼` indicator; clicking a column header also sorts) |
 | `Space` / `Ctrl-A` | Orders | Mark selected open order / mark all open orders |
 | `x` | Orders | Cancel marked orders or selected open order (with confirmation) |

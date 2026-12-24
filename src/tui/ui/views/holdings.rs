@@ -6,7 +6,7 @@ use super::table::{
     symbol_cell, symbol_cells, totals_strip,
 };
 use crate::tui::app::{App, HoldingsSort};
-use crate::tui::data::BookTotals;
+use crate::tui::data::{BookTotals, Holding, holding_average_price};
 
 use crate::tui::format;
 use crate::tui::ui::columns::{self, FitCol, col, fit_constraints, fit_row, table_budget};
@@ -15,6 +15,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::widgets::Table;
+use std::borrow::Cow;
 
 fn holding_pnl_pct(average_price: f64, qty: i64, ltp: f64) -> Option<f64> {
     (average_price > 0.0 && qty != 0).then(|| (ltp - average_price) / average_price * 100.0)
@@ -50,9 +51,66 @@ pub(super) const HOLDINGS_LABELS: [(&str, bool); 8] = [
 const HOLDINGS_AVG: usize = 2;
 const HOLDINGS_LTP: usize = 3;
 
-fn holding_ltp(app: &App, holding: &crate::tui::data::Holding) -> f64 {
+fn holding_ltp(app: &App, holding: &Holding) -> f64 {
     app.live_ltp(holding.instrument_token)
         .unwrap_or(holding.last_price)
+}
+
+fn holdings_columns(app: &App, holdings: &[Cow<'_, Holding>], sortable: &[usize]) -> Vec<FitCol> {
+    let mut cols = columns::sort_floors(&HOLDINGS_COLS, &HOLDINGS_LABELS, sortable);
+    columns::floor_to_cells(
+        &mut cols,
+        HOLDINGS_AVG,
+        holdings
+            .iter()
+            .map(|holding| format::price(holding_average_price(holding)).len()),
+    );
+    columns::floor_to_cells(
+        &mut cols,
+        HOLDINGS_LTP,
+        holdings
+            .iter()
+            .map(|holding| format::price(holding_ltp(app, holding)).len()),
+    );
+    cols
+}
+
+/// The title and rows to list. Draws the pane's message and returns `None`
+/// when there are none.
+fn listed_holdings<'a>(
+    frame: &mut Frame,
+    area: Rect,
+    app: &'a App,
+    list: &BookList<'_, HoldingsSort>,
+) -> Option<(&'static str, Vec<Cow<'a, Holding>>)> {
+    let name = if app.holdings_mtf() {
+        "Holdings · MTF only"
+    } else {
+        "Holdings"
+    };
+    if let (None, Some(error)) = (&app.holdings, &app.holdings_error) {
+        book_state(frame, area, name, BookState::Failed(error), list.focus);
+        return None;
+    }
+    let holdings = loaded(
+        frame,
+        area,
+        name,
+        app.holdings.as_deref(),
+        "No holdings",
+        list.focus,
+    )?;
+    let listed: Vec<_> = list
+        .display
+        .iter()
+        .filter_map(|&row| app.listed_holding(&holdings[row]))
+        .collect();
+    if listed.is_empty() {
+        let state = BookState::Empty("No MTF holdings");
+        book_state(frame, area, name, state, list.focus);
+        return None;
+    }
+    Some((name, listed))
 }
 
 pub fn draw_holdings_pane(
@@ -63,49 +121,14 @@ pub fn draw_holdings_pane(
     chart: &InlineChartInput<'_>,
     hits: &PaneHits<'_>,
 ) {
-    if let (None, Some(error)) = (&app.holdings, &app.holdings_error) {
-        book_state(
-            frame,
-            area,
-            "Holdings",
-            BookState::Failed(error),
-            list.focus,
-        );
-        return;
-    }
-    let Some(holdings) = loaded(
-        frame,
-        area,
-        "Holdings",
-        app.holdings.as_deref(),
-        "No holdings",
-        list.focus,
-    ) else {
+    let Some((name, holdings)) = listed_holdings(frame, area, app, list) else {
         return;
     };
 
     let split = chart_split(area, &app.splits, chart.open);
     let (content_area, chart_area) = (split.table, split.chart);
     let targets = holdings_sort_targets();
-    let mut cols = columns::sort_floors(
-        &HOLDINGS_COLS,
-        &HOLDINGS_LABELS,
-        &targets.map(|(idx, _)| idx),
-    );
-    columns::floor_to_cells(
-        &mut cols,
-        HOLDINGS_AVG,
-        holdings
-            .iter()
-            .map(|holding| format::price(holding.average_price).len()),
-    );
-    columns::floor_to_cells(
-        &mut cols,
-        HOLDINGS_LTP,
-        holdings
-            .iter()
-            .map(|holding| format::price(holding_ltp(app, holding)).len()),
-    );
+    let cols = holdings_columns(app, &holdings, &targets.map(|(idx, _)| idx));
     let fit = columns::fit_columns(table_budget(content_area.width), 1, &cols);
     let layout = columns::spread(
         &fit,
@@ -121,14 +144,14 @@ pub fn draw_holdings_pane(
         )],
     );
     let sym_w = layout.width(0);
-    let (rows, totals) = holdings_rows(app, holdings, list.display, &fit, sym_w);
+    let (rows, totals) = holdings_rows(app, &holdings, &fit, sym_w);
     let (header, marked) = columns::fit_header_sorted(
         &fit,
         &layout,
         &HOLDINGS_LABELS,
         holdings_header_sort(list.sort),
     );
-    let title = sorted_title("Holdings", list.sort.label(), marked);
+    let title = sorted_title(name, list.sort.label(), marked);
     let strip = totals_strip(content_area.width, &list.title(&title), &totals);
     let mut block = list.panel(&title);
     if let Some(strip) = strip {
@@ -168,15 +191,14 @@ pub fn draw_holdings_pane(
 
 fn holdings_rows(
     app: &App,
-    holdings: &[crate::tui::data::Holding],
-    display: &[usize],
+    holdings: &[Cow<'_, Holding>],
     fit: &columns::ColumnFit,
     sym_w: u16,
 ) -> (Vec<ratatui::widgets::Row<'static>>, BookTotals) {
     let mut totals = BookTotals::default();
-    let mut rows = Vec::with_capacity(display.len());
-    for &i in display {
-        let holding = &holdings[i];
+    let mut rows = Vec::with_capacity(holdings.len());
+    for holding in holdings {
+        let average = holding_average_price(holding);
         let qty = crate::tui::data::holding_total_quantity(holding);
         let ltp = holding_ltp(app, holding);
         #[expect(
@@ -185,7 +207,7 @@ fn holdings_rows(
         )]
         let value = ltp * qty as f64;
         let pnl = crate::tui::data::holding_live_pnl(holding, Some(ltp));
-        let pnl_pct = holding_pnl_pct(holding.average_price, qty, ltp);
+        let pnl_pct = holding_pnl_pct(average, qty, ltp);
         let day_pct = if holding.close_price > 0.0 {
             Some((ltp - holding.close_price) / holding.close_price * 100.0)
         } else {
@@ -198,7 +220,7 @@ fn holdings_rows(
                 reason = "holding totals are display-only f64 arithmetic"
             )]
             let qty = qty as f64;
-            totals.invested += holding.average_price * qty;
+            totals.invested += average * qty;
             totals.current += value;
             totals.pnl += pnl;
             totals.day_pnl += crate::tui::data::holding_live_day_pnl(holding, Some(ltp));
@@ -209,7 +231,7 @@ fn holdings_rows(
             &[
                 &|| symbol_cell(&holding.exchange, &holding.tradingsymbol, sym_w),
                 &|| right(qty.to_string()),
-                &|| right(format::price(holding.average_price)),
+                &|| right(format::price(average)),
                 &|| right(format::price(ltp)),
                 &|| {
                     right(format::fit_money(
@@ -371,6 +393,75 @@ mod holdings_tests {
             seen[variant] = true;
         }
         assert_eq!(seen, [true; 3]);
+    }
+
+    fn row_text(app: &crate::tui::app::App, y: u16) -> String {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 6)).unwrap();
+        terminal
+            .draw(|frame| super::super::draw_holdings(frame, frame.area(), app))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let row: String = (0..120).map(|x| buffer[(x, y)].symbol()).collect();
+        row.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    fn press_u(app: &mut crate::tui::app::App) {
+        app.on_event(crate::tui::event::AppEvent::Key(
+            crossterm::event::KeyCode::Char('u').into(),
+        ));
+    }
+
+    fn mtf(quantity: i64, average: f64) -> kiteconnect::MtfHolding {
+        let mut mtf = crate::tui::data::test_models::mtf();
+        mtf.quantity = quantity;
+        mtf.average_price = average;
+        mtf
+    }
+
+    /// The figures are Kite Web's for the same holding: 10 CNC shares and 1 MTF share.
+    #[test]
+    fn mtf_shares_use_the_cnc_average_until_the_mtf_filter_is_on() {
+        let mut idea = holding("IDEA", 1, 10, [11.1436, 10.86, 10.83]);
+        idea.mtf = Some(mtf(1, 12.0));
+        let mut app = app_with(vec![holding("TCS", 2, 5, [100.0, 110.0, 100.0]), idea]);
+        app.set_pane(crate::tui::workspace::PaneId::PortfolioHoldings);
+        let row = row_text(&app, 3);
+        assert!(
+            row.contains("NSE:IDEA 11 11.14 10.86 ₹119.46 -3.12 -2.54% +0.28%"),
+            "{row}"
+        );
+
+        press_u(&mut app);
+        let title = title_at(&app, 160);
+        assert!(title.contains("Holdings · MTF only"), "{title}");
+        assert!(title.contains("inv ₹12.00 • cur ₹10.86"), "{title}");
+        let row = row_text(&app, 2);
+        assert!(
+            row.contains("NSE:IDEA 1 12.00 10.86 ₹10.86 -1.14 -9.50% +0.28%"),
+            "{row}"
+        );
+        assert!(!row_text(&app, 3).contains("NSE:"));
+    }
+
+    #[test]
+    fn an_mtf_only_holding_without_a_cnc_average_uses_its_mtf_average() {
+        let mut row = holding("INFY", 1, 0, [0.0, 110.0, 100.0]);
+        row.mtf = Some(mtf(50, 100.0));
+        let row = row_text(&app_with(vec![row]), 2);
+        assert!(
+            row.contains("NSE:INFY 50 100.00 110.00 ₹5,500.00 +500.00 +10.00% +10.00%"),
+            "{row}"
+        );
+    }
+
+    #[test]
+    fn the_mtf_filter_says_when_there_is_nothing_to_list() {
+        let mut app = summary_app();
+        app.set_pane(crate::tui::workspace::PaneId::PortfolioHoldings);
+        press_u(&mut app);
+        let text = (0..6).map(|y| row_text(&app, y)).collect::<String>();
+        assert!(text.contains("No MTF holdings"), "{text}");
     }
 
     #[test]

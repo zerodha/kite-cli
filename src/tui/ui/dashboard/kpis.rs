@@ -43,7 +43,7 @@ fn holdings_kpis(holdings: &[Holding], ltp: impl Fn(u32) -> Option<f64>) -> Hold
         let quantity = crate::tui::data::holding_total_quantity(holding) as f64;
         let mark = crate::tui::data::holding_mark(holding, live_ltp);
         totals.current_value += mark * quantity;
-        totals.invested += holding.average_price * quantity;
+        totals.invested += crate::tui::data::holding_average_price(holding) * quantity;
         totals.total_pnl += crate::tui::data::holding_live_pnl(holding, live_ltp);
         totals.day_pnl += crate::tui::data::holding_live_day_pnl(holding, live_ltp);
         totals.prev_value += holding.close_price * quantity;

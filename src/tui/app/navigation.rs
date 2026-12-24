@@ -240,6 +240,9 @@ impl App {
                     return;
                 };
                 self.show_pane(PaneId::PortfolioHoldings);
+                if self.holdings_mtf {
+                    self.set_holdings_mtf(false);
+                }
                 let order = self.holdings_order_in(PaneId::PortfolioHoldings);
                 let row = order.iter().position(|&i| i == target).unwrap_or(0);
                 self.set_selection(row);

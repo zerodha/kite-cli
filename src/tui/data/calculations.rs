@@ -61,6 +61,38 @@ pub fn holding_free_quantity(row: &Holding) -> i64 {
     row.quantity + row.t1_quantity
 }
 
+/// Kite's `average_price` is the price of the CNC shares, and Kite Web's
+/// combined view applies it to the MTF shares too. A holding with only MTF
+/// shares has no CNC price, so it uses the MTF one.
+pub fn holding_average_price(row: &Holding) -> f64 {
+    match &row.mtf {
+        Some(mtf)
+            if row.average_price == 0.0
+                && holding_free_quantity(row) + row.collateral_quantity == 0 =>
+        {
+            mtf.average_price
+        }
+        _ => row.average_price,
+    }
+}
+
+/// The MTF part of a holding as a row of its own, with the MTF quantity and
+/// average price, as Kite Web's MTF filter shows it.
+pub fn holding_mtf_part(row: &Holding) -> Option<Holding> {
+    let mtf = row
+        .mtf
+        .as_ref()
+        .filter(|mtf| mtf.quantity > 0 || mtf.used_quantity > 0)?;
+    let mut part = row.clone();
+    part.quantity = mtf.quantity;
+    part.used_quantity = mtf.used_quantity;
+    part.t1_quantity = 0;
+    part.collateral_quantity = 0;
+    part.average_price = mtf.average_price;
+    part.mtf = None;
+    Some(part)
+}
+
 pub fn holding_mark(row: &Holding, live_ltp: Option<f64>) -> f64 {
     live_ltp.unwrap_or(row.last_price)
 }
@@ -74,7 +106,7 @@ pub fn holding_has_pnl(row: &Holding, live_ltp: Option<f64>) -> bool {
     reason = "display P&L retains existing f64 quantity rounding"
 )]
 pub fn holding_live_pnl(row: &Holding, live_ltp: Option<f64>) -> f64 {
-    (holding_mark(row, live_ltp) - row.average_price) * holding_total_quantity(row) as f64
+    (holding_mark(row, live_ltp) - holding_average_price(row)) * holding_total_quantity(row) as f64
 }
 
 #[expect(

@@ -254,6 +254,36 @@ fn human_fixture_goldens_and_json_bytes() {
     }
 }
 
+#[test]
+fn the_mtf_filter_lists_mtf_quantity_and_average_and_keeps_full_json_records() {
+    let args = ["portfolio", "holdings", "--mtf"];
+    let setup = Setup::new();
+    let body = fixture("holdings.json");
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/portfolio/holdings");
+        then.status(200).body(&body);
+    });
+    let human = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+    assert_eq!(human.status.code(), Some(0));
+    assert_golden(&setup, "holdings-mtf", &human);
+    let wire = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
+    let records: Value = serde_json::from_slice(&wire.stdout).unwrap();
+    let all: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(records, json!([all["data"][0]]));
+
+    let setup = Setup::new();
+    let mut none = all;
+    none["data"].as_array_mut().unwrap().remove(0);
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/portfolio/holdings");
+        then.status(200).json_body(none);
+    });
+    let empty = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+    assert_eq!(empty.status.code(), Some(0));
+    assert_eq!(empty.stdout, b"");
+    assert_eq!(empty.stderr, b"No MTF holdings.\n");
+}
+
 fn assert_golden(setup: &Setup, name: &str, output: &Output) {
     for (stream, bytes) in [("stdout", &output.stdout), ("stderr", &output.stderr)] {
         let actual = setup.normalized(bytes);

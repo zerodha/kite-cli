@@ -28,7 +28,7 @@ Invested ₹1,73,989.50 · Current ₹3,65,502.15 · Day's P&L +₹537.40
 | Column | Calculation |
 | :--- | :--- |
 | `QTY` | Total quantity: `free quantity + T1 quantity + collateral (pledged) quantity + MTF quantity` |
-| `AVG`, `LTP` | Kite's `average_price` and `last_price` |
+| `AVG`, `LTP` | Kite's `average_price` and `last_price`. A holding with only MTF shares and no `average_price` uses `mtf.average_price` |
 | `CUR VALUE` | `LTP × QTY` |
 | `P&L` | `(LTP − AVG) × QTY` |
 | `NET CHG` | `P&L ÷ (AVG × QTY)`, expressed as a percentage |
@@ -36,6 +36,22 @@ Invested ₹1,73,989.50 · Current ₹3,65,502.15 · Day's P&L +₹537.40
 
 > [!NOTE]
 > `QTY` can exceed the raw `quantity` field in Kite's API response. In the example above, `NSE:AARON` has 1 free share in demat and 1,000 shares held under MTF, giving a total `QTY` of `1,001`. `kite` recomputes `P&L` from the combined quantity rather than using Kite's `pnl` field (which only reflects free quantity).
+
+### MTF holdings
+
+Kite's `average_price` is the average of the `CNC` shares. The combined table applies it to the MTF shares too, as Kite web's **All** and **All equity** views do. Pass `--mtf` to see only the MTF shares with their own average price, as Kite web's **MTF** filter shows them:
+
+```text
+$ kite portfolio holdings --mtf
+INSTRUMENT    QTY     AVG     LTP    CUR VALUE           P&L   NET CHG  DAY CHG
+NSE:AARON   1,000  100.00  352.95  3,52,950.00  +2,52,950.00  +252.95%   +0.17%
+───────────────────────────────────────────────────────────────────────────────
+Total                              3,52,950.00  +2,52,950.00  +252.95%   +0.17%
+
+Invested ₹1,00,000.00 · Current ₹3,52,950.00 · Day's P&L +₹600.00
+```
+
+With `--json`, `--mtf` keeps the full record of each holding that has MTF shares.
 
 ### Portfolio totals
 

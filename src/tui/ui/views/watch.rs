@@ -1,8 +1,9 @@
 use super::book_state::state_body;
-use super::table::{TableRows, right, right_styled, selectable_table};
+use super::groups::{GroupedRows, header_cell};
+use super::table::{TableRows, draw_table, right, right_styled};
 use crate::tui::app::App;
 use crate::tui::format;
-use crate::tui::marketwatch;
+use crate::tui::marketwatch::{self, WatchItem};
 use crate::tui::price_trail::{SAMPLES, Trail};
 use crate::tui::ticks;
 use crate::tui::ui;
@@ -10,7 +11,7 @@ use crate::tui::ui::chart::VBLOCKS;
 use crate::tui::ui::columns::{
     self, FitCol, col, fit_constraints, fit_header, fit_row, table_budget,
 };
-use crate::tui::ui::pane::{PaneHits, PlainList, WatchInput};
+use crate::tui::ui::pane::{PaneHits, WatchInput};
 use crate::tui::workspace::PaneId;
 use kiteconnect::ticker::Tick;
 use ratatui::Frame;
@@ -135,18 +136,7 @@ pub fn draw_watch_pane(
             state.hint,
         );
     } else {
-        draw_watch_table(
-            frame,
-            area,
-            app,
-            input,
-            &PlainList {
-                selected: input.selected,
-                focused: input.focused,
-                viewport: Some(input.viewport),
-            },
-            hits,
-        );
+        draw_watch_table(frame, area, app, input, hits);
     }
 }
 
@@ -260,14 +250,8 @@ fn draw_watch_table(
     area: Rect,
     app: &App,
     input: &WatchInput<'_>,
-    list: &PlainList<'_>,
     hits: &PaneHits<'_>,
 ) {
-    let PlainList {
-        selected,
-        focused,
-        viewport,
-    } = *list;
     let labels: Vec<_> = input
         .rows
         .iter()
@@ -292,77 +276,104 @@ fn draw_watch_table(
     let layout = columns::spread(&fit, &cols, &[columns::text(0, symbol_w, WATCH_SYM_MAX)]);
     let sym_w = layout.width(0);
 
-    let rows: Vec<Row> = input
-        .rows
-        .iter()
-        .zip(&labels)
-        .zip(&ticks)
-        .map(|((item, (label, bell)), &tick)| {
-            let ltp = tick.and_then(|t| t.last_price);
-            let change = tick.and_then(ticks::change);
-            let change_pct = tick.and_then(ticks::change_percent);
-            let change_style = change.map(format::change_style).unwrap_or_default();
-
-            let ltp_style = match app.flash_dir(item.instrument_token) {
-                Some(dir) if dir > 0 => Style::default()
-                    .fg(format::up())
-                    .add_modifier(Modifier::BOLD),
-                Some(_) => Style::default()
-                    .fg(format::down())
-                    .add_modifier(Modifier::BOLD),
-                None => change_style,
-            };
-
-            let fmt = |value: Option<f64>| value.map_or_else(|| ".".into(), format::price);
-            let symbol_cell = || watch_symbol_cell(label, *bell, sym_w);
-            fit_row(
+    let mut rows = GroupedRows::default();
+    let mut first = 0;
+    for members in input.rows.chunk_by(|a, b| a.group == b.group) {
+        let header = input.watch.group_label(&members[0].group).map(|label| {
+            let columns = 0..WATCH_COLS.len();
+            Row::new([header_cell(
+                "",
+                label,
+                members.len(),
+                columns,
                 &fit,
-                &[
-                    &symbol_cell,
-                    &|| right_styled(fmt(ltp), ltp_style),
-                    &|| {
-                        right_styled(
-                            change_pct.map_or_else(|| ".".into(), format::fit_percent),
-                            change_style,
-                        )
-                    },
-                    &|| {
-                        right_styled(
-                            change.map_or_else(|| ".".into(), format::signed_price),
-                            change_style,
-                        )
-                    },
-                    &|| right(fmt(tick.and_then(|t| t.high))),
-                    &|| right(fmt(tick.and_then(|t| t.low))),
-                    &|| {
-                        right(
-                            tick.and_then(|t| t.volume)
-                                .map_or_else(|| ".".into(), format::compact_qty),
-                        )
-                    },
-                    &|| trend_cell(app, item.instrument_token),
-                ],
-            )
-        })
-        .collect();
+                &layout,
+            )])
+        });
+        let items = members.iter().enumerate().map(|(i, item)| {
+            let (label, bell) = &labels[first + i];
+            watch_row(app, item, ticks[first + i], &fit, || {
+                watch_symbol_cell(label, *bell, sym_w)
+            })
+        });
+        rows.push(header, true, items);
+        first += members.len();
+    }
 
-    let table = Table::new(rows, fit_constraints(&fit, &layout))
+    let selected = rows.cursor(input.selected, input.viewport);
+    let count = rows.count();
+    let table = Table::new(rows.take_rows(), fit_constraints(&fit, &layout))
         .header(fit_header(&fit, &WATCH_LABELS))
         .column_spacing(layout.spacing)
-        .block(ui::focus_panel(watchlist_title(input.watch), focused));
+        .block(ui::focus_panel(watchlist_title(input.watch), input.focused));
 
-    selectable_table(
+    let drawn = draw_table(
         frame,
         area,
         table,
         &layout,
         TableRows {
-            selected: Some(selected),
-            count: input.rows.len(),
-            viewport,
+            selected,
+            count,
+            viewport: Some(input.viewport),
         },
-        hits,
     );
+    if let Some((rect, offset)) = drawn {
+        rows.push_hits(hits, rect, offset);
+    }
+}
+
+fn watch_row(
+    app: &App,
+    item: &WatchItem,
+    tick: Option<&Tick>,
+    fit: &columns::ColumnFit,
+    symbol_cell: impl Fn() -> Cell<'static>,
+) -> Row<'static> {
+    let ltp = tick.and_then(|t| t.last_price);
+    let change = tick.and_then(ticks::change);
+    let change_pct = tick.and_then(ticks::change_percent);
+    let change_style = change.map(format::change_style).unwrap_or_default();
+
+    let ltp_style = match app.flash_dir(item.instrument_token) {
+        Some(dir) if dir > 0 => Style::default()
+            .fg(format::up())
+            .add_modifier(Modifier::BOLD),
+        Some(_) => Style::default()
+            .fg(format::down())
+            .add_modifier(Modifier::BOLD),
+        None => change_style,
+    };
+
+    let fmt = |value: Option<f64>| value.map_or_else(|| ".".into(), format::price);
+    fit_row(
+        fit,
+        &[
+            &symbol_cell,
+            &|| right_styled(fmt(ltp), ltp_style),
+            &|| {
+                right_styled(
+                    change_pct.map_or_else(|| ".".into(), format::fit_percent),
+                    change_style,
+                )
+            },
+            &|| {
+                right_styled(
+                    change.map_or_else(|| ".".into(), format::signed_price),
+                    change_style,
+                )
+            },
+            &|| right(fmt(tick.and_then(|t| t.high))),
+            &|| right(fmt(tick.and_then(|t| t.low))),
+            &|| {
+                right(
+                    tick.and_then(|t| t.volume)
+                        .map_or_else(|| ".".into(), format::compact_qty),
+                )
+            },
+            &|| trend_cell(app, item.instrument_token),
+        ],
+    )
 }
 
 fn watch_symbol_cell(label: &str, bell: Option<bool>, sym_w: u16) -> Cell<'static> {

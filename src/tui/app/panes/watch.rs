@@ -132,6 +132,7 @@ impl App {
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::test_support::{char_key, click, render, screen};
     use super::super::super::{App, Modal};
     use crate::tui::marketwatch::{State as WatchState, WatchItem};
     use crate::tui::notes::Pad;
@@ -139,6 +140,7 @@ mod tests {
     use crate::tui::workspace::{PaneId, Preset};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use kiteconnect::KiteConnect;
+    use serde_json::json;
 
     fn app(watch: WatchState) -> App {
         let (events_tx, _events_rx) = tokio::sync::mpsc::channel(8);
@@ -197,5 +199,122 @@ mod tests {
         app.trading_chart.set_cursor(Some(50));
         app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
         assert_eq!(app.trading_chart.cursor(), None);
+    }
+
+    const ROWS: [&str; 5] = ["INFY", "TCS", "GOLDBEES", "NIFTY", "SBIN"];
+
+    /// A zoomed watchlist of the groups, holding `ROWS` in order.
+    fn grouped_app(groups: &[(Option<&str>, usize)]) -> App {
+        let mut symbols = ROWS.iter().enumerate();
+        let groups: Vec<_> = groups
+            .iter()
+            .enumerate()
+            .map(|(id, (name, len))| {
+                let items: Vec<_> = symbols
+                    .by_ref()
+                    .take(*len)
+                    .map(|(i, symbol)| {
+                        json!({
+                            "id": format!("ITEM:{i}"), "tradingsymbol": symbol,
+                            "exchange": "NSE", "instrument_token": i + 1
+                        })
+                    })
+                    .collect();
+                json!({"id": format!("GROUP:{id}"), "name": name, "items": items})
+            })
+            .collect();
+        let mut state = WatchState::test_loaded(Vec::new());
+        let detail = json!({"name": "Core", "groups": groups});
+        state.test_set_detail(serde_json::from_value(detail).unwrap());
+        let mut app = app(state);
+        app.set_workspace(Preset::Trading);
+        app.on_key(char_key('z'));
+        app
+    }
+
+    fn core() -> App {
+        grouped_app(&[(Some("Default"), 2), (Some("Hedges"), 1), (Some("F&O"), 2)])
+    }
+
+    fn lines(app: &App, height: u16) -> Vec<String> {
+        screen(app, 80, height)
+            .lines()
+            .map(|line| line.trim_matches(['│', '║', '▶', ' ']).to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn each_group_has_its_name_and_size_above_its_rows() {
+        let lines = lines(&core(), 24);
+        let first = lines.iter().position(|line| line == "Default (2)").unwrap();
+        for (line, start) in lines[first..].iter().zip([
+            "Default (2)",
+            "NSE:INFY",
+            "NSE:TCS",
+            "Hedges (1)",
+            "NSE:GOLDBEES",
+            "F&O (2)",
+            "NSE:NIFTY",
+            "NSE:SBIN",
+        ]) {
+            assert!(line.starts_with(start), "{start}: {line:?}");
+        }
+    }
+
+    #[test]
+    fn a_list_with_one_group_has_no_header() {
+        let text = lines(&grouped_app(&[(Some("Default"), 5)]), 24).join("\n");
+        assert!(text.contains("NSE:INFY"), "{text}");
+        assert!(!text.contains("Default"), "{text}");
+    }
+
+    #[test]
+    fn a_group_without_a_name_or_without_rows_reads_clearly() {
+        let text = lines(
+            &grouped_app(&[(Some("Default"), 0), (None, 3), (Some("F&O"), 2)]),
+            24,
+        )
+        .join("\n");
+        assert!(text.contains("Unnamed group (3)"), "{text}");
+        assert!(
+            !text.contains("Default"),
+            "an empty group is left out: {text}"
+        );
+    }
+
+    #[tokio::test]
+    async fn clicks_pick_the_drawn_row_and_never_a_group_header() {
+        // The table scrolls at the smaller height.
+        for height in [24, 11] {
+            let mut app = core();
+            let (mut rows, mut headers) = (0, 0);
+            for selected in (0..ROWS.len()).rev() {
+                for row in 3..height - 2 {
+                    app.set_selection_in(PaneId::TradingWatch, selected);
+                    let line = lines(&app, height)[usize::from(row)].clone();
+                    let drawn = ROWS
+                        .iter()
+                        .position(|symbol| line.starts_with(&format!("NSE:{symbol} ")));
+                    click(&mut app, 80, height, 10, row);
+                    let picked = app.pane_row(PaneId::TradingWatch);
+                    assert_eq!(picked, drawn.unwrap_or(selected), "{line}");
+                    rows += usize::from(drawn.is_some());
+                    headers += usize::from(line.ends_with(')'));
+                }
+            }
+            assert!(rows > 0 && headers > 0, "{height} drew both kinds");
+        }
+    }
+
+    #[tokio::test]
+    async fn scrolling_back_to_a_groups_first_row_shows_its_header() {
+        let mut app = core();
+        app.on_key(char_key('G'));
+        assert!(!lines(&app, 9).join("\n").contains("Default (2)"));
+        for _ in 0..ROWS.len() {
+            app.on_key(char_key('k'));
+            render(&app, 80, 9);
+        }
+        assert!(lines(&app, 9).join("\n").contains("Default (2)"));
     }
 }

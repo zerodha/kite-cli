@@ -5,6 +5,7 @@ mod bids;
 mod book_state;
 mod corporate_actions;
 mod depth;
+mod groups;
 mod gsec;
 mod gtt;
 mod headers;

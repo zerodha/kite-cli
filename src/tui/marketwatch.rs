@@ -664,6 +664,21 @@ impl<'s> Watch<'s, '_> {
             .unwrap_or_default()
     }
 
+    /// The label of a group, for a watchlist with more than one. A single
+    /// group is the whole list and needs none.
+    pub fn group_label(&self, id: &GroupId) -> Option<&'s str> {
+        let groups = &self.detail().value()?.groups;
+        if groups.len() < 2 {
+            return None;
+        }
+        let group = groups.iter().find(|group| group.id == *id)?;
+        Some(if group.name.is_empty() {
+            "Unnamed group"
+        } else {
+            &group.name
+        })
+    }
+
     pub fn is_static(&self) -> bool {
         if let Some(detail) = self.detail().value() {
             return detail.is_static;
@@ -776,6 +791,7 @@ impl State {
                         is_static: false,
                         groups: vec![Group {
                             id: GroupId::from("GROUP:default"),
+                            name: "Default".to_string(),
                             weight: 1.0,
                             items: Vec::new(),
                         }],
@@ -811,6 +827,15 @@ impl State {
         if let Some(Load::Ready { value, .. }) = self.test_detail() {
             value.is_static = true;
         }
+    }
+
+    pub fn test_set_detail(&mut self, detail: Detail) {
+        let data = self.watches.entry(Self::test_watch_id()).or_default();
+        data.rows = detail.rows();
+        data.detail = Load::Ready {
+            value: detail,
+            stale: false,
+        };
     }
 
     fn test_detail(&mut self) -> Option<&mut Load<Detail>> {

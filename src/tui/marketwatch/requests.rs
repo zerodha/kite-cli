@@ -14,7 +14,7 @@ pub async fn fetch_catalog(client: &KiteConnect) -> Result<Catalog, String> {
 }
 
 pub async fn fetch_detail(client: &KiteConnect, watch: &WatchId) -> Result<Detail, String> {
-    let value = call(client, Detail::request(watch)).await?;
+    let value = call(client, Detail::request(watch)?).await?;
     serde_json::from_value(value).map_err(|err| format!("bad marketwatch items payload: {err}"))
 }
 
@@ -24,7 +24,7 @@ pub async fn apply(client: &KiteConnect, mutation: &Mutation) -> Result<Option<W
     struct Created {
         id: WatchId,
     }
-    let value = call(client, mutation.request()).await?;
+    let value = call(client, mutation.request()?).await?;
     if !matches!(mutation, Mutation::Create { .. }) {
         return Ok(None);
     }

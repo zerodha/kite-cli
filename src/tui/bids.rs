@@ -163,6 +163,8 @@ impl BidStatus {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct Instrument {
+    #[serde(skip)]
+    pub ipo_url: Option<String>,
     #[serde(default, deserialize_with = "null_default")]
     pub symbol: String,
     #[serde(default, deserialize_with = "null_default")]
@@ -187,7 +189,7 @@ pub struct Instrument {
     pub min_qty: i64,
     #[serde(default, deserialize_with = "null_default")]
     pub indicative_yield: f64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub investor_types: Vec<InvestorType>,
     #[serde(default)]
     pub order: Option<BidOrder>,
@@ -251,7 +253,7 @@ impl Instrument {
     }
 
     pub fn is_sme(&self) -> bool {
-        self.sub_type.eq_ignore_ascii_case("sme")
+        self.sub_type.eq_ignore_ascii_case("sme") || self.kind == "sme"
     }
 
     pub fn is_open(&self) -> bool {
@@ -310,32 +312,134 @@ pub enum Event {
         result: Result<Vec<Instrument>, String>,
     },
     Applications(Result<Vec<Application>, String>),
+    CalendarUnavailable,
 }
 
 pub async fn fetch_instruments(
     client: &KiteConnect,
     section: Section,
 ) -> Result<Vec<Instrument>, String> {
-    let (path, query, grouped) = match section {
-        Section::Ipo => ("/ipo/instruments", Vec::new(), false),
-        Section::Government => ("/bids/gsecs/instruments", Vec::new(), true),
-        Section::CorporateActions => ("/bids/corp_actions/instruments", Vec::new(), true),
-        Section::Sse => (
-            "/bids/ipo/instruments",
-            vec![("type".to_string(), "sse".to_string())],
-            true,
-        ),
+    let request = match section {
+        Section::Ipo => {
+            Request::get("/bids/ipo/instruments").query([("type", "sme"), ("type", "ipo")])
+        }
+        Section::Government => Request::get("/bids/gsecs/instruments"),
+        Section::CorporateActions => Request::get("/bids/corp_actions/instruments"),
+        Section::Sse => Request::get("/bids/ipo/instruments").query([("type", "sse")]),
         Section::Auctions => return Err("auction holdings use the auction endpoint".to_string()),
     };
+    let value = client.call(request).raw().await.map_err(api_err)?;
+    flatten_grouped(value)
+}
+
+async fn fetch_ipos(client: &KiteConnect) -> Result<(Vec<Instrument>, bool), String> {
+    let (bids, calendar) = tokio::join!(
+        fetch_instruments(client, Section::Ipo),
+        fetch_calendar(client)
+    );
+    let mut rows = bids?;
+    let available = calendar.is_ok();
+    if let Ok(issues) = calendar {
+        merge_calendar(&mut rows, issues);
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    prepare_ipos(&mut rows, &crate::tui::format::datetime_ist_string(now));
+    Ok((rows, available))
+}
+
+fn prepare_ipos(rows: &mut [Instrument], now_ist: &str) {
+    // Kite sends local IST timestamps in YYYY-MM-DD HH:MM:SS order.
+    for row in &mut *rows {
+        if !row.is_open() && row.start_at.as_str() > now_ist {
+            "upcoming".clone_into(&mut row.status);
+        }
+    }
+    rows.sort_by_key(|row| match row.status.as_str() {
+        "ongoing" => 0,
+        "preapply" => 1,
+        "upcoming" => 2,
+        _ => 3,
+    });
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct CalendarIssue {
+    url: String,
+    tradingsymbol: String,
+    name: String,
+    #[serde(rename = "type")]
+    kind: String,
+    upcoming: bool,
+    closed: bool,
+    #[serde(deserialize_with = "null_default")]
+    start_date: String,
+    #[serde(deserialize_with = "null_default")]
+    end_date: String,
+    price_from: String,
+    price_to: String,
+}
+
+impl CalendarIssue {
+    fn details_url(&self) -> Option<String> {
+        // The widget sometimes returns a double slash after /ipo/.
+        let path = self
+            .url
+            .strip_prefix("https://zerodha.com/ipo/")?
+            .trim_start_matches('/');
+        let (id, slug) = path.trim_end_matches('/').split_once('/')?;
+        if id.is_empty()
+            || !id.bytes().all(|b| b.is_ascii_digit())
+            || slug.is_empty()
+            || !slug.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return None;
+        }
+        Some(format!("https://zerodha.com/ipo/{id}/{slug}"))
+    }
+}
+
+async fn fetch_calendar(client: &KiteConnect) -> Result<Vec<CalendarIssue>, String> {
     let value = client
-        .call(Request::get(path).query(query))
+        .call(Request::get("/api/widgets/ipo"))
         .raw()
         .await
         .map_err(api_err)?;
-    if grouped {
-        flatten_grouped(value)
-    } else {
-        serde_json::from_value(value).map_err(|err| format!("bad IPO instruments payload: {err}"))
+    serde_json::from_value(value).map_err(|err| format!("bad IPO widget payload: {err}"))
+}
+
+fn merge_calendar(rows: &mut Vec<Instrument>, issues: Vec<CalendarIssue>) {
+    for issue in issues {
+        if !issue.upcoming || issue.closed || issue.tradingsymbol.is_empty() {
+            continue;
+        }
+        let ipo_url = issue.details_url();
+        if let Some(row) = rows
+            .iter_mut()
+            .find(|row| row.label().eq_ignore_ascii_case(&issue.tradingsymbol))
+        {
+            row.ipo_url = ipo_url;
+            continue;
+        }
+        let low = issue.price_from.parse().unwrap_or_default();
+        let high = issue.price_to.parse().unwrap_or(low);
+        rows.push(Instrument {
+            ipo_url,
+            symbol: issue.tradingsymbol,
+            name: issue.name,
+            sub_type: issue.kind,
+            status: "upcoming".into(),
+            start_at: issue.start_date,
+            end_at: issue.end_date,
+            investor_types: vec![InvestorType {
+                min_price: low,
+                max_price: high,
+            }],
+            ..Instrument::default()
+        });
     }
 }
 
@@ -353,7 +457,7 @@ pub fn flatten_grouped(value: Value) -> Result<Vec<Instrument>, String> {
     struct Group {
         #[serde(default, rename = "type")]
         kind: String,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "null_default")]
         items: Vec<Instrument>,
     }
     let groups: Vec<Group> =
@@ -376,7 +480,23 @@ pub fn spawn_refresh_instruments(
     section: Section,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let result = fetch_instruments(&client, section).await;
+        let result = if section == Section::Ipo {
+            match fetch_ipos(&client).await {
+                Ok((rows, available)) => {
+                    if !available {
+                        crate::tui::data::send(
+                            &tx,
+                            crate::tui::data::DataEvent::Bids(Event::CalendarUnavailable),
+                        )
+                        .await;
+                    }
+                    Ok(rows)
+                }
+                Err(err) => Err(err),
+            }
+        } else {
+            fetch_instruments(&client, section).await
+        };
         crate::tui::data::send(
             &tx,
             crate::tui::data::DataEvent::Bids(Event::Instruments { section, result }),
@@ -431,6 +551,78 @@ mod tests {
         assert_eq!(rows[1].label(), "SGB");
     }
 
+    #[tokio::test]
+    async fn authenticated_ipo_widget_supplements_bids() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/bids/ipo/instruments");
+            then.status(200)
+                .body(response(&json!([{"type":"ipo","items":[
+                    {"symbol":"OLD","status":"closed"}, {"symbol":"NOW","status":"preapply"}
+                ]}])));
+        });
+        server.mock(|when, then| {
+            when.method(GET)
+                .path("/api/widgets/ipo")
+                .header("authorization", "token test-key:test_token");
+            then.status(200).body(response(&json!([
+                {"tradingsymbol":"NOW","upcoming":true},
+                {"tradingsymbol":"PAST","closed":true,"upcoming":true},
+                {"tradingsymbol":"LIVE","live":true},
+                {"url":"https://zerodha.com/ipo//42/next-ltd","tradingsymbol":"NEXT","type":"SME",
+                 "upcoming":true,"start_date":"2026-12-28T00:00:00+05:30",
+                 "end_date":"2026-12-30T16:30:00+05:30","price_from":"63","price_to":""},
+                {"tradingsymbol":"LATER","upcoming":true,"start_date":null,"end_date":null,
+                 "url":"https://example.com/ipo/43/later"}
+            ])));
+        });
+        let (rows, available) = super::fetch_ipos(&client(&server)).await.unwrap();
+        assert!(available);
+        assert_eq!(
+            rows.iter()
+                .map(super::Instrument::label)
+                .collect::<Vec<_>>(),
+            ["NOW", "NEXT", "LATER", "OLD"]
+        );
+        assert!(rows[0].is_open());
+        assert_eq!(
+            rows[1].ipo_url.as_deref(),
+            Some("https://zerodha.com/ipo/42/next-ltd")
+        );
+        assert!(rows[2].ipo_url.is_none());
+        assert_eq!(rows[2].start_at, "");
+        assert_eq!(
+            crate::tui::format::date_span(&rows[1].start_at, &rows[1].end_at),
+            "28–30 Dec"
+        );
+        assert!(rows[1].is_sme());
+        assert_eq!(rows[1].price_band(), Some((63.0, 63.0)));
+        assert_eq!(rows[1].min_qty, 0);
+        assert_eq!(rows[1].min_amount(), None);
+        assert_eq!(rows[2].price_band(), None);
+    }
+
+    #[test]
+    fn widget_preserves_bid_minimum_and_leaves_unknown_quantities_blank() {
+        let mut rows = super::flatten_grouped(json!([{"type": "sme", "items": [
+            {"symbol": "SMEIPO", "min_qty": 3200, "investor_types": [{"max_price": 81}]}
+        ]}]))
+        .unwrap();
+        let calendar = serde_json::from_value(json!([
+            {"tradingsymbol": "SMEIPO", "type": "SME", "upcoming": true},
+            {"tradingsymbol": "MAIN", "type": "Mainboard", "upcoming": true,
+             "price_from": "252", "price_to": "265"}
+        ]))
+        .unwrap();
+        super::merge_calendar(&mut rows, calendar);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].min_qty, 3200);
+        assert_eq!(rows[0].min_amount(), Some(259_200.0));
+        assert_eq!(rows[1].min_qty, 0);
+        assert_eq!(rows[1].min_amount(), None);
+        assert_eq!(rows[1].price_band(), Some((252.0, 265.0)));
+    }
+
     #[test]
     fn section_cycle_wraps() {
         assert_eq!(Section::Ipo.cycle(-1), Section::Sse);
@@ -442,12 +634,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetches_all_bid_section_contracts_and_existing_applications() {
+    async fn ipo_bids_stay_sorted_when_calendar_is_unavailable() {
         let server = MockServer::start();
         server.mock(|when, then| {
-            when.method(GET).path("/ipo/instruments");
-            then.status(200).body(response(&json!([])));
+            when.method(GET).path("/bids/ipo/instruments")
+                .query_param("type", "sme")
+                .query_param("type", "ipo");
+            then.status(200).body(response(&json!([
+                {"type": "sme", "items": [
+                    {"symbol": "OLD", "status": "closed", "start_at": "2020-01-01 10:00:00"},
+                    {"symbol": "NEXT", "status": "closed", "start_at": "2099-01-01 10:00:00", "investor_types": null}
+                ]},
+                {"type": "ipo", "items": [
+                    {"symbol": "EARLY", "status": "preapply", "start_at": "2099-01-01 10:00:00"},
+                    {"symbol": "NOW", "status": "ongoing"}
+                ]}
+            ])));
         });
+        let client = client(&server);
+        let (ipos, available) = super::fetch_ipos(&client).await.unwrap();
+        assert!(!available);
+        assert_eq!(
+            ipos.iter()
+                .map(super::Instrument::label)
+                .collect::<Vec<_>>(),
+            ["NOW", "EARLY", "NEXT", "OLD"]
+        );
+        assert!(ipos[2].is_sme());
+        assert_eq!(ipos[2].status, "upcoming");
+        assert!(!ipos[2].is_open());
+    }
+
+    #[tokio::test]
+    async fn fetches_other_bid_sections_and_existing_applications() {
+        let server = MockServer::start();
         server.mock(|when, then| {
             when.method(GET).path("/bids/gsecs/instruments");
             then.status(200).body(response(&json!([{
@@ -495,12 +715,6 @@ mod tests {
         });
 
         let client = client(&server);
-        assert!(
-            fetch_instruments(&client, Section::Ipo)
-                .await
-                .unwrap()
-                .is_empty()
-        );
         assert_eq!(
             fetch_instruments(&client, Section::Government)
                 .await

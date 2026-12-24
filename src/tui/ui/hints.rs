@@ -475,7 +475,7 @@ pub(super) fn hints_for(
                     &[
                         always(&["Ctrl-K:commands", "?:help"]),
                         trade(&["s:sell auction"]),
-                        act(&["Enter:Kite Web"]),
+                        act(&["Enter:open in browser"]),
                         nav(&["[ ]:section", "a:applications", "j/k:move"]),
                         show(&["r:refresh"]),
                         app(&["n:notes", "T:theme", "q:quit"]),
@@ -794,7 +794,7 @@ mod tests {
         let hints = all_hints(super::hints_for(None, false, PaneId::InvestBids, false));
         assert!(hints.contains(&"[ ]:section"), "{hints:?}");
         assert!(hints.contains(&"a:applications"), "{hints:?}");
-        assert!(hints.contains(&"Enter:Kite Web"), "{hints:?}");
+        assert!(hints.contains(&"Enter:open in browser"), "{hints:?}");
         for hint in ["Tab:pane", "z:zoom", "=:dividers"] {
             assert!(
                 !hints.contains(&hint),

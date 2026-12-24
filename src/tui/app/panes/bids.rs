@@ -32,11 +32,22 @@ impl App {
         }
     }
 
-    pub(in crate::tui::app) fn open_bids_web(&mut self) {
-        data::spawn_external_link(
-            self.events_tx.clone(),
-            self.bids_pane.section().web_url().to_string(),
-        );
+    fn bids_url(&self) -> &str {
+        let section = self.bids_pane.section();
+        if section == BidsSection::Ipo
+            && !self.bids_pane.application_focus()
+            && let Some(index) = self.bids_pane.target(&self.bids_row_keys())
+            && let Some(row) = self.bids.ipo.as_ref().and_then(|rows| rows.get(index))
+            && row.status == "upcoming"
+            && let Some(url) = row.ipo_url.as_deref()
+        {
+            return url;
+        }
+        section.web_url()
+    }
+
+    fn open_bids_web(&mut self) {
+        data::spawn_external_link(self.events_tx.clone(), self.bids_url().to_owned());
     }
 
     pub(in crate::tui::app) fn refresh_bids(&mut self) {
@@ -236,6 +247,35 @@ mod tests {
         app.on_data(DataEvent::Auctions(Ok(repriced)));
         press_at(&mut app, row.x + 2, row.y);
         assert_eq!(app.pane_row(PaneId::InvestBids), 0);
+    }
+
+    #[test]
+    fn only_upcoming_issues_open_calendar_details() {
+        let mut app = test_app();
+        app.set_pane(PaneId::InvestBids);
+        let details = "https://zerodha.com/ipo/42/next-ltd";
+        let issue = |symbol: &str, status: &str, url: Option<&str>| bids::Instrument {
+            symbol: symbol.into(),
+            status: status.into(),
+            ipo_url: url.map(str::to_owned),
+            ..Default::default()
+        };
+        app.bids.ipo = Some(vec![
+            issue("OPEN", "preapply", Some(details)),
+            issue("NEXT", "upcoming", Some(details)),
+            issue("LATER", "upcoming", None),
+        ]);
+        let kite = BidsSection::Ipo.web_url();
+        app.set_selection(0);
+        assert_eq!(app.bids_url(), kite);
+        app.set_selection(2);
+        assert_eq!(app.bids_url(), kite);
+        app.set_selection(1);
+        assert_eq!(app.bids_url(), details);
+        app.bids_pane.focus_applications();
+        assert_eq!(app.bids_url(), kite);
+        app.set_bids_section(BidsSection::Government);
+        assert_eq!(app.bids_url(), BidsSection::Government.web_url());
     }
 
     #[test]

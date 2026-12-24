@@ -301,7 +301,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                     b("a", "switch between IPO issues and IPO applications"),
                     b(
                         "Enter",
-                        "open the selected section in Kite Web for bid/application actions",
+                        "open upcoming IPO details on Zerodha or the selected section in Kite Web",
                     ),
                     b("r", "refresh the current Bids data"),
                 ],

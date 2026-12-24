@@ -16,7 +16,7 @@ pub async fn handle(rt: &Runtime, command: WatchlistCommands) -> Result<Output> 
         }
         WatchlistCommands::Show { watchlist } => {
             let (_, summary) = find(rt, &watchlist).await?;
-            let detail = read(rt, Detail::request(&summary.id)).await?;
+            let detail = read(rt, Detail::request(&summary.id).map_err(Error::msg)?).await?;
             let title = summary.title().to_string();
             Ok(Output::view(detail, move |value, doc| {
                 render_detail(value, &title, doc);
@@ -147,7 +147,7 @@ async fn send(
     action: &str,
     done: String,
 ) -> Result<Output> {
-    let request = mutation.request();
+    let request = mutation.request().map_err(Error::msg)?;
     send_unless_dry_run(rt, confirm, |api| api.call(request.clone()), action, done).await
 }
 
@@ -173,8 +173,9 @@ async fn find(rt: &Runtime, watchlist: &str) -> Result<(Catalog, Summary)> {
 async fn editable(rt: &Runtime, watchlist: &str) -> Result<(Summary, Detail)> {
     let (_, summary) = find(rt, watchlist).await?;
     summary.editable().map_err(Error::msg)?;
-    let detail: Detail = serde_json::from_value(read(rt, Detail::request(&summary.id)).await?)
-        .context("Kite sent a watchlist this version cannot read")?;
+    let detail: Detail =
+        serde_json::from_value(read(rt, Detail::request(&summary.id).map_err(Error::msg)?).await?)
+            .context("Kite sent a watchlist this version cannot read")?;
     detail.editable().map_err(Error::msg)?;
     Ok((summary, detail))
 }

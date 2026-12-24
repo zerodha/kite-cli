@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Watchlist and item IDs are validated (rejecting empty, `.` and `..` IDs) and percent-encoded before being placed into `/api/marketwatch` request paths, preventing path-traversal or delimiter characters from redirecting requests to other API routes.
 - Zooming the Overview's Indices pane shows its rows. It was empty.
 
 ## [0.2.11] - 2026-12-24

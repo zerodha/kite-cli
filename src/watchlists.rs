@@ -164,8 +164,11 @@ impl Summary {
 }
 
 impl Detail {
-    pub fn request(watch: &WatchId) -> Request {
-        Request::get(format!("{PATH}/{watch}/items")).kite_version(API_VERSION)
+    /// # Errors
+    /// Returns an error if `watch` is empty or a dot segment (`.` or `..`).
+    pub fn request(watch: &WatchId) -> Result<Request, String> {
+        let watch = checked_segment(watch.as_str(), "watchlist ID")?;
+        Ok(Request::get(format!("{PATH}/{watch}/items")).kite_version(API_VERSION))
     }
 
     /// # Errors
@@ -236,6 +239,33 @@ impl Item {
     }
 }
 
+fn is_safe_segment_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b':')
+}
+
+fn encode_segment(raw: &str) -> String {
+    let mut encoded = String::with_capacity(raw.len());
+    for byte in raw.bytes() {
+        if is_safe_segment_byte(byte) {
+            encoded.push(byte as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut encoded, "%{byte:02X}");
+        }
+    }
+    encoded
+}
+
+fn checked_segment(raw: &str, kind: &str) -> Result<String, String> {
+    if raw.is_empty() {
+        return Err(format!("invalid {kind}: cannot be empty"));
+    }
+    if matches!(raw, "." | "..") {
+        return Err(format!("invalid {kind}: cannot be {raw:?}"));
+    }
+    Ok(encode_segment(raw))
+}
+
 fn server_id_text<'de, D>(deserializer: D) -> Result<String, D::Error>
 where
     D: Deserializer<'de>,
@@ -295,7 +325,10 @@ pub enum Mutation {
 
 impl Mutation {
     /// The request Kite web sends for this change.
-    pub fn request(&self) -> Request {
+    ///
+    /// # Errors
+    /// Returns an error if a watchlist or item ID is empty or a dot segment (`.` or `..`).
+    pub fn request(&self) -> Result<Request, String> {
         let request = match self {
             Self::Add {
                 watch,
@@ -304,27 +337,37 @@ impl Mutation {
                 weight,
                 group,
                 ..
-            } => Request::post(format!("{PATH}/{watch}/items")).form([
-                ("exchange", exchange.clone()),
-                ("tradingsymbol", tradingsymbol.clone()),
-                ("weight", weight.to_string()),
-                ("group", group.to_string()),
-            ]),
+            } => {
+                let watch = checked_segment(watch.as_str(), "watchlist ID")?;
+                Request::post(format!("{PATH}/{watch}/items")).form([
+                    ("exchange", exchange.clone()),
+                    ("tradingsymbol", tradingsymbol.clone()),
+                    ("weight", weight.to_string()),
+                    ("group", group.to_string()),
+                ])
+            }
             Self::Remove { watch, item, .. } => {
+                let watch = checked_segment(watch.as_str(), "watchlist ID")?;
+                let item = checked_segment(&item.0, "watchlist item ID")?;
                 Request::delete(format!("{PATH}/{watch}/items/{item}"))
             }
             Self::Reorder { watch, form } => {
+                let watch = checked_segment(watch.as_str(), "watchlist ID")?;
                 Request::put(format!("{PATH}/{watch}/items")).form(form.clone())
             }
             Self::Create { name, weight } => {
                 Request::post(PATH).form([("name", name.clone()), ("weight", weight.to_string())])
             }
             Self::Rename { watch, name } => {
+                let watch = checked_segment(watch.as_str(), "watchlist ID")?;
                 Request::put(format!("{PATH}/{watch}")).form([("name", name.clone())])
             }
-            Self::Delete { watch, .. } => Request::delete(format!("{PATH}/{watch}")),
+            Self::Delete { watch, .. } => {
+                let watch = checked_segment(watch.as_str(), "watchlist ID")?;
+                Request::delete(format!("{PATH}/{watch}"))
+            }
         };
-        request.kite_version(API_VERSION)
+        Ok(request.kite_version(API_VERSION))
     }
 
     pub fn watch(&self) -> Option<&WatchId> {
@@ -447,5 +490,88 @@ mod tests {
         assert_eq!(id("Nope"), None);
         let shared = catalog.find("Twin").unwrap_err();
         assert!(shared.contains("2 watchlists are named Twin"), "{shared}");
+    }
+
+    #[test]
+    fn path_segments_encode_delimiters_and_reject_empty_or_dot_ids() {
+        assert_eq!(checked_segment("W1", "watchlist ID").unwrap(), "W1");
+        assert_eq!(
+            checked_segment("ITEM:a", "watchlist item ID").unwrap(),
+            "ITEM:a"
+        );
+        assert_eq!(
+            checked_segment(r"x\..\..\..\orders\123", "watchlist ID").unwrap(),
+            "x%5C..%5C..%5C..%5Corders%5C123"
+        );
+        assert_eq!(
+            checked_segment("1/items/2#", "watchlist ID").unwrap(),
+            "1%2Fitems%2F2%23"
+        );
+        assert_eq!(
+            checked_segment("1?foo=bar", "watchlist ID").unwrap(),
+            "1%3Ffoo%3Dbar"
+        );
+        assert_eq!(checked_segment(".\t.", "watchlist ID").unwrap(), ".%09.");
+        assert_eq!(
+            checked_segment("%2e%2e", "watchlist ID").unwrap(),
+            "%252e%252e"
+        );
+        assert_eq!(
+            checked_segment("a\r\nb", "watchlist ID").unwrap(),
+            "a%0D%0Ab"
+        );
+
+        for invalid in ["", ".", ".."] {
+            assert!(Detail::request(&WatchId::from(invalid)).is_err());
+            assert!(
+                Mutation::Delete {
+                    watch: WatchId::from(invalid),
+                    name: "x".into(),
+                }
+                .request()
+                .is_err()
+            );
+            assert!(
+                Mutation::Remove {
+                    watch: WatchId::from("W1"),
+                    item: ItemId::from(invalid),
+                    label: "NSE:INFY".into(),
+                }
+                .request()
+                .is_err()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn traversal_watch_id_stays_inside_marketwatch_path() {
+        use httpmock::prelude::*;
+
+        let server = MockServer::start();
+        let orders = server.mock(|when, then| {
+            when.method(DELETE).path("/orders/123");
+            then.status(200).body(r#"{"status":"success","data":{}}"#);
+        });
+        let marketwatch = server.mock(|when, then| {
+            when.method(DELETE)
+                .path("/api/marketwatch/x%5C..%5C..%5C..%5Corders%5C123");
+            then.status(200).body(r#"{"status":"success","data":{}}"#);
+        });
+
+        let client = kiteconnect::KiteConnect::builder("key")
+            .access_token(kiteconnect::AccessToken::new("token").unwrap())
+            .base_url(server.base_url())
+            .build()
+            .unwrap();
+        let request = Mutation::Delete {
+            watch: WatchId::from(r"x\..\..\..\orders\123"),
+            name: "evil".into(),
+        }
+        .request()
+        .unwrap();
+        client.call(request).raw().await.unwrap();
+
+        orders.assert_calls(0);
+        marketwatch.assert_calls(1);
     }
 }

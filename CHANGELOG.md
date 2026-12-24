@@ -23,7 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- Watchlist and item IDs are validated (rejecting empty, `.` and `..` IDs) and percent-encoded before being placed into `/api/marketwatch` request paths, preventing path-traversal or delimiter characters from redirecting requests to other API routes.
+- A watchlist change is refused when Kite sends a list or instrument without an ID, and an ID with unusual characters can no longer lead the request to another Kite API route.
 - Zooming the Overview's Indices pane shows its rows. It was empty.
 
 ## [0.2.11] - 2026-12-24

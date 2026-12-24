@@ -3,6 +3,7 @@
 
 use kiteconnect::Request;
 use serde::{Deserialize, Deserializer};
+use std::fmt::Write;
 
 /// The version Kite web sends to these routes.
 const API_VERSION: &str = "3.2.0";
@@ -165,10 +166,9 @@ impl Summary {
 
 impl Detail {
     /// # Errors
-    /// Returns an error if `watch` is empty or a dot segment (`.` or `..`).
+    /// Returns an error if the ID cannot be part of a path.
     pub fn request(watch: &WatchId) -> Result<Request, String> {
-        let watch = checked_segment(watch.as_str(), "watchlist ID")?;
-        Ok(Request::get(format!("{PATH}/{watch}/items")).kite_version(API_VERSION))
+        Ok(Request::get(format!("{}/items", watch_path(watch)?)).kite_version(API_VERSION))
     }
 
     /// # Errors
@@ -239,31 +239,29 @@ impl Item {
     }
 }
 
-fn is_safe_segment_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b':')
-}
-
-fn encode_segment(raw: &str) -> String {
-    let mut encoded = String::with_capacity(raw.len());
-    for byte in raw.bytes() {
-        if is_safe_segment_byte(byte) {
-            encoded.push(byte as char);
-        } else {
-            use std::fmt::Write;
-            let _ = write!(&mut encoded, "%{byte:02X}");
+/// An ID from Kite as one segment of a path, so that no ID can lead a request
+/// to another route.
+///
+/// # Errors
+/// Returns an error for an ID that cannot be a segment.
+fn segment(id: &str) -> Result<String, String> {
+    if matches!(id, "" | "." | "..") {
+        return Err(format!("Kite sent an invalid watchlist ID: {id:?}"));
+    }
+    let mut segment = String::with_capacity(id.len());
+    for byte in id.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b':' => {
+                segment.push(char::from(byte));
+            }
+            _ => write!(segment, "%{byte:02X}").expect("writing to a String"),
         }
     }
-    encoded
+    Ok(segment)
 }
 
-fn checked_segment(raw: &str, kind: &str) -> Result<String, String> {
-    if raw.is_empty() {
-        return Err(format!("invalid {kind}: cannot be empty"));
-    }
-    if matches!(raw, "." | "..") {
-        return Err(format!("invalid {kind}: cannot be {raw:?}"));
-    }
-    Ok(encode_segment(raw))
+fn watch_path(watch: &WatchId) -> Result<String, String> {
+    Ok(format!("{PATH}/{}", segment(&watch.0)?))
 }
 
 fn server_id_text<'de, D>(deserializer: D) -> Result<String, D::Error>
@@ -327,7 +325,7 @@ impl Mutation {
     /// The request Kite web sends for this change.
     ///
     /// # Errors
-    /// Returns an error if a watchlist or item ID is empty or a dot segment (`.` or `..`).
+    /// Returns an error if an ID cannot be part of a path.
     pub fn request(&self) -> Result<Request, String> {
         let request = match self {
             Self::Add {
@@ -337,35 +335,27 @@ impl Mutation {
                 weight,
                 group,
                 ..
-            } => {
-                let watch = checked_segment(watch.as_str(), "watchlist ID")?;
-                Request::post(format!("{PATH}/{watch}/items")).form([
-                    ("exchange", exchange.clone()),
-                    ("tradingsymbol", tradingsymbol.clone()),
-                    ("weight", weight.to_string()),
-                    ("group", group.to_string()),
-                ])
-            }
-            Self::Remove { watch, item, .. } => {
-                let watch = checked_segment(watch.as_str(), "watchlist ID")?;
-                let item = checked_segment(&item.0, "watchlist item ID")?;
-                Request::delete(format!("{PATH}/{watch}/items/{item}"))
-            }
+            } => Request::post(format!("{}/items", watch_path(watch)?)).form([
+                ("exchange", exchange.clone()),
+                ("tradingsymbol", tradingsymbol.clone()),
+                ("weight", weight.to_string()),
+                ("group", group.to_string()),
+            ]),
+            Self::Remove { watch, item, .. } => Request::delete(format!(
+                "{}/items/{}",
+                watch_path(watch)?,
+                segment(&item.0)?
+            )),
             Self::Reorder { watch, form } => {
-                let watch = checked_segment(watch.as_str(), "watchlist ID")?;
-                Request::put(format!("{PATH}/{watch}/items")).form(form.clone())
+                Request::put(format!("{}/items", watch_path(watch)?)).form(form.clone())
             }
             Self::Create { name, weight } => {
                 Request::post(PATH).form([("name", name.clone()), ("weight", weight.to_string())])
             }
             Self::Rename { watch, name } => {
-                let watch = checked_segment(watch.as_str(), "watchlist ID")?;
-                Request::put(format!("{PATH}/{watch}")).form([("name", name.clone())])
+                Request::put(watch_path(watch)?).form([("name", name.clone())])
             }
-            Self::Delete { watch, .. } => {
-                let watch = checked_segment(watch.as_str(), "watchlist ID")?;
-                Request::delete(format!("{PATH}/{watch}"))
-            }
+            Self::Delete { watch, .. } => Request::delete(watch_path(watch)?),
         };
         Ok(request.kite_version(API_VERSION))
     }
@@ -494,32 +484,18 @@ mod tests {
 
     #[test]
     fn path_segments_encode_delimiters_and_reject_empty_or_dot_ids() {
-        assert_eq!(checked_segment("W1", "watchlist ID").unwrap(), "W1");
-        assert_eq!(
-            checked_segment("ITEM:a", "watchlist item ID").unwrap(),
-            "ITEM:a"
-        );
-        assert_eq!(
-            checked_segment(r"x\..\..\..\orders\123", "watchlist ID").unwrap(),
-            "x%5C..%5C..%5C..%5Corders%5C123"
-        );
-        assert_eq!(
-            checked_segment("1/items/2#", "watchlist ID").unwrap(),
-            "1%2Fitems%2F2%23"
-        );
-        assert_eq!(
-            checked_segment("1?foo=bar", "watchlist ID").unwrap(),
-            "1%3Ffoo%3Dbar"
-        );
-        assert_eq!(checked_segment(".\t.", "watchlist ID").unwrap(), ".%09.");
-        assert_eq!(
-            checked_segment("%2e%2e", "watchlist ID").unwrap(),
-            "%252e%252e"
-        );
-        assert_eq!(
-            checked_segment("a\r\nb", "watchlist ID").unwrap(),
-            "a%0D%0Ab"
-        );
+        for (id, path) in [
+            ("W1", "W1"),
+            ("ITEM:a", "ITEM:a"),
+            (r"x\..\..\..\orders\123", "x%5C..%5C..%5C..%5Corders%5C123"),
+            ("1/items/2#", "1%2Fitems%2F2%23"),
+            ("1?foo=bar", "1%3Ffoo%3Dbar"),
+            (".\t.", ".%09."),
+            ("%2e%2e", "%252e%252e"),
+            ("a\r\nb", "a%0D%0Ab"),
+        ] {
+            assert_eq!(segment(id).as_deref(), Ok(path));
+        }
 
         for invalid in ["", ".", ".."] {
             assert!(Detail::request(&WatchId::from(invalid)).is_err());

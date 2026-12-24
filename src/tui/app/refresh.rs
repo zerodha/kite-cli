@@ -4,14 +4,17 @@ use super::{App, charts::now_epoch};
 use crate::tui::{
     bids,
     data::{self, DataEvent},
+    event::WsState,
     format,
     settings::PollIntervals,
     workspace::{Band, PaneId, Resolved},
 };
 use std::cell::Cell;
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 const IDLE: Duration = Duration::from_secs(300);
+const CONNECT_GRACE: Duration = Duration::from_secs(1);
 const COALESCE: Duration = Duration::from_millis(300);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,12 +44,18 @@ struct Snapshot {
 
 impl Snapshot {
     fn invalidate(&mut self, when: Instant) {
-        // Keep the first deadline so a continuous stream cannot starve the fetch.
-        if !self.dirty || self.failures > 0 {
+        // An event can neither postpone a pending read nor bypass failure backoff.
+        if self.failures > 2 && !self.inflight && self.due.is_some_and(|at| when >= at) {
+            self.retry(when);
+        } else if !self.dirty {
             self.due = Some(when);
+            self.dirty = true;
         }
-        self.dirty = true;
+    }
+
+    fn retry(&mut self, now: Instant) {
         self.failures = 0;
+        self.due = Some(now);
     }
 
     fn ready(&self, now: Instant) -> bool {
@@ -62,15 +71,13 @@ impl Snapshot {
         self.due = None;
     }
 
-    // Invalidations received after dispatch require one trailing fetch.
-    fn complete(&mut self, now: Instant, success: bool) -> bool {
-        let superseded = self.inflight && self.dirty;
+    // Reads are single-flight, so each success advances the book. Preserve
+    // any invalidation received since dispatch for one trailing read.
+    fn complete(&mut self, now: Instant, success: bool) {
+        let follow_up = self.inflight && self.dirty;
         self.inflight = false;
-        if superseded {
-            return false;
-        }
         if success {
-            self.dirty = false;
+            self.dirty = follow_up;
             self.fetched = Some(now);
             self.failures = 0;
         } else {
@@ -78,14 +85,45 @@ impl Snapshot {
             self.failures = self.failures.saturating_add(1);
             self.due = Some(now + Duration::from_secs(if self.failures == 1 { 2 } else { 10 }));
         }
-        true
     }
+}
+
+// Ignore transport timestamps on repeated postbacks, but preserve modifications
+// even when the exchange reports the same status and cumulative fill.
+#[derive(PartialEq)]
+struct OrderState {
+    status: String,
+    quantity: f64,
+    filled: f64,
+    pending: f64,
+    cancelled: f64,
+    price: f64,
+    trigger: f64,
+    average: f64,
+    disclosed: f64,
+    order_type: String,
+    validity: String,
+    ttl: Option<i64>,
+    product: String,
+    message: Option<String>,
+    gtt: bool,
+    auction: bool,
+}
+
+fn alert_session_open(exchange: &str, epoch: u64) -> bool {
+    let venue = if exchange.eq_ignore_ascii_case("INDICES") {
+        "NSE"
+    } else {
+        exchange
+    };
+    format::exchange_session_open(venue, epoch)
 }
 
 type Demand = [bool; ALL.len()];
 
 pub(super) struct Refresh {
     slots: [Snapshot; ALL.len()],
+    recent_orders: VecDeque<(String, OrderState)>,
     visible: Cell<Demand>,
     previous: Demand,
     intervals: PollIntervals,
@@ -98,6 +136,7 @@ impl Refresh {
     pub(super) fn new(intervals: PollIntervals) -> Self {
         Self {
             slots: Default::default(),
+            recent_orders: VecDeque::new(),
             visible: Cell::default(),
             previous: Default::default(),
             intervals,
@@ -167,17 +206,13 @@ impl Refresh {
                         || (elapsed >= self.alert_interval(now, true) && alert_market_open())
                 });
             let slot = &mut self.slots[i];
-            if !slot.inflight
-                && ((!slot.dirty && (revalidate || periodic)) || (activate && slot.failures > 2))
-            {
+            if !slot.inflight && !slot.dirty && (revalidate || periodic) {
                 slot.invalidate(now);
             }
-            // A long outage must not permanently silence trigger notifications.
-            if resource == Alerts
-                && slot.failures > 2
-                && slot.due.is_some_and(|at| now >= at + IDLE)
-            {
-                slot.invalidate(now);
+            // Do not leave alert notifications permanently disabled after an outage.
+            let resume_alerts = resource == Alerts && slot.due.is_some_and(|at| now >= at + IDLE);
+            if !slot.inflight && slot.failures > 2 && (activate || resume_alerts) {
+                slot.retry(now);
             }
             due[i] = slot.ready(now);
         }
@@ -243,14 +278,22 @@ impl App {
     }
 
     fn refresh_at(&mut self, now: Instant, epoch: u64) {
+        // Prefer subscribing before the snapshot. Still load the UI if the
+        // handshake stalls, then reconcile the early reads on connection.
+        if self.refresh.start
+            && self.ws_state == WsState::Connecting
+            && now.duration_since(self.started_at) < CONNECT_GRACE
+        {
+            return;
+        }
         let alerts = self.alerts.as_deref().unwrap_or_default();
         let open = || {
             alerts.iter().any(|a| {
                 data::alert_is_enabled(a)
-                    && (format::exchange_session_open(&a.lhs_exchange, epoch)
+                    && (alert_session_open(&a.lhs_exchange, epoch)
                         || a.rhs_exchange
                             .as_ref()
-                            .is_some_and(|ex| format::exchange_session_open(ex, epoch)))
+                            .is_some_and(|ex| alert_session_open(ex, epoch)))
             })
         };
         let due = self.refresh.due(now, open);
@@ -261,21 +304,83 @@ impl App {
         }
     }
 
+    pub(super) fn reconcile_initial_connection(&mut self) {
+        let now = Instant::now();
+        for r in [Orders, Positions, Margins, Holdings, Auctions, Gtt] {
+            let slot = &mut self.refresh.slots[r as usize];
+            if slot.inflight || slot.fetched.is_some() {
+                slot.invalidate(now);
+            }
+        }
+    }
+
     pub(super) fn invalidate_accounts(&mut self) {
+        self.refresh.recent_orders.clear();
         for slot in &mut self.refresh.slots {
             slot.invalidate(Instant::now());
         }
     }
 
-    pub(super) fn order_changed(&mut self, execution: bool) {
+    pub(super) fn order_changed(&mut self) {
         let at = Instant::now() + COALESCE;
-        for r in [Orders, Positions, Margins, Gtt] {
+        for r in [Orders, Positions, Margins] {
             self.refresh.slots[r as usize].invalidate(at);
         }
-        if execution {
-            for r in [Holdings, Auctions] {
-                self.refresh.slots[r as usize].invalidate(at);
-            }
+    }
+
+    pub(super) fn order_update(&mut self, order: data::Order) {
+        let state = OrderState {
+            status: order.status,
+            quantity: order.quantity,
+            filled: order.filled_quantity,
+            pending: order.pending_quantity,
+            cancelled: order.cancelled_quantity,
+            price: order.price,
+            trigger: order.trigger_price,
+            average: order.average_price,
+            disclosed: order.disclosed_quantity,
+            order_type: order.order_type,
+            validity: order.validity,
+            ttl: order.validity_ttl,
+            product: order.product,
+            message: order.status_message,
+            gtt: order.meta.as_ref().is_some_and(|m| m.contains_key("gtt"))
+                || order
+                    .tag
+                    .iter()
+                    .chain(&order.tags)
+                    .any(|tag| tag.eq_ignore_ascii_case("gtt")),
+            auction: order.variety == "auction"
+                || order.auction_number.as_ref().is_some_and(|n| !n.is_empty()),
+        };
+        // Bound memory independently of the size of the user's daily order book.
+        let recent = &mut self.refresh.recent_orders;
+        let index = recent.iter().position(|(id, _)| *id == order.order_id);
+        let last = index.map(|i| &recent[i].1);
+        if last == Some(&state) {
+            return;
+        }
+        let new_fill = state.filled > last.map_or(0.0, |old| old.filled);
+        let delivery = matches!(state.product.as_str(), "CNC" | "MTF");
+        let gtt = state.gtt && !last.is_some_and(|old| old.gtt);
+        let auction = state.auction;
+        let message = format!("order update: {} {}", order.tradingsymbol, state.status);
+        if let Some(i) = index {
+            recent.remove(i);
+        }
+        recent.push_front((order.order_id, state));
+        recent.truncate(256);
+        self.toast(super::ToastLevel::Info, message);
+        self.order_changed();
+        let at = Instant::now() + COALESCE;
+        if new_fill && delivery {
+            self.refresh.slots[Holdings as usize].invalidate(at);
+        }
+        if auction {
+            self.refresh.slots[Auctions as usize].invalidate(at);
+        }
+        if gtt {
+            self.refresh.slots[Gtt as usize].invalidate(at);
         }
     }
 
@@ -315,7 +420,7 @@ impl App {
         self.refresh.slots[resource as usize].invalidate(Instant::now());
     }
 
-    pub(super) fn accept_snapshot(&mut self, event: &DataEvent) -> bool {
+    pub(super) fn finish_snapshot(&mut self, event: &DataEvent) {
         let (r, ok) = match event {
             DataEvent::Orders(v) => (Orders, v.is_ok()),
             DataEvent::Positions(v) => (Positions, v.is_ok()),
@@ -325,9 +430,9 @@ impl App {
             DataEvent::Margins(v) => (Margins, v.is_ok()),
             DataEvent::Gtts(v) => (Gtt, v.is_ok()),
             DataEvent::Alerts { result, .. } => (Alerts, result.is_ok()),
-            _ => return true,
+            _ => return,
         };
-        self.refresh.slots[r as usize].complete(Instant::now(), ok)
+        self.refresh.slots[r as usize].complete(Instant::now(), ok);
     }
 }
 
@@ -348,7 +453,7 @@ mod tests {
         assert_eq!(state.due(now, || false), [true; ALL.len()]);
         for slot in &mut state.slots {
             slot.begin();
-            assert!(slot.complete(now, true));
+            slot.complete(now, true);
         }
         state
     }
@@ -466,6 +571,167 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn delayed_initial_connection_reconciles_completed_and_pending_reads() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, _rx) = mock_app(&server);
+        let start = app.started_at;
+        render(&app, 135, 36);
+        app.refresh_at(start, 0);
+        assert!(!app.refresh.slots.iter().any(|s| s.inflight));
+        app.refresh_at(start + CONNECT_GRACE, 0);
+        assert!(app.refresh.slots[Orders as usize].inflight);
+        assert!(app.refresh.slots[Positions as usize].inflight);
+        app.on_event(AppEvent::Data(DataEvent::Orders(Ok(vec![]))));
+        app.on_event(AppEvent::Ws(TickerEvent::Connected));
+        let now = Instant::now();
+        let due = app.refresh.due(now, || false);
+        assert!(due[Orders as usize]);
+        assert!(!due[Positions as usize]);
+        let positions = &mut app.refresh.slots[Positions as usize];
+        positions.complete(now, true);
+        assert!(positions.ready(now), "read started before the handshake");
+    }
+
+    #[test]
+    fn early_handshake_needs_only_the_initial_snapshot() {
+        let mut app = test_app();
+        app.on_event(AppEvent::Ws(TickerEvent::Connected));
+        assert!(!app.refresh.slots.iter().any(|s| s.dirty));
+        render(&app, 135, 36);
+        let now = Instant::now();
+        let due = app.refresh.due(now, || false);
+        assert!(due[Orders as usize] && due[Positions as usize]);
+        for slot in &mut app.refresh.slots {
+            slot.begin();
+            slot.complete(now, true);
+        }
+        assert!(!app.refresh.due(now, || false).contains(&true));
+    }
+
+    #[test]
+    fn sustained_updates_advance_the_book_and_keep_one_trailing_read() {
+        let mut app = test_app();
+        app.refresh = loaded(Instant::now());
+        let mut order = sample_order("OPEN");
+        order.quantity = 10.0;
+        for fill in 1..=5 {
+            let mut previous = order.clone();
+            previous.filled_quantity = f64::from(fill - 1);
+            app.refresh.slots[Orders as usize].begin();
+            order.filled_quantity = f64::from(fill);
+            app.order_update(order.clone());
+            app.on_event(AppEvent::Data(DataEvent::Orders(Ok(vec![previous]))));
+            assert_eq!(
+                app.orders.as_ref().unwrap()[0].filled_quantity.to_bits(),
+                f64::from(fill - 1).to_bits()
+            );
+            assert!(app.refresh.slots[Orders as usize].ready(Instant::now() + COALESCE));
+        }
+        let slot = &mut app.refresh.slots[Orders as usize];
+        slot.begin();
+        slot.complete(Instant::now(), true);
+        assert!(!slot.ready(Instant::now() + COALESCE));
+    }
+
+    #[test]
+    fn updates_cannot_mask_errors_or_shorten_retry_backoff() {
+        let mut slot = Snapshot::default();
+        let now = Instant::now();
+        slot.begin();
+        slot.invalidate(now);
+        slot.complete(now, false);
+        slot.invalidate(now + COALESCE);
+        assert_eq!(slot.failures, 1);
+        assert!(!slot.ready(now + Duration::from_secs(1)));
+        assert!(slot.ready(now + Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn overdue_alert_check_respects_exhausted_retries() {
+        let now = Instant::now();
+        let mut state = loaded(now);
+        let start = now + Duration::from_secs(60);
+        let slot = &mut state.slots[Alerts as usize];
+        for seconds in [0, 2, 12] {
+            slot.begin();
+            slot.complete(start + Duration::from_secs(seconds), false);
+        }
+        assert!(!state.due(start + Duration::from_secs(23), || true)[Alerts as usize]);
+        assert!(state.due(start + Duration::from_secs(22) + IDLE, || true)[Alerts as usize]);
+    }
+
+    #[test]
+    fn duplicate_fills_are_quiet_and_changes_only_refresh_related_books() {
+        let mut app = test_app();
+        app.refresh = loaded(Instant::now());
+        let mut order = sample_order("OPEN");
+        order.quantity = 3.0;
+        order.filled_quantity = 1.0;
+        order.auction_number = None;
+        order.meta = None;
+        order.tag = None;
+        let check = |app: &mut App, expected: &[Resource]| {
+            let now = Instant::now() + COALESCE;
+            let due = app.refresh.due(now, || true);
+            for r in ALL {
+                assert_eq!(due[r as usize], expected.contains(&r), "{r:?}");
+                if due[r as usize] {
+                    let slot = &mut app.refresh.slots[r as usize];
+                    slot.begin();
+                    slot.complete(now, true);
+                }
+            }
+        };
+        app.order_update(order.clone());
+        check(&mut app, &[Orders, Positions, Margins, Holdings]);
+        for _ in 0..40 {
+            app.order_update(order.clone());
+        }
+        check(&mut app, &[]);
+        order.price += 1.0;
+        app.order_update(order.clone());
+        check(&mut app, &[Orders, Positions, Margins]);
+        order.filled_quantity = 2.0;
+        app.order_update(order.clone());
+        check(&mut app, &[Orders, Positions, Margins, Holdings]);
+        let mut other = order.clone();
+        other.order_id = "other".into();
+        other.product = "MIS".into();
+        other.meta = Some([("gtt".into(), serde_json::json!(123))].into());
+        app.order_update(other);
+        check(&mut app, &[Orders, Positions, Margins, Gtt]);
+        app.order_update(order.clone());
+        check(&mut app, &[]);
+        order.variety = "auction".into();
+        order.order_id = "auction".into();
+        app.order_update(order);
+        check(&mut app, &[Orders, Positions, Margins, Auctions, Holdings]);
+    }
+
+    #[tokio::test]
+    async fn either_index_operand_uses_equity_hours() {
+        let server = httpmock::MockServer::start_async().await;
+        for lhs in [true, false] {
+            let (mut app, _rx) = mock_app(&server);
+            let now = Instant::now();
+            app.refresh = loaded(now);
+            let mut alert = server_alert(
+                "NIFTY 50",
+                if lhs { "INDICES" } else { "unknown" },
+                ">",
+                1.0,
+            );
+            alert.rhs_exchange = (!lhs).then(|| "INDICES".into());
+            app.set_alerts(vec![alert]);
+            let at = now + Duration::from_secs(61);
+            app.refresh_at(at, 45_000); // 18:00 IST, Thursday
+            assert!(!app.refresh.slots[Alerts as usize].inflight);
+            app.refresh_at(at, 16_200); // 10:00 IST, Thursday
+            assert!(app.refresh.slots[Alerts as usize].inflight);
+        }
+    }
+
     #[test]
     fn ws_burst_during_fetch_preserves_the_trailing_fill() {
         let mut app = test_app();
@@ -481,7 +747,10 @@ mod tests {
         let now = Instant::now() + COALESCE;
         assert!(!app.refresh.due(now, || true)[Orders as usize]);
         app.on_event(AppEvent::Data(DataEvent::Orders(Ok(vec![]))));
-        assert!(app.orders.is_none(), "superseded response");
+        assert!(
+            app.orders.as_ref().is_some_and(Vec::is_empty),
+            "show progress during slow reads"
+        );
         let due = app.refresh.due(now, || true);
         for r in [Orders, Positions, Holdings, Margins] {
             assert!(due[r as usize]);
@@ -499,7 +768,7 @@ mod tests {
         app.refresh = loaded(now);
         app.set_workspace(Preset::Portfolio);
         render(&app, 160, 45);
-        app.order_changed(false);
+        app.order_changed();
         let due = app.refresh.due(now + Duration::from_secs(1), || true);
         assert!(due[Positions as usize] && due[Margins as usize]);
         assert!(!due[Orders as usize]);
@@ -507,6 +776,7 @@ mod tests {
         render(&app, 160, 45);
         assert!(app.refresh.due(now + Duration::from_secs(1), || true)[Orders as usize]);
         app.refresh = loaded(now);
+        app.ws_state = WsState::Connected;
         app.on_event(AppEvent::Ws(TickerEvent::Connected));
         assert!(!app.refresh.due(now, || false).contains(&true));
         app.on_event(AppEvent::Ws(TickerEvent::Reconnecting {

@@ -13,7 +13,7 @@ impl App {
         };
         self.toast(level, result.summary());
 
-        self.order_changed(false);
+        self.order_changed();
     }
 
     pub(in crate::tui::app) fn toggle_selected_order_mark(&mut self, pane: PaneId) {

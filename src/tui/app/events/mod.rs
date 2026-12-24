@@ -52,9 +52,7 @@ impl App {
         reason = "exhaustive event dispatch keeps each variant and its effects together"
     )]
     pub(in crate::tui::app) fn on_data(&mut self, event: DataEvent) {
-        if !self.accept_snapshot(&event) {
-            return;
-        }
+        self.finish_snapshot(&event);
         match event {
             DataEvent::Circuits { token, result } => match result {
                 Ok(limits) => {

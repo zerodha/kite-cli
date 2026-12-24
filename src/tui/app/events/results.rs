@@ -32,7 +32,7 @@ impl App {
                 );
             }
         }
-        self.order_changed(false);
+        self.order_changed();
     }
 
     pub(in crate::tui::app) fn on_holdings_authorised(&mut self, result: Result<String, String>) {

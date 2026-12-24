@@ -1,4 +1,5 @@
 use super::super::charts::{candle_bucket, candle_tick_epoch, now_epoch};
+use super::super::refresh::Resource;
 use super::super::{App, FLASH_TTL, ToastLevel};
 use crate::tui::event::WsState;
 use crate::tui::format;
@@ -16,7 +17,9 @@ impl App {
                 }
             }
             TickerEvent::Connected => {
-                if self.ws_state == WsState::Reconnecting {
+                if self.ws_state == WsState::Connecting {
+                    self.reconcile_initial_connection();
+                } else if self.ws_state == WsState::Reconnecting {
                     self.refetch_legs();
                     self.invalidate_accounts();
                 }
@@ -30,16 +33,10 @@ impl App {
                 self.ws_state = WsState::Reconnecting;
                 self.toast_error(reason);
             }
-            TickerEvent::OrderUpdate(value) => {
-                self.toast(
-                    ToastLevel::Info,
-                    format!("order update: {} {}", value.tradingsymbol, value.status),
-                );
-
-                self.order_changed(value.filled_quantity > 0.0);
-            }
+            TickerEvent::OrderUpdate(value) => self.order_update(*value),
             TickerEvent::InvalidOrderUpdate { error, .. } => {
-                self.order_changed(true);
+                self.order_changed();
+                self.changed(Resource::Holdings);
                 self.toast_error(format!("order update could not be decoded: {error}"));
             }
             TickerEvent::Closed(reason) => {

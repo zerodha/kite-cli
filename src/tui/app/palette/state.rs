@@ -32,6 +32,10 @@ pub enum ExecItem {
     Quit,
 
     Theme(String),
+    MoversPreset {
+        key: Option<String>,
+        name: String,
+    },
 
     Action(MenuAction),
 
@@ -96,6 +100,7 @@ pub enum RowIdentity {
 
     Pane(PaneId),
     Theme(String),
+    MoversPreset(Option<String>),
 
     Watchlist(String),
     Workspace(String),
@@ -110,7 +115,14 @@ pub enum RowIdentity {
 }
 
 #[derive(Debug)]
+pub(in crate::tui) enum PaletteMode {
+    Commands,
+    MoversPresets,
+}
+
+#[derive(Debug)]
 pub struct PaletteState {
+    pub(in crate::tui) mode: PaletteMode,
     pub input: String,
 
     pub origin: PaneId,
@@ -130,6 +142,10 @@ pub struct PaletteState {
 }
 
 impl PaletteState {
+    pub fn is_preset_picker(&self) -> bool {
+        matches!(self.mode, PaletteMode::MoversPresets)
+    }
+
     pub(super) fn choice_needed(&self) -> bool {
         self.ambiguous
             && !self.chosen
@@ -153,6 +169,7 @@ impl PaletteState {
             PaletteAction::Execute { item, .. } => match item.as_ref() {
                 ExecItem::Order { .. } => "opens ticket",
                 ExecItem::Alert(_) => "opens alert form",
+                ExecItem::MoversPreset { .. } => "apply",
                 ExecItem::Theme(_) => "saves theme",
                 ExecItem::Quit => "quits",
                 ExecItem::Jump(Jump::Workspace(_)) => "switches workspace",
@@ -187,6 +204,7 @@ impl PaletteState {
 
     pub(in crate::tui::app) fn from_pane(origin: PaneId) -> Self {
         Self {
+            mode: PaletteMode::Commands,
             input: String::new(),
             origin,
             selected: None,
@@ -262,6 +280,7 @@ pub(in crate::tui::app) fn row_identity(row: &PaletteRow) -> Option<RowIdentity>
         ExecItem::Alert(inst) => RowIdentity::Alert(inst.label()),
         ExecItem::Jump(jump) => RowIdentity::Jump(jump.config_token()),
         ExecItem::FocusPane(pane) => RowIdentity::Pane(*pane),
+        ExecItem::MoversPreset { key, .. } => RowIdentity::MoversPreset(key.clone()),
         ExecItem::Theme(name) => RowIdentity::Theme(name.clone()),
         ExecItem::Quit => RowIdentity::Quit,
         ExecItem::Workspace(cmd) => RowIdentity::Workspace(match cmd {

@@ -104,6 +104,12 @@ impl App {
                 _ => {}
             }
         }
+        if self.modals.is_empty()
+            && self.focused_pane() == PaneId::OverviewMovers
+            && self.handle_movers_key(key)
+        {
+            return;
+        }
         match self.modals.pop() {
             Some(Modal::Help(offset)) => {
                 let max = self.help_max_scroll.get();
@@ -144,6 +150,23 @@ impl App {
                     .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {}
             None => self.key_view(key),
         }
+    }
+
+    fn handle_movers_key(&mut self, key: KeyEvent) -> bool {
+        let modifiers = key.modifiers.difference(KeyModifiers::SHIFT);
+        match key.code {
+            KeyCode::Char('p') if key.modifiers == KeyModifiers::CONTROL => {
+                self.open_movers_presets();
+            }
+            KeyCode::Char('p' | 'P') if modifiers.is_empty() => {
+                let backwards =
+                    key.code == KeyCode::Char('P') || key.modifiers.contains(KeyModifiers::SHIFT);
+                self.cycle_movers_preset(backwards);
+            }
+            KeyCode::Char('u') if modifiers.is_empty() => self.cycle_movers_universe(),
+            _ => return false,
+        }
+        true
     }
 
     fn focus_snapshot(&mut self, positions: bool) {
@@ -264,8 +287,6 @@ impl App {
                 let section = self.bids_pane.section().cycle(delta);
                 self.bids_pane.set_section(section);
             }
-
-            KeyCode::Char('u') if pane == PaneId::OverviewMovers => self.cycle_movers_universe(),
 
             KeyCode::Enter
                 if matches!(

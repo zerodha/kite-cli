@@ -1,7 +1,5 @@
 use super::{CANCEL, FIELD_HELP, TOO_SMALL, side_color};
-use crate::tui::app::{
-    App, ORDER_TYPES, PRODUCTS, Side, TTL_MINUTES, VALIDITIES, allowed_products,
-};
+use crate::tui::app::{App, ORDER_TYPES, PRODUCTS, Side, TTL_MINUTES, VALIDITIES};
 use crate::tui::form::ModalField;
 use crate::tui::format;
 use crate::tui::ticket::{TicketField, TicketKind, TicketState, ticket_varieties};
@@ -205,6 +203,28 @@ fn gtt_leg_items(state: &TicketState) -> Vec<forms::FormItem> {
     ]
 }
 
+fn product_item(state: &TicketState) -> forms::FormItem {
+    let product = PRODUCTS[state.product];
+    let choices = state.product_choices();
+    if choices.len() < 2 {
+        let reason = if choices.is_empty() {
+            "fixed on modify"
+        } else {
+            "fixed"
+        };
+        return fixed("Product", product.to_string(), reason);
+    }
+    segments(
+        state,
+        TicketField::Product,
+        "Product",
+        choices
+            .iter()
+            .map(|label| forms::Segment::new(*label, *label == product))
+            .collect(),
+    )
+}
+
 fn gtt_ticket_items(state: &TicketState, wide: bool) -> Vec<forms::FormItem> {
     let mut items = Vec::new();
     if !state.gtt_oco {
@@ -228,11 +248,7 @@ fn gtt_ticket_items(state: &TicketState, wide: bool) -> Vec<forms::FormItem> {
             forms::Segment::new("OCO", state.gtt_oco),
         ],
     ));
-    items.push(fixed(
-        "Product",
-        PRODUCTS[state.product].to_string(),
-        "fixed",
-    ));
+    items.push(product_item(state));
     items.extend(gtt_leg_items(state));
     if state.side == Side::Sell {
         items.push(toggle(
@@ -341,21 +357,7 @@ fn regular_ticket_items(state: &TicketState, wide: bool) -> Vec<forms::FormItem>
     } else if let Some(target) = &state.modify {
         items.push(fixed("Product", target.product.clone(), "fixed on modify"));
     } else {
-        let allowed = allowed_products(&state.exchange);
-        let selected = allowed
-            .iter()
-            .position(|label| *label == PRODUCTS[state.product])
-            .unwrap_or(0);
-        items.push(segments(
-            state,
-            TicketField::Product,
-            "Product",
-            allowed
-                .iter()
-                .enumerate()
-                .map(|(index, label)| forms::Segment::new(*label, index == selected))
-                .collect(),
-        ));
+        items.push(product_item(state));
     }
     items.extend(regular_execution_items(state, wide));
     items
@@ -903,7 +905,7 @@ mod render_tests {
 | Order                                                                |
 |           Side  [ BUY |*SELL ]                                       |
 |           Type  [ single |*OCO ]                                     |
-|        Product  CNC (fixed)                                          |
+|        Product  [*CNC | MTF ]                                        |
 | Stop loss                                                            |
 |         SL qty  [10            ]                                     |
 |       SL price  [1449.95       ]                                     |
@@ -932,7 +934,7 @@ mod render_tests {
 | Order                                                                                |
 |           Side  [ BUY |*SELL ]                                                       |
 |           Type  [ single |*OCO ]                                                     |
-|        Product  CNC (fixed)                                                          |
+|        Product  [*CNC | MTF ]                                                        |
 | Stop loss                                                                            |
 |         SL qty  [10            ]                                                     |
 |       SL price  [1449.95       ]                                                     |
@@ -960,7 +962,7 @@ mod render_tests {
         let mut state = mockup_gtt();
         state.product = 3; // MTF
         let text = modal_ascii(80, 24, |frame| draw_ticket(frame, &state, &app));
-        assert!(text.contains("|        Product  MTF (fixed)"), "{text}");
+        assert!(text.contains("|        Product  [ CNC |*MTF ]"), "{text}");
 
         let confirm = build_confirm(&state, Some(1500.0), 0).expect("GTT review");
         assert!(matches!(confirm.action, PendingAction::PlaceGtt { .. }));

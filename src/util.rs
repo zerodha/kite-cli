@@ -459,6 +459,19 @@ pub fn cycle_next<T: Copy + PartialEq>(all: &[T], current: T) -> T {
     }
 }
 
+/// Reads a field that Kite may send as `null` where another record has a value.
+/// Use it with `#[serde(default)]`, which covers only a missing field.
+///
+/// # Errors
+/// Returns an error if the value has the wrong type.
+pub fn null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de> + Default,
+{
+    Ok(<Option<T> as serde::Deserialize>::deserialize(deserializer)?.unwrap_or_default())
+}
+
 /// Serialize `value` as pretty JSON and replace `path` with it atomically,
 /// creating the parent directory if it does not exist yet (a fresh
 /// kite config directory). The shape every config writer in the TUI wants.

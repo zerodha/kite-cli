@@ -29,7 +29,18 @@ impl App {
         state: &mut PaletteState,
         keep: Option<RowIdentity>,
     ) {
-        let build = self.palette_build(&state.input);
+        // The catalog can arrive after the picker opens. Its first placeholder
+        // row isn't a user selection, so restore the saved preset once available.
+        let keep = if state.is_preset_picker() && !state.chosen && state.input.is_empty() {
+            Some(RowIdentity::MoversPreset(self.movers_preset.clone()))
+        } else {
+            keep
+        };
+        let build = if state.is_preset_picker() {
+            self.preset_picker_build(&state.input)
+        } else {
+            self.palette_build(&state.input)
+        };
         state.draft = build.draft;
         state.results = build.rows;
         state.ambiguous = build.ambiguous;
@@ -48,6 +59,47 @@ impl App {
     #[cfg(test)]
     pub fn rebuild_palette_for_test(&self, state: &mut PaletteState) {
         self.rebuild_palette(state, None);
+    }
+
+    fn preset_picker_build(&self, input: &str) -> PaletteBuild {
+        let filter = input.trim().to_lowercase();
+        let mut rows = Vec::new();
+        let default = "Gainers + Losers";
+        if default.to_lowercase().contains(&filter) {
+            rows.push(exec_row(
+                ExecItem::MoversPreset {
+                    key: None,
+                    name: default.into(),
+                },
+                None,
+            ));
+        }
+        let mut last_group = None;
+        for (group, p) in self.ordered_movers_presets() {
+            if !format!("{} {} {group}", p.name, p.key)
+                .to_lowercase()
+                .contains(&filter)
+            {
+                continue;
+            }
+            if last_group != Some(group) {
+                rows.push(PaletteRow::Header(group));
+                last_group = Some(group);
+            }
+            rows.push(exec_row(
+                ExecItem::MoversPreset {
+                    key: Some(p.key.clone()),
+                    name: p.name.clone(),
+                },
+                None,
+            ));
+        }
+        PaletteBuild {
+            rows,
+            draft: Draft::Browse,
+            ambiguous: false,
+            truncated: false,
+        }
     }
 
     pub(in crate::tui::app) fn palette_build(&self, input: &str) -> PaletteBuild {

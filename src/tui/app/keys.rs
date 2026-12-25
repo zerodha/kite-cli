@@ -284,8 +284,7 @@ impl App {
                 } else {
                     1
                 };
-                let section = self.bids_pane.section().cycle(delta);
-                self.bids_pane.set_section(section);
+                self.set_bids_section(self.bids_pane.section().cycle(delta));
             }
 
             KeyCode::Enter

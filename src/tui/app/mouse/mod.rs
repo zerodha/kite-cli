@@ -265,8 +265,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_bids_section_click_selects_that_section() {
+    #[tokio::test]
+    async fn a_bids_section_click_selects_that_section() {
         let issue = |symbol: &str| crate::tui::bids::Instrument {
             symbol: symbol.into(),
             ..Default::default()

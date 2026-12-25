@@ -194,19 +194,7 @@ fn spawn_session_tasks(
         settings.poll_intervals(),
         app.alert_fetch_requests.clone(),
     ));
-    for section in bids::Section::ALL {
-        if section != bids::Section::Auctions {
-            tasks.push(bids::spawn_refresh_instruments(
-                client.clone(),
-                events_tx.clone(),
-                section,
-            ));
-        }
-    }
-    tasks.push(bids::spawn_refresh_applications(
-        client.clone(),
-        events_tx.clone(),
-    ));
+    app.load_shown_bids();
     tasks.push(data::spawn_refresh_profile(client, events_tx.clone()));
     if settings.update_check.unwrap_or(true) && !update::disabled_by_env() {
         tasks.push(update::spawn_check(events_tx.clone()));

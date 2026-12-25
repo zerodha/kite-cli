@@ -7,24 +7,23 @@ jobs:
   dbg:
     strategy:
       fail-fast: false
-      matrix: {v: [base, lines, lines-deps0, none]}
-    runs-on: ubuntu-24.04
+      matrix: {os: [ubuntu-24.04, macos-15]}
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with: {submodules: recursive, persist-credentials: false}
       - run: rustup toolchain install && cargo fetch --locked
       - name: measure
         run: |
-          case ${{ matrix.v }} in
-            base) ;;
-            lines) printf '\n[profile.dev]\ndebug = "line-tables-only"\n' >> Cargo.toml;;
-            lines-deps0) printf '\n[profile.dev]\ndebug = "line-tables-only"\n\n[profile.dev.package."*"]\ndebug = false\n' >> Cargo.toml;;
-            none) printf '\n[profile.dev]\ndebug = false\n' >> Cargo.toml;;
-          esac
-          t(){ local s=$(date +%s.%N); "${@:2}" >/dev/null 2>&1; echo "RES ${{ matrix.v }} $1 $(echo "$(date +%s.%N)-$s"|bc) rc=$?"; }
-          t cold cargo test --workspace --locked --no-run
-          for i in 1 2 3; do echo "// $i" >> src/util.rs; t edit$i cargo test --workspace --locked --no-run; done
-          echo "RES ${{ matrix.v }} size $(du -sm target | cut -f1)MB lib=$(ls -S target/debug/deps/kite-* | head -1 | xargs du -m | cut -f1)MB"
-          t clippy cargo clippy --workspace --all-targets --locked
-          echo "RES ${{ matrix.v }} size-with-clippy $(du -sm target | cut -f1)MB"
-          /usr/bin/time -v cargo rustc --lib --profile dev --locked -- --cfg x 2>&1 | grep Maximum | sed "s/^/RES ${{ matrix.v }} /"
+          t(){ local s=$(python3 -c 'import time;print(time.time())'); "${@:3}" >/dev/null 2>&1; local rc=$?; echo "RES ${{ runner.os }} $1 $2 $(python3 -c "import time;print(round(time.time()-$s,1))") rc=$rc"; }
+          for r in 1 2; do for v in full line-tables-only; do
+            export CARGO_PROFILE_DEV_DEBUG=$v CARGO_TARGET_DIR=$PWD/target-$v-$r
+            t $v cold cargo test --workspace --locked --no-run
+            for i in 1 2 3; do echo "// $r $v $i" >> src/util.rs; t $v edit cargo test --workspace --locked --no-run; done
+            t $v clippy cargo clippy --workspace --all-targets --locked
+            echo "RES ${{ runner.os }} $v size $(du -sm $CARGO_TARGET_DIR | cut -f1)MB"
+            t $v test cargo test --workspace --locked
+            rm -rf $CARGO_TARGET_DIR
+          done; done
+          sed -i.bak 's/^fn main() {/fn main() { if std::env::var("BOOM").is_ok() { panic!("boom") }/' src/main.rs; grep -n BOOM src/main.rs || true
+          CARGO_PROFILE_DEV_DEBUG=line-tables-only BOOM=1 RUST_BACKTRACE=1 cargo run --locked 2>&1 | grep -A12 boom | sed 's/^/RES /' | head -14 || true

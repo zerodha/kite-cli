@@ -359,12 +359,26 @@ pub fn weekday_ist(unix_secs: u64) -> u64 {
     (days + 4) % 7
 }
 
+const EQUITY_HOLIDAYS: &[(u64, u64, u64)] = &[
+    (2026, 12, 25),
+    (2027, 1, 26),
+    (2027, 3, 10),
+    (2027, 3, 22),
+    (2027, 3, 26),
+    (2027, 4, 14),
+    (2027, 4, 15),
+    (2027, 4, 19),
+    (2027, 5, 17),
+    (2027, 6, 16),
+    (2027, 10, 29),
+];
+
 pub fn market_phase(unix_secs: u64) -> &'static str {
     const PRE_OPEN: u64 = 9 * 3600; // 09:00:00
     const OPEN: u64 = 9 * 3600 + 15 * 60; // 09:15:00
     const CLOSE: u64 = 15 * 3600 + 30 * 60; // 15:30:00
     let dow = weekday_ist(unix_secs);
-    if dow == 0 || dow == 6 {
+    if dow == 0 || dow == 6 || EQUITY_HOLIDAYS.contains(&date_ist(unix_secs)) {
         return "closed";
     }
     let sod = (unix_secs + 19_800) % 86_400;
@@ -1087,6 +1101,10 @@ mod tests {
         assert_eq!(market_phase(ist(2026, 7, 7, 15, 29, 59)), "open");
         assert_eq!(market_phase(ist(2026, 7, 7, 15, 30, 0)), "closed");
         assert_eq!(market_phase(ist(2026, 7, 11, 12, 0, 0)), "closed");
+        assert_eq!(market_phase(ist(2026, 12, 25, 9, 5, 0)), "closed");
+        assert_eq!(market_phase(ist(2026, 12, 25, 12, 0, 0)), "closed");
+        assert_eq!(market_phase(ist(2027, 1, 26, 12, 0, 0)), "closed");
+        assert_eq!(market_phase(ist(2027, 1, 27, 12, 0, 0)), "open");
     }
 
     #[test]

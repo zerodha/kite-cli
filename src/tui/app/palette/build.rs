@@ -959,6 +959,13 @@ mod tests {
     }
 
     #[test]
+    fn wl_rename_in_capitals_offers_the_space_too() {
+        let mut app = fresh_app(Vec::new());
+        assert_eq!(tabbed(&mut app, "wl RENAME"), "wl RENAME ");
+        assert!(state(&app).results.is_empty());
+    }
+
+    #[test]
     fn an_unknown_theme_is_not_actionable() {
         let _guard = settings::theme_guard(settings::theme());
         let mut app = fresh_app(Vec::new());

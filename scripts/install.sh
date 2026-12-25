@@ -68,6 +68,7 @@ mkdir -p "$install_dir" || fail "cannot create install directory: $install_dir."
 tar -xzf "$tmp/$archive" -C "$tmp" kite || fail "could not extract kite from $archive."
 target_file=$install_dir/kite
 [ ! -L "$target_file" ] || fail "refusing to replace symlink: $target_file."
+[ ! -d "$target_file" ] || fail "install target is a directory: $target_file."
 staged=
 trap 'rm -rf "$tmp"; [ -z "$staged" ] || rm -f "$staged"' EXIT HUP INT TERM
 staged=$(mktemp "$install_dir/.kite-install.XXXXXX") || fail "could not create a staging file in $install_dir."

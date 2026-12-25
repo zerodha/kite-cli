@@ -1032,6 +1032,56 @@ pub(in crate::tui::app) mod tests {
     }
 
     #[test]
+    fn palette_wheel_keeps_scrolling_past_section_headers() {
+        let mut app = test_app();
+        app.on_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+        let state_info = |app: &App| match app.modals.last() {
+            Some(Modal::Palette(state)) => (
+                state.selected,
+                state
+                    .results
+                    .iter()
+                    .rposition(|row| matches!(row, crate::tui::app::PaletteRow::Item { .. })),
+            ),
+            _ => panic!("the palette is open"),
+        };
+
+        render(&app, W, H);
+        let first_item = region_of(&app, |action| {
+            matches!(
+                action,
+                ui::HitAction::Row {
+                    list: ui::HitList::Palette,
+                    ..
+                }
+            )
+        });
+
+        // Scrolling directly on the section header above the first item still moves selection.
+        let header_x = first_item.rect.x + 2;
+        let header_y = first_item.rect.y - 1;
+        let (before, last_item) = state_info(&app);
+        scroll(&mut app, W, H, header_x, header_y, true);
+        assert!(
+            state_info(&app).0 > before,
+            "scrolling on a palette section header must still advance selection"
+        );
+
+        // Keep the cursor stationary and scroll all the way to the last item across every header.
+        let mut steps = 0;
+        while state_info(&app).0 != last_item && steps < 100 {
+            let prev = state_info(&app).0;
+            scroll(&mut app, W, H, header_x, header_y, true);
+            assert!(
+                state_info(&app).0 > prev,
+                "stationary wheel scroll stalled at step {steps} (selected {prev:?})"
+            );
+            steps += 1;
+        }
+        assert_eq!(state_info(&app).0, last_item);
+    }
+
+    #[test]
     fn a_palette_under_a_ticket_gets_no_mouse_input() {
         let mut app = test_app();
         app.on_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));

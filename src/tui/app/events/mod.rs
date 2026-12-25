@@ -170,22 +170,8 @@ impl App {
                 result,
             } => self.on_alert_history(&uuid, request, result),
 
-            DataEvent::Movers { universe, result } => {
-                if universe == self.movers_universe {
-                    self.movers_inflight = false;
-                    match result {
-                        Ok(movers) => {
-                            self.movers_failed = None;
-                            self.movers = Some(*movers);
-                        }
-
-                        Err(err) => {
-                            self.movers_failed = Some(err.clone());
-                            self.handle_data_error(err);
-                        }
-                    }
-                }
-            }
+            DataEvent::ScreenerPresets(result) => self.on_screener_presets(result),
+            DataEvent::Movers(result) => self.on_movers(result),
             DataEvent::AlertStatusSet {
                 uuid,
                 status,

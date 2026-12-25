@@ -146,7 +146,9 @@ The default workspace at session start. It is strictly read-only.
 - **Summary tiles:** Four header tiles showing portfolio value, day P&L, total P&L, and available funds.
 - **Positions and Holdings snapshots:** Press `[` and `]` to switch focus between the two snapshots, and press `Enter` to jump to the selected instrument in the Portfolio workspace. The focused snapshot is titled `> Positions (N)` with an accented border. Clicking inside a snapshot focuses it; clicking a row also selects that row.
 - **Indices:** Displays the index instruments present in the Trading workspace's active watchlist.
-- **Movers:** Lists the top five gainers and losers for an NSE index universe. Press `u` to cycle the universe: `Nifty 50` (default), `Nifty 100`, `Nifty 500`, `Nifty F&O Stocks`, and `All (illiquid)`. Your selection is saved to `tui.json`. Movers cover **NSE only**. The `All` universe is unfiltered and includes suspended or untraded stocks that may show extreme percentage changes on zero volume. Movers load at session start, when switching to Overview, and when pressing `r`.
+- **Movers** shows up to five gainers and five losers by default. Focus the pane and press `Ctrl-P` to search Kite's screener presets. For example, type `quality`, select **Quality Compounders** with the arrow keys and press `Enter`. The pane shows up to 10 matches in Kite's ranking order.
+  - Press `p` for the next preset or `Shift-P` for the previous one. Choose **Gainers + Losers** to restore the default view. Press `r` to refresh.
+  - Press `u` to cycle through `Nifty 50` (default), `Nifty 100`, `Nifty 500`, `Nifty F&O Stocks` and `All (any volume)`. Changing presets keeps the current universe. The pane covers NSE only. The unfiltered view can include suspended or untraded stocks with extreme percentage changes on zero volume.
 - **Account summary strip:** Shows item counts such as `Positions 12 (5 open)`, `Orders 3 (1 open)`, `Holdings 40`, and `GTT 2`. On narrower terminals, this condenses to `Pos 5/12  Ord 1/3  Hold 40  GTT 2` (`open/total`). Counts that have not finished loading display `?`, never `0`.
 - **Responsive layout:** With 28 or more rows, the summary tiles and account strip render with borders; with fewer rows, borders compact to give more vertical space to the snapshots. Below 12 rows or 70 columns, Indices and Movers are hidden and only the focused snapshot is drawn (`[`/`]` or `Tab` switches between them).
 
@@ -305,7 +307,7 @@ Press `g` on a Watch or Holdings row to open the Good Till Triggered (GTT) ticke
 
 - **Fields:** `Qty`, `Side`, `Price`, `Trigger`, `Product`, `GTT type` (`single` or `OCO`), and `Trailing`. Because GTT rules always place `LIMIT` orders when triggered, order type and validity selectors are omitted.
 - **Two-leg (OCO) triggers:** Setting `GTT type` to `OCO` configures a stop-loss leg below the current price and a target leg above the current price. Initial limit prices match their respective trigger prices; verify both before saving.
-- **Holdings and MTF awareness:** Opening a `SELL` or `GTT` ticket from an MTF-only holding pre-selects the `MTF` product and your MTF quantity. Holdings with both `CNC` and `MTF` quantities default to the available `CNC` quantity. NSE equity GTT tickets offer `CNC` and `MTF`; derivative GTT tickets offer `NRML`.
+- **Holdings and MTF awareness:** Opening a `SELL` or `GTT` ticket from an MTF-only holding pre-selects the `MTF` product and your MTF quantity. Holdings with both `CNC` and `MTF` quantities default to the available `CNC` quantity. GTT tickets for NSE and BSE stocks offer `CNC` and `MTF`; derivative GTT tickets always use `NRML`. Modifying a GTT keeps its product.
 - **Trailing GTT:** Available for `SELL` triggers (both single-leg and OCO), adding a trailing distance in price points. Switching the side to `BUY` disables trailing automatically.
 - **Live price:** Kite uses the last price to decide whether a single trigger waits for a rise or a fall. Opening the ticket subscribes to the instrument. After a reconnect, you can still see the last known price, but the TUI waits for a new price for that instrument before you can save a GTT.
 - **Review:** The review shows the last price (`LTP`) and, for a single trigger, whether it fires on a rise or a fall to the trigger. For a single trailing trigger below the last price, it adds the distance the trigger trails up by. If a single trailing trigger is above the last price, the review says so and does not state a direction. A trigger equal to the last price is refused before review. When you confirm a new or modified GTT, the TUI checks the latest price against each trigger. If each trigger is still on the same side of the price, the TUI sends the latest price with the orders you reviewed. If the price is at a trigger or has moved to the opposite side of it since review began, the TUI returns you to the ticket with your entries intact. Check the trigger values and review again. The new review uses the new price.
@@ -501,6 +503,8 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 | --- | --- | --- |
 | `[` / `]` | Overview | Focus Positions / Holdings snapshot |
 | `Enter` | Overview | Open selected row in the Portfolio workspace |
+| `p` / `Shift-P` | Overview (Movers) | Cycle forward or backward through presets in picker order, including Gainers + Losers. |
+| `Ctrl-P` | Overview (Movers) | Search screener presets. Use ↑/↓ and Enter to select, or Esc to cancel. Choose Gainers + Losers to restore the default. |
 | `u` | Overview (Movers) | Cycle movers index universe |
 | `/` | Watch | Search and add an instrument |
 | `d` | Watch | Remove selected instrument from watchlist (immediate, no confirmation) |
@@ -554,7 +558,7 @@ The TUI reads `~/.config/kite/tui.json` (on macOS, `~/Library/Application Suppor
 > [!WARNING]
 > If `tui.json` contains malformed JSON or a field has the wrong JSON type (for example, `"chart_volume": "invalid"` instead of a boolean), the TUI ignores the entire file and uses built-in defaults for all settings. Manual edits take effect on the next launch. Use `Ctrl-K` → **Show settings file path** to check the active path.
 
-Interactive preferences changed inside the TUI are written back to `tui.json` immediately: theme (`T`), chart indicator (`I`), movers universe (`u` on Overview), position grouping (`u` on Positions), open interest in lots (`o` on Option Chain), pane split ratios, active workspace and focused panes, and the open watchlist per user ID. Saving updates only the modified keys while preserving any custom fields you added, formatting the file with sorted object keys. UTF-8 BOMs are accepted, and if duplicate keys exist in a hand-edited file, the last key wins.
+The TUI immediately saves changes to `tui.json` for the theme (`T`), chart indicator (`I`), Movers preset and universe, position grouping (`u` on Positions), open interest in lots (`o` on Option Chain), pane split ratios, active workspace and focused panes, and the open watchlist per user ID. Saving updates only the modified keys while preserving any custom fields you added, formatting the file with sorted object keys. UTF-8 BOMs are accepted, and if duplicate keys exist in a hand-edited file, the last key wins.
 
 ```json
 {
@@ -564,6 +568,7 @@ Interactive preferences changed inside the TUI are written back to `tui.json` im
   "chart_volume": true,
   "option_oi_lots": true,
   "chart_indicator": "ema",
+  "movers_preset": "quality_compounders",
   "movers_universe": "nifty500",
   "positions_grouping": "underlying",
   "splits": { "trading_root": 0.45 },
@@ -587,7 +592,8 @@ Interactive preferences changed inside the TUI are written back to `tui.json` im
 | `chart_interval` | Initial chart interval at startup: `1m`, `5m`, `15m`, `1h` (also accepts `60m` or `hour`), or `1d`. |
 | `chart_volume` | Boolean (`true` by default when omitted). Controls whether charts open with the volume subplot visible. Pressing `v` toggles volume for the current session only. |
 | `chart_indicator` | `none`, `sma`, `ema`, `bollinger` (or `bb`), `rsi`, `macd`. Updated automatically when you press `I`. Unrecognised values default to `none`. |
-| `movers_universe` | `nifty50`, `nifty100`, `nifty500`, `nifty_fno`, or `all`. Updated automatically when you press `u`. Unrecognised values inside a present `tui.json` fall back to `nifty500`. |
+| `movers_preset` | Saved screener preset key, or `null` for Gainers + Losers. Changing the preset keeps the current universe. If Kite removes the saved preset, the pane says so and goes back to Gainers + Losers. |
+| `movers_universe` | `nifty50`, `nifty100`, `nifty500`, `nifty_fno`, or `all`. Pressing `u` saves the selection. On startup, `all`, missing or unrecognised values fall back to `nifty50`. |
 | `positions_grouping` | `none` (the default), `underlying`, or `underlying_expiry`. Updated automatically when you press `u` on Positions. |
 | `splits` | Object mapping split keys to the fractional width/height (`0.0`–`1.0`) occupied by the first pane. Saved when a border drag ends; cleared by pressing `=`. |
 | `workspaces` | Per-user map tracking the active workspace, focused pane, and zoomed state. Managed automatically by the TUI. |

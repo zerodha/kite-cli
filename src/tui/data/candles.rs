@@ -61,7 +61,7 @@ fn candle_range(interval: ChartInterval, now: u64) -> (String, String) {
         ChartInterval::M5 => 30,
         ChartInterval::M15 => 90,
         ChartInterval::H1 => 180,
-        ChartInterval::Day => 250,
+        ChartInterval::Day => 365,
     };
     let from = format::datetime_ist_string(now.saturating_sub(lookback_days * 86_400));
     (from, to)
@@ -133,14 +133,14 @@ mod tests {
     }
 
     #[test]
-    fn candle_range_keeps_the_existing_lookback_windows() {
+    fn candle_range_uses_the_documented_lookback_windows() {
         let now = 1_750_000_000;
         for (interval, days) in [
             (ChartInterval::M1, 7),
             (ChartInterval::M5, 30),
             (ChartInterval::M15, 90),
             (ChartInterval::H1, 180),
-            (ChartInterval::Day, 250),
+            (ChartInterval::Day, 365),
         ] {
             let (from, to) = candle_range(interval, now);
             assert_eq!(from, format::datetime_ist_string(now - days * 86_400));

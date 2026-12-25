@@ -792,35 +792,50 @@ pub(crate) fn amounts(value: &Value, doc: &mut Doc) {
     generic(&value, doc);
 }
 
-pub(crate) fn generic(value: &Value, doc: &mut Doc) {
-    if let Some(rows) = value.get("candles").and_then(Value::as_array) {
-        if rows.is_empty() {
-            doc.empty("No candles.");
-            return;
-        }
-        let mut table = Table::new(vec![
-            Col::text("TIME"),
-            Col::decimal("OPEN"),
-            Col::decimal("HIGH"),
-            Col::decimal("LOW"),
-            Col::decimal("CLOSE"),
-            Col::number("VOLUME"),
-            Col::number("OI"),
-        ]);
-        for row in rows {
-            table.row(vec![
-                scalar(&row[0]).into(),
-                nullable_price(&row[1], ""),
-                nullable_price(&row[2], ""),
-                nullable_price(&row[3], ""),
-                nullable_price(&row[4], ""),
-                row[5].as_i64().map_or_else(|| "–".into(), qty),
-                row[6].as_i64().map_or_else(|| "–".into(), qty),
-            ]);
-        }
-        doc.table(table);
+/// The currency exchange an instrument token belongs to, or `""` for any other.
+/// The low byte of a token is its segment.
+fn currency_exchange(instrument_token: u32) -> &'static str {
+    match instrument_token & 0xff {
+        3 => "CDS",
+        6 => "BCD",
+        _ => "",
+    }
+}
+
+pub(crate) fn candles(value: &Value, instrument_token: u32, doc: &mut Doc) {
+    let Some(rows) = value["candles"].as_array() else {
+        generic(value, doc);
+        return;
+    };
+    if rows.is_empty() {
+        doc.empty("No candles.");
         return;
     }
+    let exchange = currency_exchange(instrument_token);
+    let mut table = Table::new(vec![
+        Col::text("TIME"),
+        Col::decimal("OPEN"),
+        Col::decimal("HIGH"),
+        Col::decimal("LOW"),
+        Col::decimal("CLOSE"),
+        Col::number("VOLUME"),
+        Col::number("OI"),
+    ]);
+    for row in rows {
+        table.row(vec![
+            scalar(&row[0]).into(),
+            nullable_price(&row[1], exchange),
+            nullable_price(&row[2], exchange),
+            nullable_price(&row[3], exchange),
+            nullable_price(&row[4], exchange),
+            row[5].as_i64().map_or_else(|| "–".into(), qty),
+            row[6].as_i64().map_or_else(|| "–".into(), qty),
+        ]);
+    }
+    doc.table(table);
+}
+
+pub(crate) fn generic(value: &Value, doc: &mut Doc) {
     if value.as_array().is_some_and(Vec::is_empty) {
         doc.empty("No results.");
         return;
@@ -1586,11 +1601,7 @@ pub(crate) fn tick_line(
     let symbol = clean(symbol);
     let symbol_text = format::pad_or_clip(&symbol, symbol_width);
     let exchange = symbol.split_once(':').map_or_else(
-        || match tick.instrument_token & 0xff {
-            3 => "CDS",
-            6 => "BCD",
-            _ => "",
-        },
+        || currency_exchange(tick.instrument_token),
         |(exchange, _)| exchange,
     );
     let last = tick

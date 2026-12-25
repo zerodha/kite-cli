@@ -1047,6 +1047,46 @@ fn other_command_families_preserve_fixture_json_bytes() {
     }
 }
 
+#[test]
+fn currency_candles_keep_four_decimals() {
+    let setup = Setup::new();
+    // The low byte of a token is its segment: 3 is CDS, 6 is BCD and 1 is NSE.
+    for (token, prices) in [
+        ("259", ["83.1225", "83.1275", "83.1200", "83.1250"]),
+        ("262", ["83.1225", "83.1275", "83.1200", "83.1250"]),
+        ("408065", ["83.12", "83.13", "83.12", "83.13"]),
+    ] {
+        setup.server.mock(|when, then| {
+            when.method(GET)
+                .path(format!("/instruments/historical/{token}/minute"));
+            then.status(200)
+                .json_body(json!({"status": "success", "data": {"candles": [
+                    ["2026-12-24T09:15:00+0530", 83.1225, 83.1275, 83.12, 83.125, 1000]
+                ]}}));
+        });
+        let output = setup.run(
+            Path::new(env!("CARGO_BIN_EXE_kite")),
+            &[
+                "historical",
+                "candles",
+                "--instrument-token",
+                token,
+                "--interval",
+                "minute",
+                "--from",
+                "2026-12-24",
+                "--to",
+                "2026-12-24",
+            ],
+            false,
+        );
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        let row: Vec<_> = text.lines().nth(1).unwrap().split_whitespace().collect();
+        assert_eq!(row[1..5], prices, "{token}: {text}");
+    }
+}
+
 const WRITE_CASES: &[(&[&str], &str, &str, &str)] = &[
     (
         &[

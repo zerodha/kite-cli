@@ -5,7 +5,7 @@ use crate::cli::HistoricalCommands;
 use anyhow::Result;
 
 pub async fn handle(rt: &Runtime, command: HistoricalCommands) -> Result<Output> {
-    let value = match command {
+    match command {
         HistoricalCommands::Candles(args) => {
             let request = kiteconnect::Request::get(format!(
                 "/instruments/historical/{}/{}",
@@ -17,9 +17,12 @@ pub async fn handle(rt: &Runtime, command: HistoricalCommands) -> Result<Output>
                 ("continuous", if args.continuous { "1" } else { "0" }),
                 ("oi", if args.oi { "1" } else { "0" }),
             ]);
-            rt.with_session(|api| api.call(request.clone()).raw())
-                .await?
+            let value = rt
+                .with_session(|api| api.call(request.clone()).raw())
+                .await?;
+            Ok(Output::view(value, move |value, doc| {
+                render::candles(value, args.instrument_token, doc);
+            }))
         }
-    };
-    Ok(Output::view(value, render::generic))
+    }
 }

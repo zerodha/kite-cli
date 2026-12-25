@@ -507,6 +507,7 @@ pub(in crate::tui::app) mod tests {
 
     fn press_on(key: char, exchange: &str, product: &str, quantity: i64) -> App {
         let mut app = test_app();
+        app.list_contracts_for_test(&[(exchange, "HELD", 1)]);
         app.set_pane(PaneId::PortfolioPositions);
         app.ticket_prefs.insert(
             segment_class(exchange),
@@ -781,16 +782,20 @@ pub(in crate::tui::app) mod tests {
             other => panic!("{other} is not in the book"),
         };
         app.on_key(char_key('x'));
-        let ticket = open_ticket_state(app);
-        assert_eq!(
-            (
-                ticket.tradingsymbol.as_str(),
-                ticket.side,
-                ticket.qty.as_str()
-            ),
-            (symbol, side, quantity),
-            "{context}"
-        );
+        if symbol == "EXPIRED25JULFUT" {
+            assert!(app.modals.is_empty(), "{context}: it is not in the list");
+        } else {
+            let ticket = open_ticket_state(app);
+            assert_eq!(
+                (
+                    ticket.tradingsymbol.as_str(),
+                    ticket.side,
+                    ticket.qty.as_str()
+                ),
+                (symbol, side, quantity),
+                "{context}"
+            );
+        }
         app.modals.clear();
 
         app.on_key(char_key('c'));
@@ -948,19 +953,14 @@ pub(in crate::tui::app) mod tests {
             "{:?}",
             table(&app)[0]
         );
-        assert_actions_target_before_master(&mut app);
+        assert!(highlighted(&app).contains("EXPIRED25JULFUT"));
+        app.on_key(char_key('x'));
+        assert!(app.modals.is_empty(), "the lot size is not known yet");
 
         app.on_data(master());
         assert!(table(&app)[0].contains("Positions · by underlying"));
         assert_eq!(drawn_symbols(&app), UNDERLYING_ORDER);
         assert_actions_target(&mut app, "EXPIRED25JULFUT", "the cursor kept its position");
-    }
-
-    fn assert_actions_target_before_master(app: &mut App) {
-        assert!(highlighted(app).contains("EXPIRED25JULFUT"));
-        app.on_key(char_key('x'));
-        assert_eq!(open_ticket_state(app).tradingsymbol, "EXPIRED25JULFUT");
-        app.modals.clear();
     }
 
     #[test]

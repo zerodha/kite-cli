@@ -52,6 +52,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Pressing `a` on Holdings in the TUI asks Kite for your account profile again if it did not load at start. It used to say that the authorisation status was still loading until you restarted.
 - A TUI watchlist change that times out or loses its connection now says that its outcome is unknown and asks you to check the watchlist. It used to say `retrying automatically`, but the change was never sent again.
 - A confirmed write that fails with a 5xx, such as `NetworkException` or `DataException`, or with a response that cannot be read now says its outcome is unknown, as a dropped connection already did, and `--json` marks the error with `"outcome": "unknown"`. Kite may have placed such an order, so check the order book before retrying. The TUI uses the same rule.
+- `kite historical candles` shows CDS and BCD prices to four decimals, as quotes do. It rounded them to two, so `83.1225` was shown as `83.12`.
 
 ### Security
 

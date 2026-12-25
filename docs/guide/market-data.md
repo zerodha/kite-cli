@@ -17,7 +17,7 @@ kite options chain NIFTY --strikes 10
 kite options chain BANKNIFTY --expiry nearest --watch --json
 ```
 
-Use an NFO or BFO contract name. The default expiry is the nearest listed date on or after today in IST. An explicit `YYYY-MM-DD` must be available. Kite CLI reads spot first, then waits at least one second before requesting option quotes to respect the quote rate limit. The closest strike is marked with a star, with up to `--strikes` rows on each side (0–25).
+Use an NFO or BFO contract name. The default expiry is the nearest listed date on or after today in IST. An explicit `YYYY-MM-DD` must be available. Kite CLI reads spot and the contracts in one quote request. An expiry with more contracts than a request can hold (500 instruments) may need a second request, one second later to respect Kite's rate limit. The closest strike is marked with a star, with up to `--strikes` rows on each side (0–25).
 
 Window PCR divides total put open interest by total call open interest across the displayed strikes. Missing OI or a zero denominator gives null. JSON includes both best prices and their spread. Narrow terminals hide some columns.
 

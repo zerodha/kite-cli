@@ -12,7 +12,7 @@ impl App {
         } else {
             ToastLevel::Error
         };
-        self.toast_result(level, result.summary("order", "orders", "cancelled"));
+        self.toast(level, result.summary("order", "orders", "cancelled"));
 
         data::spawn_refresh_orders(self.client.clone(), self.events_tx.clone());
         if released_positions {

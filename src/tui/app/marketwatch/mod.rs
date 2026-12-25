@@ -60,11 +60,11 @@ impl App {
                 let affects_open = open.is_some() && open == mutation.watch();
                 let created = match result {
                     Ok(created) => {
-                        self.toast_result(ToastLevel::Success, mutation.done());
+                        self.toast(ToastLevel::Success, mutation.done());
                         created
                     }
                     Err(err) => {
-                        self.toast_result(ToastLevel::Error, format!("{}: {err}", mutation.verb()));
+                        self.toast(ToastLevel::Error, format!("{}: {err}", mutation.verb()));
                         if self.watch.restore_confirmed(mutation.watch()) {
                             self.reconcile_watch();
                             if self.watch_pane.watch() == mutation.watch() {

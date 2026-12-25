@@ -10,11 +10,11 @@ impl App {
         self.pending_action = false;
         match result {
             Ok(()) => {
-                self.toast_result(ToastLevel::Success, "position product converted");
+                self.toast(ToastLevel::Success, "position product converted");
                 data::spawn_refresh_positions(self.client.clone(), self.events_tx.clone());
             }
             Err(err) => {
-                self.toast_result(
+                self.toast(
                     ToastLevel::Error,
                     format!("position conversion request failed: {err}"),
                 );

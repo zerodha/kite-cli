@@ -1,4 +1,7 @@
-use crate::app::errors::{MissingSession, error_type, format_error, with_outcome_note};
+use crate::app::errors::{
+    MissingSession, error_type, format_error, needs_cdsl_authorisation, plain_links,
+    with_outcome_note,
+};
 use crate::instruments::InstrumentStore;
 use crate::positions::{PositionGroup, PositionGrouping, current_year};
 use crate::tui::format;
@@ -584,11 +587,7 @@ pub(crate) fn field(value: &Value, key: &str) -> Cell {
     scalar(&value[key]).into()
 }
 pub(crate) fn price(value: f64, exchange: &str) -> Cell {
-    if matches!(exchange, "CDS" | "BCD") {
-        fixed_decimal(value, 4, false)
-    } else {
-        format::price(value).into()
-    }
+    format::exchange_price(value, exchange).into()
 }
 fn fixed_decimal(value: f64, precision: usize, trim: bool) -> Cell {
     let fixed = format!("{:.precision$}", value.abs());
@@ -859,7 +858,7 @@ pub(crate) fn error(error: &anyhow::Error, doc: &mut Doc) {
             error,
             format!(
                 "{} ({}, HTTP {})",
-                kiteconnect::error::sanitize_error(&api.message),
+                plain_links(&kiteconnect::error::sanitize_error(&api.message)),
                 api.kind.as_str(),
                 api.status
             ),
@@ -869,6 +868,12 @@ pub(crate) fn error(error: &anyhow::Error, doc: &mut Doc) {
     doc.blocks.push(Block::Note("error", clean(&message)));
     if error.downcast_ref::<MissingSession>().is_some() || error_type(error) == "TokenException" {
         doc.hint("run `kite auth login` to sign in again");
+    }
+    if error
+        .downcast_ref::<kiteconnect::Error>()
+        .is_some_and(needs_cdsl_authorisation)
+    {
+        doc.hint("run `kite tui` and press `a` on Holdings to authorise them, then place the order again");
     }
 }
 

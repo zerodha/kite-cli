@@ -2,6 +2,7 @@ mod results;
 mod websocket;
 
 use super::charts::now_epoch;
+use super::notifications::ToastSource;
 use super::{App, Book, Modal, ToastLevel};
 use crate::instruments::last_publication_cutoff;
 use crate::tui::bids;
@@ -13,6 +14,16 @@ use crossterm::event::{MouseEvent, MouseEventKind};
 
 impl App {
     pub fn on_event(&mut self, event: AppEvent) {
+        self.toast_source = match &event {
+            AppEvent::Data(event) if event.is_write_result() => {
+                self.writes_in_flight = self.writes_in_flight.saturating_sub(1);
+                ToastSource::WriteResult
+            }
+            AppEvent::Data(_) | AppEvent::Ws(_) | AppEvent::Timer | AppEvent::Session(_) => {
+                ToastSource::Background
+            }
+            _ => ToastSource::Input,
+        };
         if matches!(
             event,
             AppEvent::Key(_)
@@ -47,6 +58,7 @@ impl App {
             AppEvent::Data(event) => self.on_data(event),
             AppEvent::Session(change) => self.session_change = Some(change),
         }
+        self.toast_source = ToastSource::Input;
     }
 
     /// Whether a new instrument list was published since this last returned true.
@@ -242,7 +254,7 @@ impl App {
                 } else {
                     ToastLevel::Error
                 };
-                self.toast_result(level, result.summary("GTT", "GTTs", "deleted"));
+                self.toast(level, result.summary("GTT", "GTTs", "deleted"));
                 data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
             }
             DataEvent::MarginPreview { seq, result } => {
@@ -264,14 +276,11 @@ impl App {
                 self.pending_action = false;
                 match result {
                     Ok(trigger_id) => {
-                        self.toast_result(
-                            ToastLevel::Success,
-                            format!("GTT deleted: {trigger_id}"),
-                        );
+                        self.toast(ToastLevel::Success, format!("GTT deleted: {trigger_id}"));
                         data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
                     }
                     Err(err) => {
-                        self.toast_result(
+                        self.toast(
                             ToastLevel::Error,
                             format!("GTT deletion request failed: {err}"),
                         );
@@ -349,6 +358,7 @@ impl App {
                 "modified",
                 result.map(|order_id| OrderReply {
                     order_id,
+                    switched_to_amo: false,
                     slice_problems: None,
                 }),
             ),

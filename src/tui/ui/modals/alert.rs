@@ -198,7 +198,10 @@ fn alert_subtitle(state: &AlertFormState, current_value: Option<f64>) -> String 
     format!(
         "Current {} {} | server alert{}",
         state.attribute.label(),
-        current_value.map_or_else(|| ".".to_string(), format::price),
+        current_value.map_or_else(
+            || ".".to_string(),
+            |value| crate::tui::alerts::value_text(state.attribute, value, &state.exchange)
+        ),
         if state.ato { " with orders" } else { "" }
     )
 }

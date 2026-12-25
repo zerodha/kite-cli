@@ -84,11 +84,11 @@ impl App {
         self.pending_action = false;
         match result {
             Ok(trigger_id) => {
-                self.toast_result(ToastLevel::Success, format!("GTT {verb}: {trigger_id}"));
+                self.toast(ToastLevel::Success, format!("GTT {verb}: {trigger_id}"));
                 data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
             }
             Err(err) => {
-                self.toast_result(
+                self.toast(
                     ToastLevel::Error,
                     format!("GTT {verb} request failed: {err}"),
                 );

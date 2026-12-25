@@ -114,7 +114,10 @@ fn ticket_subtitle(state: &TicketState, ltp: Option<f64>) -> String {
     };
     let facts = format!(
         "LTP {} | lot {} | tick {}",
-        ltp.map_or_else(|| ".".to_string(), format::price),
+        ltp.map_or_else(
+            || ".".to_string(),
+            |ltp| format::exchange_price(ltp, &state.exchange)
+        ),
         state.lot_size,
         state.tick_size
     );

@@ -126,6 +126,8 @@ pub struct HoverAnchor<'a> {
 
 pub struct ChartRequest<'a> {
     pub token: u32,
+    /// Sets how many decimals the prices have.
+    pub exchange: &'a str,
     pub candles: Option<&'a [Candle]>,
     pub cursor: Option<usize>,
     pub hover: Option<HoverAnchor<'a>>,
@@ -336,6 +338,7 @@ fn draw_chart_panes(
     geo: ChartGeometry,
 ) {
     let ChartRequest {
+        exchange,
         interval,
         ltp,
         indicator,
@@ -368,6 +371,7 @@ fn draw_chart_panes(
     frame.render_widget(
         Paragraph::new(readout_line(
             selected,
+            exchange,
             interval,
             &mode,
             readout_area.width as usize,
@@ -401,6 +405,7 @@ fn draw_chart_panes(
         max,
         pad,
         axis_cols,
+        exchange,
         ltp,
         selected_close,
         &overlays,
@@ -476,6 +481,7 @@ mod pointer_tests {
             area,
             ChartRequest {
                 token: TOKEN,
+                exchange: "NSE",
                 candles: Some(candles),
                 cursor,
                 hover,
@@ -605,6 +611,7 @@ mod pointer_tests {
                         frame.area(),
                         ChartRequest {
                             token: TOKEN,
+                            exchange: "NSE",
                             candles,
                             cursor: None,
                             hover: None,

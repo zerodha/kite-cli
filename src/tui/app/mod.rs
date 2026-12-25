@@ -328,6 +328,11 @@ pub struct App {
     pub modals: Vec<Modal>,
     pub pending_action: bool,
 
+    /// Changes sent to the account that have no result yet.
+    writes_in_flight: usize,
+    /// What the event being handled is about, for the messages it shows.
+    toast_source: notifications::ToastSource,
+
     preview_seq: u64,
 
     alert_request_seq: u64,

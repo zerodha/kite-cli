@@ -13,6 +13,17 @@ pub enum ToastLevel {
     Error,
 }
 
+/// What a message is about, which decides whether it may cover a failed change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ToastSource {
+    /// Something the user just did.
+    Input,
+    /// The result of a change to the account.
+    WriteResult,
+    /// Something nobody asked for just now, such as a failed refresh.
+    Background,
+}
+
 #[derive(Debug)]
 pub struct Toast {
     pub at: Instant,
@@ -20,6 +31,8 @@ pub struct Toast {
     pub unix: u64,
     pub level: ToastLevel,
     pub text: String,
+    /// Says what became of a change to the account, and was not taken yet.
+    result: bool,
     /// A failed change to the account, which stays up until it has been seen.
     held: bool,
 }
@@ -27,35 +40,41 @@ pub struct Toast {
 impl App {
     pub fn toast(&mut self, level: ToastLevel, text: impl Into<String>) {
         let unix = now_epoch();
+        let failed = level == ToastLevel::Error;
+        let result = self.toast_source == ToastSource::WriteResult;
+        if self.toast_source != ToastSource::Background {
+            for toast in &mut self.toasts {
+                toast.held = false;
+            }
+        }
         self.toasts.push_back(Toast {
             at: Instant::now(),
             unix,
             level,
             text: text.into(),
-            held: false,
+            result,
+            held: result && failed,
         });
         if self.toasts.len() > EVENT_LOG_CAP {
             self.toasts.pop_front();
         }
     }
 
-    /// Says what became of a change the user made to the account. A failure stays
-    /// up while later messages, such as a failed refresh, go only to the log.
-    pub(super) fn toast_result(&mut self, level: ToastLevel, text: impl Into<String>) {
-        for toast in &mut self.toasts {
-            toast.held = false;
-        }
-        self.toast(level, text);
-        if let Some(toast) = self.toasts.back_mut() {
-            toast.held = level == ToastLevel::Error;
-        }
-    }
-
-    /// Lets a failure go on the first input after it has had its full time.
+    /// Lets a failed change go on the first input after it has had its full time.
     pub(super) fn release_seen_failure(&mut self) {
         for toast in &mut self.toasts {
             toast.held &= toast.at.elapsed() < TOAST_TTL;
         }
+    }
+
+    /// Takes the results of account changes that have not had their full time on
+    /// screen, so that ending the session does not hide them.
+    pub fn take_unread_results(&mut self) -> Vec<(ToastLevel, String)> {
+        let unread = self.toasts.iter_mut().filter_map(|toast| {
+            let result = std::mem::take(&mut toast.result);
+            (result && toast.at.elapsed() < TOAST_TTL).then(|| (toast.level, toast.text.clone()))
+        });
+        unread.collect()
     }
 
     pub fn toasts(&self) -> &VecDeque<Toast> {
@@ -69,6 +88,7 @@ impl App {
             unix,
             level,
             text: text.to_string(),
+            result: false,
             held: false,
         });
     }
@@ -171,10 +191,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_message_about_the_next_key_is_not_hidden_by_a_failed_order() {
+        let mut app = app_after_a_failed_order();
+        app.pending_action = true;
+        app.on_event(AppEvent::Key(char_key('5')));
+        app.trading_disabled();
+        assert_eq!(shown(&app), Some("an order action is in flight"));
+    }
+
+    #[tokio::test]
     async fn the_next_result_replaces_a_failed_order() {
         let mut app = app_after_a_failed_order();
         app.on_event(AppEvent::Data(DataEvent::OrderPlaced(Ok(OrderReply {
             order_id: "1".into(),
+            switched_to_amo: false,
             slice_problems: None,
         }))));
         assert_eq!(shown(&app), Some("order placed: 1"));

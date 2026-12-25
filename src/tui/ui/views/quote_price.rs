@@ -27,11 +27,12 @@ fn right_row(text: &str, style: Style, width: usize) -> Line<'static> {
     ))
 }
 
-pub(super) fn ltp_rows(tick: &Tick, width: usize) -> Vec<Line<'static>> {
+pub(super) fn ltp_rows(tick: &Tick, width: usize, exchange: &str) -> Vec<Line<'static>> {
     const LTP_LABEL: &str = "LTP ";
-    let value = tick
-        .last_price
-        .map_or_else(|| MISSING.into(), format::price);
+    let value = tick.last_price.map_or_else(
+        || MISSING.into(),
+        |price| format::exchange_price(price, exchange),
+    );
     let (label, value) =
         if format::display_width(LTP_LABEL) + format::display_width(&value) <= width {
             (LTP_LABEL, value)
@@ -48,7 +49,7 @@ pub(super) fn ltp_rows(tick: &Tick, width: usize) -> Vec<Line<'static>> {
     let style = ticks::change(tick)
         .map(format::change_style)
         .unwrap_or_default();
-    let change = ticks::change(tick).map(format::signed_price);
+    let change = ticks::change(tick).map(|change| format::signed_exchange_price(change, exchange));
     let percent = ticks::change_percent(tick).map(format::percent);
     let group = match (&change, &percent) {
         (Some(change), Some(percent)) => Some(format!("{change} ({percent})")),

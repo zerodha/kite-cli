@@ -35,7 +35,7 @@ fn gtt_triggers(gtt: &Gtt) -> String {
     gtt.condition
         .trigger_values
         .iter()
-        .map(|value| format::price(*value))
+        .map(|value| format::exchange_price(*value, &gtt.condition.exchange))
         .collect::<Vec<_>>()
         .join(" / ")
 }
@@ -84,7 +84,7 @@ fn order_cell(gtt: &Gtt) -> String {
                 "{} {} @ {}",
                 order.transaction_type,
                 order.quantity,
-                format::price(order.price)
+                format::exchange_price(order.price, &gtt.condition.exchange)
             )
         })
         .collect::<Vec<_>>()
@@ -106,8 +106,9 @@ fn gtt_columns(gtts: &[Gtt], marking: bool, sortable: &[usize]) -> Vec<FitCol> {
     columns::floor_to_cells(
         &mut cols,
         GTT_LTP,
-        gtts.iter()
-            .map(|gtt| format::price(gtt.condition.last_price).len()),
+        gtts.iter().map(|gtt| {
+            format::exchange_price(gtt.condition.last_price, &gtt.condition.exchange).len()
+        }),
     );
     columns::floor_to_cells(
         &mut cols,
@@ -185,7 +186,12 @@ pub fn draw_gtts_pane(
                     &|| symbol_cell(&gtt.condition.exchange, &gtt.condition.tradingsymbol, sym_w),
                     &|| Cell::from(Span::styled(gtt_type_label(gtt).to_string(), format::dim())),
                     &|| right(gtt_triggers(gtt)),
-                    &|| right(format::price(gtt.condition.last_price)),
+                    &|| {
+                        right(format::exchange_price(
+                            gtt.condition.last_price,
+                            &gtt.condition.exchange,
+                        ))
+                    },
                     &|| Cell::from(Span::styled(gtt.status.clone(), status_style)),
                     &|| Cell::from(Span::styled(order_cell(gtt), side_style)),
                     &|| Cell::from(Span::styled(created(), format::dim())),
@@ -359,6 +365,17 @@ mod gtt_tests {
             "SELL 100 @ 995.00 / SELL 50 @ 1,155.00"
         );
         assert_eq!(super::order_cell(&gtt("single", vec![], vec![700.0])), ".");
+    }
+
+    #[test]
+    fn a_currency_gtt_keeps_four_decimals() {
+        let mut leg = order();
+        leg.quantity = 1.0;
+        leg.price = 83.1225;
+        let mut row = gtt("single", vec![leg], vec![83.1275]);
+        row.condition.exchange = "CDS".into();
+        assert_eq!(super::gtt_triggers(&row), "83.1275");
+        assert_eq!(super::order_cell(&row), "SELL 1 @ 83.1225");
     }
 
     #[test]

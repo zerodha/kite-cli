@@ -49,6 +49,10 @@ httpmock.workspace = true
 proptest.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
+# On Linux every HTTP client a test builds decodes the system's certificates again.
+[profile.dev.package.rustls-pki-types]
+opt-level = 3
+
 [profile.release]
 lto = "fat"
 codegen-units = 1

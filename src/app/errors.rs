@@ -11,6 +11,28 @@ impl std::fmt::Display for MissingSession {
 
 impl std::error::Error for MissingSession {}
 
+/// Marks a `TokenException` that refused a sign-in. Kite uses that type both
+/// for an expired session and for an API key it does not accept at sign-in,
+/// and signing in again only helps with the first.
+#[derive(Debug)]
+pub struct SignInRefused;
+
+impl std::fmt::Display for SignInRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("sign-in refused")
+    }
+}
+
+/// Whether signing in would fix this error.
+#[must_use]
+pub fn needs_login(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<MissingSession>().is_some()
+        || (err.downcast_ref::<SignInRefused>().is_none()
+            && err
+                .downcast_ref::<Error>()
+                .is_some_and(Error::is_session_expired))
+}
+
 #[must_use]
 pub fn error_type(err: &anyhow::Error) -> &str {
     if err.downcast_ref::<MissingSession>().is_some() {

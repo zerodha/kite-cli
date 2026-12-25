@@ -1,3 +1,4 @@
+use crate::app::errors::SignInRefused;
 use anyhow::{Context, Result, anyhow};
 use kiteconnect::error::{ApiError, ErrorKind};
 use kiteconnect::{Error, KiteConnect, Request};
@@ -150,6 +151,10 @@ impl TrustedAuth {
         let path = self.url(path)?.path().to_string();
         self.send(Request::post(path).form(form.iter().copied()))
             .await
+            .map_err(|err| match err.downcast_ref::<Error>() {
+                Some(kite) if kite.is_session_expired() => err.context(SignInRefused),
+                _ => err,
+            })
     }
 
     /// The server can answer an error with HTTP 200, so the envelope status is
@@ -476,6 +481,50 @@ mod tests {
         login.assert_async().await;
         otp.assert_async().await;
         twofa.assert_async().await;
+    }
+
+    #[tokio::test]
+    async fn an_api_key_refused_at_sign_in_does_not_ask_to_sign_in_again() {
+        use crate::app::errors::needs_login;
+
+        let server = MockServer::start_async().await;
+        for (method, path) in [
+            (POST, "/trusted/test-key/user/AB1234/login"),
+            (POST, "/trusted/test-key/user/AB1234/twofa/generate_otp"),
+            (POST, "/trusted/test-key/user/AB1234/twofa"),
+            (DELETE, "/session/token"),
+        ] {
+            server
+                .mock_async(|when, then| {
+                    when.method(method).path(path);
+                    then.status(403).json_body(json!({
+                        "status": "error",
+                        "message": "`api_key` is not trusted",
+                        "error_type": "TokenException"
+                    }));
+                })
+                .await;
+        }
+        let auth = TrustedAuth::new(
+            &server.base_url(),
+            "test-key",
+            "5b697354-64d2-49c4-a080-6b25475555e3",
+        )
+        .unwrap();
+        for error in [
+            auth.login("AB1234", "password").await.unwrap_err(),
+            auth.send_otp(&challenge()).await.unwrap_err(),
+            auth.twofa(&challenge(), "totp", "123456")
+                .await
+                .unwrap_err(),
+        ] {
+            assert!(!needs_login(&error), "{error:#}");
+            assert!(matches!(
+                error.downcast_ref::<Error>(),
+                Some(Error::Api(ApiError { message, .. })) if message == "`api_key` is not trusted"
+            ));
+        }
+        assert!(needs_login(&auth.invalidate("token").await.unwrap_err()));
     }
 
     #[tokio::test]

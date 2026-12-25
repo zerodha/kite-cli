@@ -18,20 +18,15 @@ jobs:
           submodules: recursive
           persist-credentials: false
       - run: rustup toolchain install
-      - run: cargo test --workspace --lib --locked --no-run
       - name: compare
         run: |
-          b=$(ls target/debug/deps/kite-* | grep -v '\.d$' | xargs -n1 file | grep -E 'executable|pie' | cut -d: -f1 | head -1); nproc; echo "$b"
-          t() { echo "RES == $*"; env "$@" /usr/bin/time -f 'RES %e s wall, %U user, %S sys, %R minor faults, %c invol, %w vol' "$b" 2>&1 | grep -E 'RES|test result' | sed 's/^test/RES test/'; }
-          t A=1
-          t A=1
-          t MALLOC_ARENA_MAX=1
-          t MALLOC_MMAP_THRESHOLD_=1073741824 MALLOC_TRIM_THRESHOLD_=1073741824 MALLOC_TOP_PAD_=16777216
-          t MALLOC_MMAP_THRESHOLD_=1073741824 MALLOC_TRIM_THRESHOLD_=1073741824 
-          t RUST_TEST_THREADS=1
-          t TMPDIR=/dev/shm
-          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 || true
-          sudo apt-get install -y -q linux-tools-common linux-tools-$(uname -r) >/dev/null 2>&1 || true
-          perf record -F 499 -g -o /tmp/p "$b" tui::ui::chrome_tests >/dev/null 2>&1 || true
-          perf report -i /tmp/p --no-children --stdio -g none --percent-limit 0.8 2>/dev/null | grep -v '^#' | head -40 | sed 's/^/RES /'
-          strace -f -c -o /tmp/s "$b" tui::ui::chrome_tests > /dev/null 2>&1 && head -12 /tmp/s | sed 's/^/RES /' || true
+          measure() {
+            cargo test --workspace --locked --no-run 2>&1 | tail -1
+            for i in 1 2; do cargo test --workspace --locked 2>&1 | grep 'test result' | sed "s/^/RES $1 /"; done
+          }
+          measure base
+          printf '\n[profile.dev.package.rustls-pki-types]\nopt-level = 3\n' >> Cargo.toml
+          measure pki
+          printf '\n[profile.dev.package.rustls-native-certs]\nopt-level = 3\n\n[profile.dev.package.rustls-webpki]\nopt-level = 3\n\n[profile.dev.package.rustls]\nopt-level = 3\n' >> Cargo.toml
+          measure pki+webpki+rustls
+          RUSTC_BOOTSTRAP=1 cargo test --workspace --lib --locked -- -Zunstable-options --report-time | grep -E '^test .*<[0-9.]+s>' | sed -E 's/^test (.*) \.\.\. .*<([0-9.]+)s>.*/\2 \1/' | sort -rn | head -30 | sed 's/^/RES SLOW /'

@@ -43,10 +43,10 @@ jobs:
         run: scripts/test-release-tools.sh
       # Only main saves: a pull request cannot read another one's cache, and the limit is 10 GB.
       - name: Drop our own crate from the cache
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/audit/exp-final' && steps.cache.outputs.cache-hit != 'true'
         run: cargo clean --package kite
       - name: Save built dependencies
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/audit/exp-final' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
           path: |
@@ -88,10 +88,10 @@ jobs:
       - run: cargo test --workspace --locked --test cli_output
       # Only main saves: a pull request cannot read another one's cache, and the limit is 10 GB.
       - name: Drop our own crate from the cache
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/audit/exp-final' && steps.cache.outputs.cache-hit != 'true'
         run: cargo clean --package kite
       - name: Save built dependencies
-        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/audit/exp-final' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
           path: |

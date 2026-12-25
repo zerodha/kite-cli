@@ -109,6 +109,7 @@ impl App {
             update_available: None,
             funds: None,
             profile: None,
+            profile_failed: false,
             instruments: None,
             instruments_error: None,
             instrument_master_cutoff: last_publication_cutoff(now_epoch()),

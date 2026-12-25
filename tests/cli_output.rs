@@ -2884,6 +2884,21 @@ fn order_dry_runs_refuse_flags_that_contradict_each_other() {
             "error: --trigger-price must be greater than 0 for SL and SL-M orders\n",
         ),
         (
+            vec![
+                "--exchange",
+                "NFO",
+                "--tradingsymbol",
+                "NIFTY26NOVFUT",
+                "--product",
+                "NRML",
+                "--quantity",
+                "300",
+                "--disclosed-quantity",
+                "75",
+            ],
+            "error: --disclosed-quantity is not supported on NFO or BFO\n",
+        ),
+        (
             vec!["--disclosed-quantity", "2"],
             "error: --disclosed-quantity cannot be more than the order quantity\n",
         ),

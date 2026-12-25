@@ -1,7 +1,8 @@
 use crate::tui::data::api_err;
+use crate::util::null_default;
 use kiteconnect::KiteConnect;
 use kiteconnect::Request;
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -303,14 +304,6 @@ impl Application {
         !self.status.eq_ignore_ascii_case("failed")
             && !self.status.eq_ignore_ascii_case("cancelled")
     }
-}
-
-fn null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de> + Default,
-{
-    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 #[derive(Debug)]

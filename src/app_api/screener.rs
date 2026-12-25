@@ -1,3 +1,4 @@
+use crate::util::null_default;
 use anyhow::Result;
 use kiteconnect::KiteConnect;
 use kiteconnect::Request;
@@ -78,23 +79,28 @@ pub fn instruments_form(query: &ScreenerQuery) -> Vec<(&'static str, String)> {
 
 /// One entry of `GET /screener/presets`' `data.presets[]`.
 ///
-/// Deliberately does **not** model `key` or `name`. The service owns the preset
-/// list, and matching on a key string (`"top_gainers"`) would break the moment
-/// Kite renames or reorders it. [`mover_presets`] instead selects on the shape
-/// of the preset, what it orders by, and in which direction, which is what
-/// the panel actually cares about.
+/// The picker uses the server key to run a preset. The default paired view
+/// selects presets by ranking and direction through [`mover_presets`].
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ScreenerPreset {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
+    pub key: String,
+    #[serde(default, deserialize_with = "null_default")]
+    pub name: String,
+    #[serde(default, rename = "type", deserialize_with = "null_default")]
+    pub category: String,
+    #[serde(default, deserialize_with = "null_default")]
+    pub description: String,
+    #[serde(default, deserialize_with = "null_default")]
     pub query: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub order_by: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub order: String,
     /// Set on presets whose ranking is computed rather than read off a row
     /// field (live example: `high_volatility_stocks`). Skipped for movers ,
     /// a computed ranking is not a change-percent ranking.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_default")]
     pub has_computation: bool,
 }
 
@@ -165,6 +171,27 @@ pub fn mover_presets(presets: &[ScreenerPreset]) -> (MoverPreset, MoverPreset) {
 /// Returns an error if the request fails or the response cannot be decoded.
 pub async fn presets(client: &KiteConnect) -> Result<Value> {
     Ok(client.call(Request::get("/screener/presets")).raw().await?)
+}
+
+/// Run the server's ranking, including computed presets.
+///
+/// # Errors
+/// Returns an error for invalid keys or failed requests.
+pub async fn run_preset(client: &KiteConnect, key: &str, tag: Option<&str>) -> Result<Value> {
+    anyhow::ensure!(
+        !key.is_empty()
+            && key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')),
+        "invalid screener preset key"
+    );
+    let request = Request::get(format!("/screener/presets/{key}"))
+        .query([
+            ("page", "1".to_string()),
+            ("per_page", DEFAULT_PER_PAGE.to_string()),
+        ])
+        .query(tag.map(|value| ("tags", value)));
+    Ok(client.call(request).raw().await?)
 }
 
 /// Run a screener query. Read-only despite the `POST`; body is form-encoded.

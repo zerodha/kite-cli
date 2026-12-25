@@ -22,7 +22,12 @@ pub(super) fn draw_palette(frame: &mut Frame, state: &PaletteState, app: &App) {
         frame,
         app,
         area,
-        " Commands ".to_string(),
+        if state.is_preset_picker() {
+            " Screener presets "
+        } else {
+            " Commands "
+        }
+        .to_string(),
         Style::default().fg(format::accent()),
     );
     let [input_area, context_area, results_area, hint_area] = Layout::vertical([
@@ -74,6 +79,12 @@ pub(super) fn draw_palette(frame: &mut Frame, state: &PaletteState, app: &App) {
         results_area,
         &mut list_state,
     );
+
+    if results_area.width > 0 && results_area.height > 0 {
+        app.hit
+            .borrow_mut()
+            .push(results_area, HitAction::ScrollList(HitList::Palette));
+    }
 
     let mut y = results_area.y;
     for (idx, row) in state.results.iter().enumerate().skip(list_state.offset()) {
@@ -285,6 +296,7 @@ fn row_content(item: &ExecItem) -> Vec<Span<'static>> {
                 Span::styled(hint, format::dim()),
             ]
         }
+        ExecItem::MoversPreset { name, .. } => vec![Span::styled(name.clone(), format::bold())],
         ExecItem::Theme(name) => {
             let theme = settings::preset(name).unwrap_or(settings::Theme::DEFAULT);
             let marker = if theme == settings::theme() {

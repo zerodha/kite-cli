@@ -143,7 +143,7 @@ pub(super) fn hint_key(hint: &str) -> Option<KeyEvent> {
         "Esc" => KeyCode::Esc,
         "Tab" => KeyCode::Tab,
         "Space" => KeyCode::Char(' '),
-        "Ctrl-A" | "Ctrl-K" | "Ctrl-L" => {
+        "Ctrl-A" | "Ctrl-K" | "Ctrl-L" | "Ctrl-P" => {
             let c = first.chars().last()?.to_ascii_lowercase();
             return Some(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
         }
@@ -220,6 +220,14 @@ pub(super) fn hints_for(
                 }
             }
         },
+        Some(Modal::Palette(state)) if state.is_preset_picker() => {
+            const {
+                &[
+                    nav(&["type to filter", "↑↓:select"]),
+                    always(&["Enter:apply", "Esc:close"]),
+                ]
+            }
+        }
         Some(Modal::Palette(_)) => {
             const {
                 &[
@@ -294,8 +302,15 @@ pub(super) fn hints_for(
                 const {
                     &[
                         always(&["Ctrl-K:commands", "?:help"]),
-                        nav(&["Tab:pane", "j/k:scroll", "←/→:workspaces"]),
-                        show(&["u:universe", "r:refresh", "z:zoom", "=:dividers"]),
+                        nav(&["Tab:pane", "←/→:workspaces"]),
+                        show(&[
+                            "p/Shift-P:next/prev",
+                            "Ctrl-P:presets",
+                            "u:universe",
+                            "r:refresh",
+                            "z:zoom",
+                            "=:dividers",
+                        ]),
                         app(&["n:notes", "T:theme", "q:quit"]),
                     ]
                 }
@@ -593,6 +608,10 @@ mod tests {
             Some(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL))
         );
         assert_eq!(
+            hint_key("Ctrl-P:presets"),
+            Some(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::CONTROL))
+        );
+        assert_eq!(
             hint_key("Ctrl-A:mark all"),
             Some(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL))
         );
@@ -778,6 +797,34 @@ mod tests {
             })
             .contains("place order")
         );
+    }
+
+    #[test]
+    fn preset_picker_offers_apply_without_command_completion() {
+        use crate::tui::event::AppEvent;
+        let mut app = test_app();
+        app.set_workspace(Preset::Overview);
+        app.focus_pane_for_test(PaneId::OverviewMovers);
+        let hints = |app: &super::App| {
+            all_hints(hints_for(
+                app.modals.last(),
+                false,
+                PaneId::OverviewMovers,
+                false,
+            ))
+        };
+        app.on_event(AppEvent::Key(KeyEvent::new(
+            KeyCode::Char('p'),
+            KeyModifiers::CONTROL,
+        )));
+        assert!(hints(&app).contains(&"Enter:apply"));
+        assert!(!hints(&app).contains(&"Tab:complete"));
+        app.on_event(AppEvent::Key(key(KeyCode::Esc)));
+        app.on_event(AppEvent::Key(KeyEvent::new(
+            KeyCode::Char('k'),
+            KeyModifiers::CONTROL,
+        )));
+        assert!(hints(&app).contains(&"Tab:complete"));
     }
 
     #[test]

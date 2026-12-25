@@ -14,6 +14,7 @@ impl App {
             ExecItem::Watchlist(cmd) => self.exec_watchlist(cmd),
             ExecItem::Workspace(cmd) => self.exec_workspace(cmd),
             ExecItem::Pane { cmd, .. } => self.exec_pane(cmd),
+            ExecItem::MoversPreset { key, .. } => self.select_movers_preset(key),
             ExecItem::Theme(name) => self.apply_theme(&name),
             ExecItem::Action(action) => self.exec_menu_action(action),
             ExecItem::Instrument(inst) => {

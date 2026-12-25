@@ -1,6 +1,7 @@
 //! Kite's watchlists, called marketwatches in its API, as the CLI and TUI read
 //! and change them.
 
+use crate::util::null_default;
 use kiteconnect::Request;
 use serde::{Deserialize, Deserializer};
 use std::fmt::Write;
@@ -278,14 +279,6 @@ where
         Wire::Text(text) => text,
         Wire::Number(number) => number.to_string(),
     })
-}
-
-fn null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de> + Default,
-{
-    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 #[derive(Debug, Clone)]

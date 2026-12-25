@@ -63,8 +63,8 @@ impl App {
 #[cfg(test)]
 pub(in crate::tui::app) mod tests {
     use super::super::super::test_support::{
-        H, W, char_key, char_key_code, click, edit_ticket, open_and_review, open_ticket_state,
-        region_of, render, screen, test_app, ticket_app,
+        H, W, char_key, char_key_code, click, edit_ticket, listed_app, open_and_review,
+        open_ticket_state, region_of, render, screen, test_app, ticket_app,
     };
     use super::super::super::{Modal, ui};
     use super::super::notes::tests::notes_app;
@@ -273,7 +273,7 @@ pub(in crate::tui::app) mod tests {
 
     #[tokio::test]
     async fn a_review_refused_mid_order_stays_open_and_sends_only_on_a_fresh_confirm() {
-        let mut app = test_app();
+        let mut app = listed_app();
         open_and_review(&mut app, "NSE", "TCS", 2, |state| {
             state.qty = "5".to_string();
             state.price = "200".to_string();
@@ -324,7 +324,7 @@ pub(in crate::tui::app) mod tests {
 
     #[tokio::test]
     async fn a_review_refused_by_expired_auth_stays_open() {
-        let mut app = test_app();
+        let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, |state| {
             state.qty = "10".to_string();
             state.price = "100".to_string();

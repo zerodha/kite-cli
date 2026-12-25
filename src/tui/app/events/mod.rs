@@ -2,9 +2,9 @@ mod results;
 mod websocket;
 
 use super::charts::now_epoch;
-use super::panes::chain::today_ist;
 use super::refresh::Resource;
 use super::{App, Book, Modal, ToastLevel};
+use crate::instruments::last_publication_cutoff;
 use crate::tui::bids;
 use crate::tui::candles::SeriesKey;
 use crate::tui::data::{self, DataEvent, OrderReply};
@@ -28,9 +28,7 @@ impl App {
                 self.sample_prices(now_epoch());
                 self.tick_candles();
                 self.recenter_chain();
-                let today = today_ist();
-                if today != self.instrument_master_day {
-                    self.instrument_master_day = today;
+                if self.instrument_reload_due(now_epoch()) {
                     self.invalidate_accounts();
                     data::spawn_load_instruments(self.uuid.clone(), self.events_tx.clone());
                 }
@@ -45,6 +43,16 @@ impl App {
             AppEvent::Data(event) => self.on_data(event),
             AppEvent::Session(change) => self.session_change = Some(change),
         }
+    }
+
+    /// Whether a new instrument list was published since this last returned true.
+    fn instrument_reload_due(&mut self, now: u64) -> bool {
+        let cutoff = last_publication_cutoff(now);
+        let due = cutoff > self.instrument_master_cutoff;
+        if due {
+            self.instrument_master_cutoff = cutoff;
+        }
+        due
     }
 
     #[expect(
@@ -302,11 +310,14 @@ impl App {
                 self.holdings_error = Some(err.clone());
                 self.handle_data_error(err);
             }
+            DataEvent::Profile(Err(err)) => {
+                self.profile_failed = true;
+                self.handle_data_error(err);
+            }
             DataEvent::Positions(Err(err))
             | DataEvent::MfHoldings(Err(err))
             | DataEvent::Orders(Err(err))
             | DataEvent::Margins(Err(err))
-            | DataEvent::Profile(Err(err))
             | DataEvent::Gtts(Err(err)) => self.handle_data_error(err),
             DataEvent::Auctions(Err(err)) => {
                 self.bids.auctions_error = Some(err.clone());
@@ -432,8 +443,26 @@ mod tests {
         assert_eq!(app.holdings.as_ref().map(Vec::len), Some(1));
     }
 
+    #[test]
+    fn the_instrument_list_reloads_when_a_new_one_is_published() {
+        // Wednesday 2026-10-07 in IST.
+        const MIDNIGHT: u64 = 1_791_345_600 - 9 * 3600 - 1800;
+        const HOUR: u64 = 3600;
+        let mut app = test_app();
+        app.instrument_master_cutoff = super::last_publication_cutoff(MIDNIGHT + 6 * HOUR + 1800);
+
+        assert!(!app.instrument_reload_due(MIDNIGHT + 7 * HOUR - 1));
+        assert!(app.instrument_reload_due(MIDNIGHT + 7 * HOUR), "07:00");
+        assert!(!app.instrument_reload_due(MIDNIGHT + 7 * HOUR + 1));
+        assert!(
+            !app.instrument_reload_due(MIDNIGHT + 24 * HOUR),
+            "midnight publishes nothing"
+        );
+        assert!(app.instrument_reload_due(MIDNIGHT + 31 * HOUR));
+    }
+
     #[tokio::test]
-    async fn a_new_day_always_dispatches_an_instrument_reload() {
+    async fn a_new_publication_always_dispatches_an_instrument_reload() {
         if std::env::var_os("KITE_TEST_ISOLATED_RELOAD").is_none() {
             let directory =
                 std::env::temp_dir().join(format!("kite-reload-test-{}", uuid::Uuid::new_v4()));
@@ -454,7 +483,7 @@ mod tests {
                 .env("MISE_DATA_DIR", directory.join("mise"))
                 .args([
                     "--exact",
-                    "tui::app::events::tests::a_new_day_always_dispatches_an_instrument_reload",
+                    "tui::app::events::tests::a_new_publication_always_dispatches_an_instrument_reload",
                     "--nocapture",
                 ])
                 .output()
@@ -473,10 +502,10 @@ mod tests {
         app.events_tx = tx;
 
         app.uuid = "invalid\n".into();
-        app.instrument_master_day = "previous day".into();
+        app.instrument_master_cutoff = 0;
 
         app.on_event(AppEvent::Timer);
-        assert_eq!(app.instrument_master_day, super::today_ist());
+        assert_ne!(app.instrument_master_cutoff, 0);
         let event = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
             .await
             .expect("the reload must produce a result")
@@ -489,7 +518,7 @@ mod tests {
             tokio::time::timeout(std::time::Duration::from_millis(20), rx.recv())
                 .await
                 .is_err(),
-            "the same day must not dispatch another reload"
+            "the same publication must not dispatch another reload"
         );
     }
 

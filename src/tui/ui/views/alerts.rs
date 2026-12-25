@@ -109,8 +109,9 @@ fn alert_detail_height(area_width: u16, alert: &Alert) -> u16 {
         rows = rows.saturating_add(super::super::modals::wrapped_rows(&reason, width));
     }
     if let Some(basket) = &alert.basket {
+        // A longer basket takes one more row, for the "… N more" line.
         rows = rows.saturating_add(
-            u16::try_from(basket.items.len().min(ALERT_BASKET_ROWS)).unwrap_or(u16::MAX) + 1,
+            u16::try_from(basket.items.len().min(ALERT_BASKET_ROWS + 1)).unwrap_or(u16::MAX) + 1,
         );
     }
     rows
@@ -495,6 +496,25 @@ mod alerts_tests {
             ("TYPE", "SIMPLE".to_string()),
             ("CREATED", "2025-02-17".to_string()),
         ]
+    }
+
+    #[test]
+    fn the_detail_panel_has_room_to_say_how_many_orders_it_leaves_out() {
+        for (orders, more) in [(5, None), (7, Some("… 2 more, in e"))] {
+            let mut alert = healthy_alert();
+            let mut basket = crate::tui::data::test_models::basket();
+            basket.items = vec![crate::tui::data::test_models::basket_item(); orders];
+            alert.basket = Some(basket);
+            let mut app = test_app();
+            app.set_alerts(vec![alert]);
+
+            let rows = rows_of(100, 20, |frame, area| draw_alerts(frame, area, &app));
+            let last = rows[18].trim_matches(['│', ' ']);
+            match more {
+                Some(more) => assert_eq!(last, more, "{rows:#?}"),
+                None => assert!(last.starts_with("NSE:GOLDBEES"), "{rows:#?}"),
+            }
+        }
     }
 
     #[test]

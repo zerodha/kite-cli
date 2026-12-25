@@ -168,9 +168,13 @@ fn status_line(
         return Line::default();
     };
 
-    let phase = format::market_phase(now);
+    let phase = match format::market_phase(now) {
+        // Equity derivatives trade past the cash close.
+        "closed" if format::exchange_session_open("NFO", now) => "F&O open",
+        phase => phase,
+    };
     let phase_style = match phase {
-        "open" => Style::default().fg(format::up()),
+        "open" | "F&O open" => Style::default().fg(format::up()),
         "pre-open" => Style::default().fg(format::warning()),
         _ => format::dim(),
     };
@@ -350,6 +354,49 @@ mod tests {
         let strip = strip(WsState::Connected, Some(50_000.0), 24);
         assert_eq!(strip, "● live | open ");
         assert_eq!(format::display_width(&strip), 14);
+    }
+
+    #[test]
+    fn the_phase_says_fno_is_open_after_the_cash_close() {
+        // Monday 7 December 2026, 15:30:00 IST.
+        const CASH_CLOSE: u64 = 1_796_637_600;
+        let _guard = settings::theme_guard(Theme::DEFAULT);
+        let phase = |now: u64, width: u16| {
+            let line = status_line(
+                WsState::Connected,
+                None,
+                &funds(None),
+                None,
+                now,
+                FIXTURE_UPTIME,
+                width,
+            );
+            let span = line.spans.get(2)?;
+            Some((span.content.to_string(), span.style))
+        };
+        let label = |now: u64| phase(now, 64).unwrap().0;
+        assert_eq!(label(CASH_CLOSE - 1), "open");
+        assert_eq!(label(CASH_CLOSE), "F&O open");
+        assert_eq!(label(CASH_CLOSE + 15 * 60 - 1), "F&O open");
+        assert_eq!(label(CASH_CLOSE + 15 * 60), "closed");
+        assert_eq!(label(CASH_CLOSE - 86_400), "closed", "Sunday");
+        assert_eq!(
+            phase(CASH_CLOSE, 64).unwrap().1.fg,
+            Some(format::up()),
+            "coloured as open"
+        );
+
+        // It is as wide as `pre-open`, so it is whole or absent like it.
+        let pre_open = CASH_CLOSE - 6 * 3600 - 30 * 60;
+        assert_eq!(phase(CASH_CLOSE, 18).unwrap().0, "F&O open");
+        for width in 0..=64 {
+            let shown = |now| phase(now, width).map(|(text, _)| text);
+            assert_eq!(
+                shown(CASH_CLOSE) == Some("F&O open".into()),
+                shown(pre_open) == Some("pre-open".into()),
+                "width {width}"
+            );
+        }
     }
 
     #[test]

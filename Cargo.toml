@@ -57,3 +57,7 @@ opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = true
+
+# Backtraces keep file names and lines. For a debugger, set CARGO_PROFILE_DEV_DEBUG=full.
+[profile.dev]
+debug = "line-tables-only"

@@ -461,10 +461,15 @@ impl Doc {
                         }
                     }
                 }
-                Block::Note(prefix, text) => note(err, err_term, prefix, text)?,
+                Block::Note(prefix, text) => {
+                    // Keep stderr notes after stdout when both streams go to the same place.
+                    out.flush()?;
+                    note(err, err_term, prefix, text)?;
+                }
             }
         }
         if !hidden.is_empty() {
+            out.flush()?;
             note(
                 err,
                 err_term,

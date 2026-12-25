@@ -182,8 +182,13 @@ fn position_row(
             },
             &|| Cell::from(Span::styled(position.product.clone(), format::dim())),
             &|| right_styled(position.quantity.to_string(), qty_style),
-            &|| right(format::price(position.average_price)),
-            &|| right(format::price(ltp)),
+            &|| {
+                right(format::exchange_price(
+                    position.average_price,
+                    &position.exchange,
+                ))
+            },
+            &|| right(format::exchange_price(ltp, &position.exchange)),
             &|| money(pnl),
             &|| money(day_pnl),
             &|| {
@@ -443,5 +448,47 @@ mod positions_tests {
 
         assert_eq!(summary.total.to_bits(), (840.0_f64 + 801.0).to_bits());
         assert_eq!(summary.day.to_bits(), (-100.0_f64 + 276.0).to_bits());
+    }
+
+    #[test]
+    fn a_currency_position_keeps_four_decimals_but_its_pnl_keeps_two() {
+        use crate::tui::workspace::Preset;
+        let mut row = position(1, 1_000, 2.5, 0.0, 83.1225);
+        row.exchange = "CDS".into();
+        row.average_price = 83.12;
+        let client = kiteconnect::KiteConnect::builder("test-key")
+            .access_token(kiteconnect::AccessToken::new("tok").unwrap())
+            .build()
+            .unwrap();
+        let (events_tx, _events_rx) = tokio::sync::mpsc::channel(8);
+        let mut app = crate::tui::app::App::new(
+            client,
+            events_tx,
+            crate::tui::marketwatch::State::test_loaded(Vec::new()),
+            crate::tui::notes::Pad::default(),
+            false,
+            &crate::tui::settings::Settings::default(),
+        );
+        let mut positions = crate::tui::data::test_models::positions();
+        positions.net = vec![row];
+        app.positions = Some(positions);
+        for preset in [Preset::Portfolio, Preset::Overview] {
+            app.set_workspace(preset);
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(200, 50)).unwrap();
+            terminal
+                .draw(|frame| crate::tui::ui::draw(frame, &app))
+                .unwrap();
+            let text: String = terminal
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect();
+            for shown in ["83.1200", "83.1225", "+2.50 "] {
+                assert!(text.contains(shown), "{preset:?} {shown}: {text}");
+            }
+        }
     }
 }

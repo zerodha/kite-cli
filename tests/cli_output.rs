@@ -3357,6 +3357,8 @@ fn market_movers_rank_both_sides_of_a_universe_and_trim_to_the_limit() {
     assert!(value.get("gainers").is_none(), "{value}");
     assert_eq!(value["losers"][0]["tradingsymbol"], "HDFCBANK");
     assert_eq!(value["losers"][1]["change_percent"], -1.2);
+    gainers.assert_calls(1);
+    losers.assert_calls(2);
 }
 
 #[test]

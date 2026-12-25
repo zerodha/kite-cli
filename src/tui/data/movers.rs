@@ -205,14 +205,17 @@ async fn fetch_movers(
 /// The top `rows` gainers and losers in `universe`, at most
 /// [`screener_api::DEFAULT_PER_PAGE`] a side, ranked by Kite's gainers and
 /// losers presets or the built-in ones when the preset list is unavailable.
+/// A side that is not wanted is not requested and comes back as `None`.
 ///
 /// # Errors
-/// Returns an error if either ranking fails or its payload is malformed.
+/// Returns an error if a wanted ranking fails or its payload is malformed.
 pub async fn fetch_gainers_and_losers(
     client: &KiteConnect,
     universe: MoversUniverse,
     rows: usize,
-) -> Result<(Vec<ScreenerRow>, Vec<ScreenerRow>), String> {
+    want_gainers: bool,
+    want_losers: bool,
+) -> Result<(Option<Vec<ScreenerRow>>, Option<Vec<ScreenerRow>>), String> {
     let presets = fetch_screener_presets(client).await.unwrap_or_default();
     let (gainers, losers) = screener_api::mover_presets(&presets);
     let tags: Vec<String> = universe
@@ -220,10 +223,24 @@ pub async fn fetch_gainers_and_losers(
         .map(|tag| vec![tag.to_string()])
         .unwrap_or_default();
     let (gainers, losers) = tokio::join!(
-        fetch_screener_rows(client, &gainers, &tags, rows),
-        fetch_screener_rows(client, &losers, &tags, rows),
+        wanted_rows(client, want_gainers.then_some(&gainers), &tags, rows),
+        wanted_rows(client, want_losers.then_some(&losers), &tags, rows),
     );
     Ok((gainers?, losers?))
+}
+
+async fn wanted_rows(
+    client: &KiteConnect,
+    preset: Option<&MoverPreset>,
+    tags: &[String],
+    rows: usize,
+) -> Result<Option<Vec<ScreenerRow>>, String> {
+    match preset {
+        Some(preset) => fetch_screener_rows(client, preset, tags, rows)
+            .await
+            .map(Some),
+        None => Ok(None),
+    }
 }
 
 pub fn spawn_load_screener_presets(

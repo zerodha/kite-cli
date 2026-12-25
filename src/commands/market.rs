@@ -88,15 +88,21 @@ fn movers_universe(arg: MoversUniverseArg) -> MoversUniverse {
 async fn movers(rt: &Runtime, args: &MoversArgs) -> Result<Output> {
     let universe = movers_universe(args.universe);
     let client = rt.client()?;
-    let (gainers, losers) = fetch_gainers_and_losers(&client, universe, usize::from(args.limit))
-        .await
-        .map_err(anyhow::Error::msg)?;
+    let (gainers, losers) = fetch_gainers_and_losers(
+        &client,
+        universe,
+        usize::from(args.limit),
+        !args.losers,
+        !args.gainers,
+    )
+    .await
+    .map_err(anyhow::Error::msg)?;
     let mut value = json!({ "universe": universe.label() });
-    if !args.losers {
-        value["gainers"] = serde_json::to_value(&gainers)?;
+    if let Some(gainers) = gainers {
+        value["gainers"] = serde_json::to_value(gainers)?;
     }
-    if !args.gainers {
-        value["losers"] = serde_json::to_value(&losers)?;
+    if let Some(losers) = losers {
+        value["losers"] = serde_json::to_value(losers)?;
     }
     Ok(Output::view(value, movers_view))
 }

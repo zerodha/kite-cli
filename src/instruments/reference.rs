@@ -248,7 +248,7 @@ proptest! {
             }
         }
         assert_same_names(&store, &master);
-        for (a, b) in store.into_vec().iter().zip(&master) {
+        for (a, b) in store.first(store.len()).iter().zip(&master) {
             prop_assert!(same(a, b), "{a:?} {b:?}");
         }
     }

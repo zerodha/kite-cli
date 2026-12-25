@@ -102,7 +102,7 @@ impl App {
                 });
             }
 
-            ui::HitAction::Text(_) | ui::HitAction::Capture => {}
+            ui::HitAction::ScrollList(_) | ui::HitAction::Text(_) | ui::HitAction::Capture => {}
         }
     }
 
@@ -120,7 +120,11 @@ impl App {
             .at(column, row)
             .map(|region| region.action);
         match action {
-            Some(ui::HitAction::Rows { list, .. } | ui::HitAction::Row { list, .. }) => {
+            Some(
+                ui::HitAction::Rows { list, .. }
+                | ui::HitAction::Row { list, .. }
+                | ui::HitAction::ScrollList(list),
+            ) => {
                 self.scroll_list(list, delta);
             }
             Some(ui::HitAction::Text(text)) => self.scroll_text(text, delta),

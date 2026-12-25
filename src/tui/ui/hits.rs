@@ -22,6 +22,7 @@ pub enum HitAction {
         list: HitList,
         index: usize,
     },
+    ScrollList(HitList),
     Pane(PaneId),
     ModalControl {
         field: ModalField,

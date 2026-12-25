@@ -94,7 +94,7 @@ If a confirmed write times out, its outcome is unknown. Check `kite --json order
 kite --json stream ticks NSE:INFY --limit 5
 ```
 
-Prints one JSON object per line. By default it stops after 10 ticks or 30 seconds. Never set both `--limit 0` and `--timeout-seconds 0`, because the command then runs until it is killed.
+Prints one JSON object with `count`, `mode` and `ticks` when it stops, by default after 10 ticks or 30 seconds. With `--limit 0` it prints one JSON object per line as each tick arrives, until `--timeout-seconds`. Never set both `--limit 0` and `--timeout-seconds 0`, because the command then runs until it is killed.
 
 ## Troubleshooting
 

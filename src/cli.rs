@@ -18,7 +18,7 @@ const TRANSACTION_TYPES: [&str; 2] = ["BUY", "SELL"];
     version,
     about = "Trading CLI and terminal UI for Zerodha Kite",
     long_about = "A composable CLI for Zerodha Kite: auth, orders, portfolio, market data, instruments, historical candles, margins, GTTs, alerts, mutual funds, WebSocket ticks, and raw API requests. `kite auth login` signs in with your user ID, password and 2FA code, and saves the access token it returns. KITE_API_KEY and KITE_ACCESS_TOKEN override the saved session. Use --json for stable machine-readable output.",
-    after_long_help = "Quick start:\n  kite doctor\n  kite auth login\n  kite user profile\n\nCommon reads:\n  kite market ltp NSE:INFY NSE:RELIANCE\n  kite market resolve NSE:INFY\n  kite portfolio holdings\n  kite orders list\n\nSafety:\n  Order, GTT, alert, portfolio-convert, and raw write commands dry-run by default.\n  Add --confirm only when you intend to send a live write to Kite."
+    after_long_help = "Quick start:\n  kite doctor\n  kite auth login\n  kite user profile\n\nCommon reads:\n  kite market ltp NSE:INFY NSE:RELIANCE\n  kite market resolve NSE:INFY\n  kite portfolio holdings\n  kite orders list\n\nSafety:\n  Order, GTT, alert, watchlist, portfolio-convert, and raw write commands dry-run by default.\n  Add --confirm only when you intend to send a live write to Kite."
 )]
 pub struct Cli {
     /// Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted.

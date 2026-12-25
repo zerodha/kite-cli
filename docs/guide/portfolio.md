@@ -12,7 +12,7 @@ All portfolio and margin inspection commands are read-only and require an active
 
 ## Portfolio summary
 
-`kite portfolio summary` reads holdings, positions, orders and margins in sequence. The figures can change between requests. A failed request stops the summary.
+`kite portfolio summary` reads holdings, positions, orders and margins at the same time, so the figures can be a moment apart. A failed request stops the summary.
 
 Invested value, current value, unrealised P&L and daily P&L cover equity holdings only. The summary reports excluded rows and ranks up to three gainers and three losers by rupee contribution to daily P&L. Open positions count nonzero net rows. Pending orders use the same filter as `kite orders list --status OPEN`. Available equity margin uses the live balance, falling back to net margin.
 

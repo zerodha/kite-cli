@@ -35,7 +35,7 @@ The Windows installer verifies the archive checksum, installs to a user-writable
    - `/usr/local/bin` (if writable by your user)
    - `~/.local/bin` (fallback; prints instructions to add it to your shell's `PATH`)
 
-For safety, the installer never installs into the current working directory and refuses to overwrite an existing `kite` symlink.
+For safety, the installer never installs into the current working directory and refuses to replace a `kite` that is a symlink or a directory.
 
 To install a specific version, set `KITE_VERSION` (shell) or pass `-Version` (PowerShell):
 
@@ -78,6 +78,8 @@ kite doctor
 - `kite doctor` verifies your configuration and active session.
 
 ## Reporting issues & security
+
+Report security problems as described in the [security policy](https://github.com/zerodha/kite-cli/blob/main/SECURITY.md), not in a public issue.
 
 When reporting a bug, include:
 

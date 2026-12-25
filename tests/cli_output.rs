@@ -3095,8 +3095,11 @@ fn a_failed_watch_ends_with_the_error_on_its_own_line() {
     assert_eq!(lines[1]["ok"], false);
     let message = lines[1]["error"]["message"].as_str().unwrap();
     assert!(message.contains("Too many requests"), "{message}");
+}
 
-    // A local I/O error is reported the same way as an API error.
+// Each failed watch waits out the real five seconds between snapshots, so the two run side by side.
+#[test]
+fn a_local_error_ends_a_watch_the_same_way() {
     let setup = Setup::new();
     let config = setup.config.clone();
     let lines = failed_watch(&setup, false, move || fs::write(&config, b"\xff").unwrap());

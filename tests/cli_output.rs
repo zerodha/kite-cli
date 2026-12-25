@@ -2779,7 +2779,7 @@ fn order_dry_runs_refuse_flags_that_contradict_each_other() {
         ),
         (
             vec!["--disclosed-quantity", "2"],
-            "error: --disclosed-quantity cannot be more than --quantity\n",
+            "error: --disclosed-quantity cannot be more than the order quantity\n",
         ),
         (
             vec!["--validity-ttl", "5"],

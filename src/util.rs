@@ -156,6 +156,7 @@ fn flag(field: OrderField) -> &'static str {
         OrderField::Trigger => "--trigger-price",
         OrderField::Protection => "--market-protection 0",
         OrderField::Legs => "--iceberg-legs",
+        OrderField::Disclosed => "--disclosed-quantity",
     }
 }
 
@@ -175,7 +176,6 @@ pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
     {
         bail!("--iceberg-legs and --iceberg-quantity require --variety iceberg");
     }
-    check_disclosed_quantity(Some(args.quantity), args.disclosed_quantity)?;
     let variety = wire_value(&args.variety)?;
     orders::check_place(variety, &order_place_params(args)?).map_err(|issue| order_error(&issue))
 }
@@ -188,23 +188,11 @@ pub fn validate_order_modify(args: &OrderModifyArgs) -> Result<()> {
     {
         bail!("--market-protection 0 needs --order-type MARKET");
     }
-    check_disclosed_quantity(args.quantity, args.disclosed_quantity)?;
     let Some(params) = order_modify_params(args)? else {
         return Ok(());
     };
     let variety = wire_value(&args.variety)?;
     orders::check_modify(variety, &params, None).map_err(|issue| order_error(&issue))
-}
-
-/// The market can be shown at most the whole order. A modify that leaves the
-/// quantity unchanged is not checked, as the open order's quantity is unknown.
-fn check_disclosed_quantity(quantity: Option<i64>, disclosed: Option<i64>) -> Result<()> {
-    if let (Some(quantity), Some(disclosed)) = (quantity, disclosed)
-        && disclosed > quantity
-    {
-        bail!("--disclosed-quantity cannot be more than --quantity");
-    }
-    Ok(())
 }
 
 /// # Errors
@@ -710,7 +698,7 @@ mod tests {
         };
         assert_eq!(
             validate("101"),
-            Err("--disclosed-quantity cannot be more than --quantity".to_string())
+            Err("--disclosed-quantity cannot be more than the order quantity".to_string())
         );
         for disclosed in ["0", "10", "100"] {
             assert_eq!(validate(disclosed), Ok(()), "{disclosed}");
@@ -747,7 +735,7 @@ mod tests {
             ),
             (
                 "--quantity 10 --disclosed-quantity 11",
-                Some("--disclosed-quantity cannot be more than --quantity"),
+                Some("--disclosed-quantity cannot be more than the order quantity"),
             ),
             ("--quantity 10 --disclosed-quantity 10", None),
             ("--disclosed-quantity 500", None),

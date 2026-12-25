@@ -10,6 +10,7 @@ pub enum OrderField {
     Trigger,
     Protection,
     Legs,
+    Disclosed,
 }
 
 /// A rule an order breaks. Each interface names the field in its own words.
@@ -109,9 +110,26 @@ fn omitted_protection() -> OrderIssue {
     )
 }
 
+/// The market can be shown at most the whole order. A change that leaves the
+/// quantity out is not checked, as the open order's quantity is unknown.
+fn check_disclosed(params: &OrderParams) -> Result<(), OrderIssue> {
+    if params
+        .disclosed_quantity
+        .zip(params.quantity)
+        .is_some_and(|(disclosed, quantity)| disclosed > quantity)
+    {
+        return Err(OrderIssue::new(
+            OrderField::Disclosed,
+            "{field} cannot be more than the order quantity",
+        ));
+    }
+    Ok(())
+}
+
 /// # Errors
 /// Returns the first rule a new order breaks.
 pub fn check_place(variety: Variety, params: &OrderParams) -> Result<(), OrderIssue> {
+    check_disclosed(params)?;
     let Some(order_type) = params.order_type else {
         return Ok(());
     };
@@ -170,6 +188,7 @@ pub fn check_modify(
     params: &OrderParams,
     existing: Option<Existing>,
 ) -> Result<(), OrderIssue> {
+    check_disclosed(params)?;
     let order_type = params.order_type;
     let broken = |value: Option<f64>, needed: fn(OrderType) -> bool| {
         let required = existing.is_some() && order_type.is_some_and(needed);

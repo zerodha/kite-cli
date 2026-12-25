@@ -873,7 +873,10 @@ pub(crate) fn error(error: &anyhow::Error, doc: &mut Doc) {
     if error.downcast_ref::<MissingSession>().is_some() || error_type(error) == "TokenException" {
         doc.hint("run `kite auth login` to sign in again");
     }
-    if needs_cdsl_authorisation(error) {
+    if error
+        .downcast_ref::<kiteconnect::Error>()
+        .is_some_and(needs_cdsl_authorisation)
+    {
         doc.hint("run `kite tui` and press `a` on Holdings to authorise them, then place the order again");
     }
 }

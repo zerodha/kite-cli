@@ -45,11 +45,8 @@ pub fn write_outcome_unknown(error: &Error) -> bool {
 ///
 /// The status alone is not enough: Kite may ask for another step with a 428.
 #[must_use]
-pub fn needs_cdsl_authorisation(err: &anyhow::Error) -> bool {
-    matches!(
-        err.downcast_ref::<Error>(),
-        Some(Error::Api(ApiError { status: 428, message, .. })) if message.contains("CDSL")
-    )
+pub fn needs_cdsl_authorisation(error: &Error) -> bool {
+    matches!(error, Error::Api(ApiError { status: 428, message, .. }) if message.contains("CDSL"))
 }
 
 /// Rewrites the Markdown links Kite puts in some messages, `[text](url)`, as
@@ -226,12 +223,8 @@ mod tests {
             (428, "Accept the risk disclosure first", false),
             (400, "CDSL is down for maintenance", false),
         ] {
-            let error = anyhow::Error::from(kiteconnect::Error::Api(ApiError::new(
-                ErrorKind::Input,
-                message,
-                status,
-                None,
-            )));
+            let error =
+                kiteconnect::Error::Api(ApiError::new(ErrorKind::Input, message, status, None));
             assert_eq!(
                 super::needs_cdsl_authorisation(&error),
                 needed,

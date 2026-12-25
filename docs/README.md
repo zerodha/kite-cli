@@ -22,6 +22,6 @@ New users should start with [Installation](INSTALL.md) and [Getting started](gui
 | Document | Description |
 | :--- | :--- |
 | [`kiteconnect`](https://github.com/zerodha/kiteconnect-rs) | Standalone Rust client library for the Kite Connect v3 REST and WebSocket API |
-| [Contributing](../CONTRIBUTING.md) | Build `kite` from source, run the test suite, and contribute changes |
+| [Contributing](../CONTRIBUTING.md) | Report a bug, suggest a change, or build `kite` from source |
 
 [Back to main README](../README.md)

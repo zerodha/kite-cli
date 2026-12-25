@@ -1124,7 +1124,7 @@ pub(crate) fn orders(value: &Value, empty: &str, doc: &mut Doc) {
         let filled = row["filled_quantity"].as_i64();
         let price = if filled.is_some_and(|quantity| quantity > 0) {
             price_field(row, "average_price")
-        } else if s(row, "order_type") == "MARKET" {
+        } else if matches!(s(row, "order_type"), "MARKET" | "SL-M") {
             "MKT".into()
         } else {
             price_field(row, "price")

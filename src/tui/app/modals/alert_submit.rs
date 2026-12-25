@@ -169,6 +169,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_session_waits_for_a_new_and_an_edited_alert() {
+        for uuid in [None, Some("U".to_string())] {
+            let mut app = test_app();
+            let mut form = alert_form(
+                100,
+                Attribute::LastTradedPrice,
+                Operator::GreaterThanOrEqual,
+            );
+            form.uuid = uuid;
+            assert!(app.submit_alert(&form, 110.0).is_ok());
+            assert!(!app.writes_finished(), "{:?}", form.uuid);
+        }
+    }
+
+    #[tokio::test]
     async fn saving_an_ato_with_no_orders_is_refused() {
         let mut app = test_app();
         app.ticks.insert(408_065, ltp_tick(408_065, 1000.0));

@@ -25,7 +25,7 @@ mod workspace;
 
 use crate::app::runtime::Runtime;
 use crate::cli::TuiArgs;
-use crate::tui::app::App;
+use crate::tui::app::{App, ToastLevel};
 use crate::tui::event::{AppEvent, SessionChange};
 use crate::tui::login::LoginReason;
 use crate::tui::marketwatch::{WatchId, WatchItem};
@@ -42,7 +42,7 @@ use crossterm::terminal::{
 };
 use kiteconnect::KiteConnect;
 use ratatui::Terminal;
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use std::time::Duration;
 use tokio::sync::mpsc;
 
@@ -61,8 +61,9 @@ pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
         login::run_login(rt, reason).await?;
     }
 
+    let mut results = Vec::new();
     loop {
-        let exit = run_session(rt, &args).await?;
+        let exit = run_session(rt, &args, &mut results).await?;
         match exit {
             SessionExit::Quit => return Ok(()),
             SessionExit::Relogin => {
@@ -84,7 +85,13 @@ pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
     }
 }
 
-async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
+/// `results` holds what became of the last changes of one session. The next
+/// one shows them again, because its screen covers what was printed.
+async fn run_session(
+    rt: &Runtime,
+    args: &TuiArgs,
+    results: &mut Vec<(ToastLevel, String)>,
+) -> Result<SessionExit> {
     let client = rt.client()?;
 
     let settings = settings::load();
@@ -119,6 +126,10 @@ async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
         ephemeral,
         &settings,
     );
+
+    for (level, text) in results.drain(..) {
+        app.toast(level, text);
+    }
 
     app.uuid = rt.app_uuid()?;
     let ticker_url =
@@ -155,37 +166,52 @@ async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
 
     restore_terminal(&mut terminal);
 
+    // `eprintln!` panics when the terminal is gone, which would skip the wait.
     if let Some(notice) = app.take_exit_notice() {
-        eprintln!("kite: {notice}");
+        let _ = writeln!(io::stderr(), "kite: {notice}");
     }
 
-    let (stop_tx, mut stop) = mpsc::channel(1);
-    let stop_task = event::spawn_shutdown_events(stop_tx);
-    finish_writes(&mut app, &mut events_rx, &mut io::stderr(), async {
-        // Without a listener there is no signal to wait for.
-        if stop.recv().await.is_none() {
-            std::future::pending::<()>().await;
-        }
-    })
+    // Closing the window must not end the wait. Windows gives a program a few
+    // more seconds only while something listens for that.
+    let (hold_tx, _hold) = mpsc::channel(1);
+    let hold = event::spawn_shutdown_events(hold_tx);
+    let stopped = finish_writes(
+        &mut app,
+        &mut events_rx,
+        &mut io::stderr(),
+        results,
+        async {
+            if tokio::signal::ctrl_c().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        },
+    )
     .await;
-    if let Ok(task) = stop_task {
+    if let Ok(task) = hold {
         task.abort();
     }
 
-    result
+    match result {
+        Ok(SessionExit::Logout) => result,
+        // Ctrl-C means stop, not sign in again.
+        Ok(_) if stopped => Ok(SessionExit::Quit),
+        _ => result,
+    }
 }
 
 /// Waits for the changes already sent to Kite and prints what became of each.
 /// Ending the session at once would drop the ones that have not left yet, such
 /// as the rest of a batch. Each request has a timeout, so this ends.
 ///
-/// Printing can fail when the terminal is gone. The changes matter more.
+/// Returns whether `stop` ended the wait. Printing can fail when the terminal
+/// is gone. The changes matter more.
 async fn finish_writes(
     app: &mut App,
     events: &mut mpsc::Receiver<AppEvent>,
     out: &mut impl io::Write,
+    results: &mut Vec<(ToastLevel, String)>,
     stop: impl Future<Output = ()>,
-) {
+) -> bool {
     if !app.writes_finished() {
         let _ = writeln!(
             out,
@@ -204,13 +230,14 @@ async fn finish_writes(
                 continue;
             }
             app.on_event(AppEvent::Data(event));
-            if let Some(result) = app.toasts().back() {
-                let _ = writeln!(out, "kite: {}", result.text);
-            }
+        }
+        for (level, text) in app.take_unread_results() {
+            let _ = writeln!(out, "kite: {text}");
+            results.push((level, text));
         }
         // A result can send the next change, as a queued reorder does.
         if finished && app.writes_finished() {
-            return;
+            return false;
         }
         tokio::select! {
             () = tokio::time::sleep(Duration::from_millis(20)) => {}
@@ -219,7 +246,7 @@ async fn finish_writes(
                     out,
                     "kite: stopped waiting, so the outcome of your last change is unknown; check your orders, GTTs, alerts, positions and watchlists"
                 );
-                return;
+                return true;
             }
         }
     }
@@ -610,21 +637,62 @@ mod tests {
         (app, events_rx, cancels)
     }
 
+    async fn finish(
+        app: &mut App,
+        events: &mut mpsc::Receiver<AppEvent>,
+        stop: impl Future<Output = ()>,
+    ) -> (bool, String, Vec<(ToastLevel, String)>) {
+        let (mut out, mut results) = (Vec::new(), Vec::new());
+        let stopped = finish_writes(app, events, &mut out, &mut results, stop).await;
+        (stopped, String::from_utf8(out).unwrap(), results)
+    }
+
     #[tokio::test]
     async fn quitting_sends_the_rest_of_a_confirmed_batch_and_prints_the_result() {
         let server = httpmock::MockServer::start_async().await;
         let (mut app, mut events, cancels) =
             quit_after_confirming_five_cancels(&server, "finish-batch").await;
 
-        let mut out = Vec::new();
-        finish_writes(&mut app, &mut events, &mut out, std::future::pending()).await;
+        let (stopped, out, results) =
+            finish(&mut app, &mut events, std::future::pending::<()>()).await;
 
         cancels.assert_calls_async(5).await;
+        assert!(!stopped);
         assert_eq!(
-            String::from_utf8(out).unwrap(),
+            out,
             "kite: waiting for Kite to answer your last change; press Ctrl-C to stop waiting\n\
              kite: 5 orders cancelled: 1, 2, 3, 4, 5\n"
         );
+        assert_eq!(
+            results,
+            [(
+                ToastLevel::Success,
+                "5 orders cancelled: 1, 2, 3, 4, 5".to_string()
+            )],
+            "the next session shows it again"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_result_that_arrives_just_before_quitting_is_printed() {
+        use crate::tui::data::{DataEvent, OrderReply};
+        let (mut app, mut terminal, events_tx, mut events, _) = session("result-then-quit");
+        for event in [
+            DataEvent::OrderPlaced(Ok(OrderReply {
+                order_id: "151220000000000".into(),
+                slice_problems: None,
+            })),
+            DataEvent::Orders(Err("offline".into())),
+        ] {
+            events_tx.try_send(AppEvent::Data(event)).unwrap();
+        }
+        key(&events_tx, KeyCode::Char('q'), KeyModifiers::NONE);
+        event_loop(&mut terminal, &mut app, &mut events)
+            .await
+            .expect("loop ends cleanly");
+
+        let (_, out, _) = finish(&mut app, &mut events, std::future::pending::<()>()).await;
+        assert_eq!(out, "kite: order placed: 151220000000000\n");
     }
 
     #[tokio::test]
@@ -633,10 +701,8 @@ mod tests {
         let (mut app, mut events, _) =
             quit_after_confirming_five_cancels(&server, "stop-waiting").await;
 
-        let mut out = Vec::new();
-        finish_writes(&mut app, &mut events, &mut out, std::future::ready(())).await;
-
-        let out = String::from_utf8(out).unwrap();
+        let (stopped, out, _) = finish(&mut app, &mut events, std::future::ready(())).await;
+        assert!(stopped);
         assert!(
             out.ends_with("the outcome of your last change is unknown; check your orders, GTTs, alerts, positions and watchlists\n"),
             "{out}"
@@ -651,9 +717,8 @@ mod tests {
             .try_send(AppEvent::Data(DataEvent::Orders(Err("offline".into()))))
             .unwrap();
 
-        let mut out = Vec::new();
-        finish_writes(&mut app, &mut events, &mut out, std::future::pending()).await;
-        assert_eq!(String::from_utf8(out).unwrap(), "");
+        let (_, out, _) = finish(&mut app, &mut events, std::future::pending::<()>()).await;
+        assert_eq!(out, "");
     }
 
     #[tokio::test]

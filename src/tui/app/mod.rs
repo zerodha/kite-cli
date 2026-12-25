@@ -330,6 +330,8 @@ pub struct App {
 
     /// The tasks that send changes to the account. The session waits for them.
     writes: Vec<tokio::task::JoinHandle<()>>,
+    /// Whether the event being handled is the result of such a change.
+    reporting_write: bool,
 
     preview_seq: u64,
 

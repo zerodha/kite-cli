@@ -130,6 +130,7 @@ impl App {
             modals: Vec::new(),
             pending_action: false,
             writes: Vec::new(),
+            reporting_write: false,
             preview_seq: 0,
             alert_request_seq: 0,
             order_history_seq: 0,

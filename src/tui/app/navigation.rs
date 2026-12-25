@@ -595,6 +595,7 @@ pub(in crate::tui::app) mod tests {
     #[test]
     fn a_ticket_keeps_the_target_it_was_opened_with() {
         let mut app = stocked();
+        app.list_contracts_for_test(&[("NSE", "AAA", 101), ("NSE", "BBB", 102)]);
         app.set_workspace(Preset::Portfolio);
         app.focus_pane_for_test(PaneId::PortfolioPositions);
 
@@ -630,6 +631,7 @@ pub(in crate::tui::app) mod tests {
     #[test]
     fn a_pending_dispatch_in_one_workspace_blocks_another() {
         let mut app = stocked();
+        app.list_contracts_for_test(&[("NSE", "AAA", 101), ("NSE", "BBB", 102)]);
 
         app.set_workspace(Preset::Trading);
         app.pending_action = true;

@@ -1,6 +1,6 @@
 # Market data
 
-This guide covers fetching live prices (LTP, OHLC, and full quotes with 5-level market depth), historical candle data, instrument search and caching, and real-time WebSocket tick streaming.
+This guide covers fetching live prices (LTP, OHLC, and full quotes with 5-level market depth), NSE gainers and losers, historical candle data, instrument search and caching, and real-time WebSocket tick streaming.
 
 ```bash
 kite market ltp NSE:INFY NSE:RELIANCE
@@ -69,6 +69,31 @@ BID QTY  ORDERS  BID       ASK  ORDERS  ASK QTY
   ```
 - **API limits** — Up to `500` instruments per `quote` call, `1,000` instruments per `ltp` or `ohlc` call, and `1` quote request per second.
 - **Legacy alias** — `kite quotes ltp|ohlc|full` is supported as an alias for `kite market ltp|ohlc|quote`.
+
+## Market movers
+
+`kite market movers` lists the top NSE gainers and losers by day change, as the TUI's Movers pane does:
+
+```text
+$ kite market movers --universe nifty500 --limit 2
+Top gainers · Nifty 500
+SYMBOL       LTP   CHG %     VOLUME
+INFY    1,523.40  +3.21%  12,34,567
+TCS     4,012.00  +2.50%     98,000
+
+Top losers · Nifty 500
+SYMBOL         LTP   CHG %     VOLUME
+HDFCBANK  1,650.00  -2.75%  20,00,000
+ITC         410.50  -1.20%   3,00,000
+```
+
+- `--universe` picks the index: `nifty50` (default), `nifty100`, `nifty500`, `fno` (Nifty F&O stocks) or `all`. `all` is unfiltered and includes suspended or untraded stocks that can show extreme moves on zero volume.
+- `--gainers` or `--losers` shows one side. `--limit` sets the rows per side, from 1 to 25 (default 10).
+- Movers cover **NSE only**. Outside market hours the screener returns no rows.
+- `--json` returns `{"universe": …, "gainers": […], "losers": […]}`, with only the sides you asked for:
+  ```bash
+  kite --json market movers --losers | jq -r '.losers[] | "\(.tradingsymbol) \(.change_percent)"'
+  ```
 
 ## Historical candles
 

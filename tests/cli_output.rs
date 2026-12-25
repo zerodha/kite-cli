@@ -3334,15 +3334,8 @@ fn market_movers_rank_both_sides_of_a_universe_and_trim_to_the_limit() {
         false,
     );
     assert_eq!(human.status.code(), Some(0), "{human:?}");
-    let text = String::from_utf8(human.stdout).unwrap();
-    assert!(text.contains("Top gainers · Nifty 500"), "{text}");
-    assert!(text.contains("Top losers · Nifty 500"), "{text}");
-    assert!(text.contains("+3.21%") && text.contains("-2.75%"), "{text}");
-    assert!(text.contains("12,34,567"), "{text}");
-    assert!(
-        !text.contains("WIPRO"),
-        "--limit 2 keeps two rows a side: {text}"
-    );
+    // --limit 2 drops WIPRO, the third gainer.
+    assert_golden(&setup, "market-movers", &human);
     gainers.assert();
     losers.assert();
 

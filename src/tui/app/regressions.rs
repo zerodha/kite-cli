@@ -551,6 +551,7 @@ async fn a_rejected_autoslice_slice_is_reported() {
             })
             .await;
         let (mut app, mut events) = mock_app(&server);
+        app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
         // Above the freeze quantity the ticket sends autoslice by itself.
         open_and_review(&mut app, "NSE", "INFY", 408_065, |state| {
             state.autoslice = false;

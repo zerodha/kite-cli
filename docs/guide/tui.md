@@ -260,7 +260,7 @@ Watchlists in the TUI are your live Kite account watchlists—the exact same lis
 
 Press `/` on the Watch or Option Chain pane to open the instrument search modal. Search performs a fuzzy character-order match against both trading symbols and company/contract names in the local instrument cache, ranking exact prefix matches first. Prefix your query with an exchange (such as `NSE:`) to filter by exchange. Press `Enter` to add the selected instrument to the active watchlist (or load its option chain in the Option Chain workspace).
 
-If the instrument master fails to load, the search modal displays the error and remains open; press `Ctrl-R` to retry downloading the master. Modifying an existing order, GTT trigger, or ATO basket item also relies on the cached instrument master to validate exact tick and lot sizes.
+If the instrument master fails to load, the search modal displays the error and remains open; press `Ctrl-R` to retry downloading the master. New and modified orders, GTT triggers, and ATO basket items also need the exact tick and lot sizes from the instrument master. Their forms do not open until it has loaded, or for an instrument it does not list.
 
 The instrument master is cached locally at `~/.cache/kite/instruments.json` (see [Market data — The cache](market-data.md#the-cache)). The TUI loads it asynchronously in the background, downloads it again when the file is older than the most recent 07:00 IST daily publication, and does the same at 07:00 IST if it is open then.
 

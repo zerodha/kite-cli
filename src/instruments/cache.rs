@@ -11,6 +11,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 const INSTRUMENTS_JSON_PATH: &str = "/instruments.json";
+/// Set when this process serves the demo master, so no real cache is read or written.
+static DEMO_BASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Points the instrument master at the demo server for the rest of the process.
+pub fn use_demo_base(root: &str) {
+    let _ = DEMO_BASE.set(root.to_string());
+}
+
+fn demo_base() -> Option<&'static str> {
+    DEMO_BASE.get().map(String::as_str)
+}
 const MASTER_FILE: &str = "instruments.json";
 const PUBLISH_HOUR_IST: u64 = 7;
 static DOWNLOAD_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -31,6 +42,9 @@ pub struct CacheInfo {
 /// # Errors
 /// Returns an error if no usable cache can be loaded and downloading or parsing fails.
 pub async fn load(app_uuid: &str) -> Result<InstrumentStore, String> {
+    if demo_base().is_some() {
+        return refresh(app_uuid).await;
+    }
     if let Some(path) = cache_path()
         && cache_is_fresh(&path)
         && let Ok(store) = load_cached(&path).await
@@ -48,9 +62,14 @@ pub async fn load(app_uuid: &str) -> Result<InstrumentStore, String> {
 /// Returns an error if downloading or parsing the instrument master fails.
 pub async fn refresh(app_uuid: &str) -> Result<InstrumentStore, String> {
     let client = download_client(app_uuid)?;
+    let path = if demo_base().is_some() {
+        None
+    } else {
+        cache_path()
+    };
     refresh_from(
-        &format!("{BASE_URL}{INSTRUMENTS_JSON_PATH}"),
-        cache_path().as_deref(),
+        &format!("{}{INSTRUMENTS_JSON_PATH}", demo_base().unwrap_or(BASE_URL)),
+        path.as_deref(),
         &client,
     )
     .await

@@ -285,7 +285,7 @@ impl App {
             item.instrument_token,
         );
         form.issue = None;
-        let Some((tick_size, lot_size, freeze_quantity, _)) = self.modify_specs(token) else {
+        let Some((tick_size, lot_size, freeze_quantity, _)) = self.order_specs(token) else {
             return;
         };
         let products = alerts::ato_products(&exchange);
@@ -344,8 +344,11 @@ impl App {
             self.toast(ToastLevel::Error, "indices are not tradable");
             return;
         }
-        let (tick_size, lot_size, freeze_quantity, _) =
-            self.contract_specs(instrument.instrument_token);
+        let Some((tick_size, lot_size, freeze_quantity, _)) =
+            self.order_specs(instrument.instrument_token)
+        else {
+            return;
+        };
         let ltp = self.live_ltp(instrument.instrument_token);
         self.modals.push(Modal::AtoItem(Box::new(AtoItemFormState {
             exchange: instrument.exchange.clone(),
@@ -697,6 +700,18 @@ mod tests {
         assert_eq!(state.draft.len(), 2, "a read-only order can be duplicated");
     }
 
+    #[test]
+    fn a_new_basket_order_needs_the_contracts_exact_tick_and_lot() {
+        let mut app = test_app();
+        app.open_ato_item_new(&master_inst("NFO", "NFO-OPT", "TESTSYM", 12_345));
+        assert!(app.modals.is_empty(), "opened on a guessed tick and lot");
+        assert!(
+            app.toasts()
+                .iter()
+                .any(|toast| toast.text.contains("tick and lot sizes"))
+        );
+    }
+
     #[tokio::test]
     async fn a_basket_order_offers_only_the_products_its_exchange_allows() {
         for (exchange, segment, default, refused) in [
@@ -706,6 +721,7 @@ mod tests {
             ("BSE", "BSE", "CNC", "NRML"),
         ] {
             let mut app = test_app();
+            app.list_contracts_for_test(&[(exchange, "TESTSYM", 12_345)]);
             app.open_ato_item_new(&master_inst(exchange, segment, "TESTSYM", 12_345));
             let Some(Modal::AtoItem(item)) = app.modals.last() else {
                 panic!("{exchange}: the item editor must open");

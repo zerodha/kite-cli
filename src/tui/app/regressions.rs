@@ -191,6 +191,46 @@ async fn an_mtf_only_holding_seeds_its_own_product_and_quantity() {
     }
 }
 
+#[tokio::test]
+async fn a_bse_gtt_offers_mtf_and_takes_it_from_the_mtf_filter() {
+    use super::test_support::{holding, master_inst};
+    use crate::tui::instruments::InstrumentStore;
+    use crate::tui::ticket::TicketField;
+    let mut app = test_app();
+    let mut row = holding("INFY", 500_209, 100.0, 110.0, 100.0, 10);
+    row.exchange = "BSE".into();
+    row.mtf = Some(crate::tui::data::test_models::mtf());
+    row.mtf.as_mut().unwrap().quantity = 50;
+    app.instruments = Some(std::sync::Arc::new(InstrumentStore::new(vec![
+        master_inst("BSE", "BSE", "INFY", 500_209),
+    ])));
+    app.on_data(DataEvent::Holdings(Ok(vec![row])));
+    app.show_pane(PaneId::PortfolioHoldings);
+
+    app.on_key(char_key('g'));
+    let ticket = super::test_support::open_ticket_state(&app);
+    assert_eq!(
+        (ticket.qty.as_str(), super::PRODUCTS[ticket.product]),
+        ("10", "CNC")
+    );
+    app.on_key(char_key_code(KeyCode::Esc));
+
+    app.on_key(char_key('u'));
+    app.on_key(char_key('g'));
+    let ticket = super::test_support::open_ticket_state(&app);
+    assert_eq!(
+        (ticket.qty.as_str(), super::PRODUCTS[ticket.product]),
+        ("50", "MTF")
+    );
+
+    if let Some(Modal::Ticket(ticket)) = app.modals.last_mut() {
+        ticket.focus_field(TicketField::Product);
+    }
+    app.on_key(char_key_code(KeyCode::Right));
+    let ticket = super::test_support::open_ticket_state(&app);
+    assert_eq!(super::PRODUCTS[ticket.product], "CNC");
+}
+
 #[test]
 fn an_unavailable_watchlist_catalog_never_implies_a_missing_name() {
     let state = crate::tui::marketwatch::State::remote(None, "AB1234".into(), None);

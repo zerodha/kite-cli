@@ -70,6 +70,9 @@ fn redacted_option(value: Option<&String>) -> Option<&'static str> {
 pub struct Runtime {
     pub json: bool,
     config: Option<PathBuf>,
+    /// The demo server's root URL, when this run serves sample data instead of
+    /// talking to Kite.
+    demo_root: Option<String>,
     app_uuid: OnceLock<String>,
     /// The REST client. Its clones share one connection pool, so the calls of
     /// a command reuse a connection instead of opening one each. Clones of the
@@ -136,12 +139,33 @@ impl ResolvedCredentials {
 impl Runtime {
     #[must_use]
     pub fn from_cli(cli: &Cli) -> Self {
+        let demo_root = if cli.demo || demo_requested() {
+            match crate::app::demo::start() {
+                Ok(root) => Some(root),
+                Err(error) => {
+                    eprintln!("demo mode unavailable: {error}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        if let Some(root) = &demo_root {
+            crate::instruments::use_demo_base(root);
+        }
         Self {
             json: cli.json,
             config: cli.config.clone(),
+            demo_root,
             app_uuid: OnceLock::new(),
             kite: Arc::default(),
         }
+    }
+
+    /// Whether this run answers from the built-in demo data.
+    #[must_use]
+    pub fn is_demo(&self) -> bool {
+        self.demo_root.is_some()
     }
 
     /// # Errors
@@ -246,6 +270,18 @@ impl Runtime {
     /// Returns an error if the saved config cannot be loaded.
     pub fn resolve_credentials(&self) -> Result<ResolvedCredentials> {
         let (path, config_exists, config) = self.load_config()?;
+        if let Some(root) = &self.demo_root {
+            return Ok(ResolvedCredentials {
+                path,
+                config_exists,
+                api_root: Some(root.clone()),
+                ticker_url: None,
+                app_uuid: config.app_uuid,
+                api_key: Some("demo".to_string()),
+                user_id: Some("DEMO".to_string()),
+                access_token: Some("demo-token".to_string()),
+            });
+        }
         Ok(ResolvedCredentials {
             path,
             config_exists,
@@ -427,6 +463,14 @@ impl Drop for TestEnv {
     }
 }
 
+/// `KITE_DEMO=1` asks for demo mode the way `--demo` does.
+fn demo_requested() -> bool {
+    env::var("KITE_DEMO").is_ok_and(|value| {
+        let value = value.trim();
+        !value.is_empty() && value != "0" && !value.eq_ignore_ascii_case("false")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -444,6 +488,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(path),
+            demo_root: None,
             app_uuid: OnceLock::new(),
             kite: Arc::default(),
         };
@@ -512,6 +557,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(path.clone()),
+            demo_root: None,
             app_uuid: OnceLock::new(),
             kite: Arc::default(),
         };
@@ -549,6 +595,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(path.clone()),
+            demo_root: None,
             app_uuid: OnceLock::new(),
             kite: Arc::default(),
         };
@@ -617,6 +664,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(dir.0.join("config.json")),
+            demo_root: None,
             app_uuid: OnceLock::new(),
             kite: Arc::default(),
         };
@@ -671,6 +719,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(dir.0.join("config.json")),
+            demo_root: None,
             app_uuid: OnceLock::new(),
             kite: Arc::default(),
         };
@@ -714,6 +763,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(dir.0.join("config.json")),
+            demo_root: None,
             app_uuid: OnceLock::new(),
             kite: Arc::default(),
         };
@@ -749,6 +799,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(path.clone()),
+            demo_root: None,
             app_uuid: OnceLock::new(),
             kite: Arc::default(),
         };
@@ -776,6 +827,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(dir.0.join("config.json")),
+            demo_root: None,
             app_uuid: OnceLock::new(),
             kite: Arc::default(),
         };
@@ -824,6 +876,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(dir.0.join("config.json")),
+            demo_root: None,
             app_uuid: OnceLock::new(),
             kite: Arc::default(),
         };
@@ -866,6 +919,16 @@ mod tests {
             Some("build-value"),
         );
         assert_eq!(resolved.as_deref(), Some("cfg-value"));
+    }
+
+    #[test]
+    fn falls_back_to_config_when_env_unset() {
+        let value = resolve_config_value(
+            "KITE_CONFIG_TEST_UNSET",
+            Some("config-value".to_string()),
+            Some("build-value"),
+        );
+        assert_eq!(value.as_deref(), Some("config-value"));
     }
 
     #[test]
@@ -1089,6 +1152,7 @@ mod tests {
         let rt = Runtime {
             json: false,
             config: Some(path.clone()),
+            demo_root: None,
             app_uuid: OnceLock::new(),
             kite: Arc::default(),
         };
@@ -1116,6 +1180,7 @@ mod tests {
                     let rt = Runtime {
                         json: false,
                         config: Some(path),
+                        demo_root: None,
                         app_uuid: OnceLock::new(),
                         kite: Arc::default(),
                     };

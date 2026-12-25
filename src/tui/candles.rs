@@ -28,7 +28,7 @@ pub enum Roll {
 struct Series {
     candles: Vec<Candle>,
     generation: u64,
-    vol_base: Option<u64>,
+    last_volume: Option<u64>,
 }
 
 #[derive(Default)]
@@ -66,7 +66,7 @@ impl CandleStore {
             Series {
                 candles,
                 generation,
-                vol_base: None,
+                last_volume: None,
             },
         );
     }
@@ -126,18 +126,24 @@ impl CandleStore {
                         let excess = series.candles.len() - MAX_CANDLES;
                         series.candles.drain(0..excess);
                     }
-                    series.vol_base = vol_cum;
+                    series.last_volume = vol_cum;
                     series.generation = series.generation.wrapping_add(1);
                     touched = true;
                 }
                 Roll::Extend => {
-                    let base = series.vol_base;
                     if let Some(last) = series.candles.last_mut() {
                         last.close = price;
                         last.high = last.high.max(price);
                         last.low = last.low.min(price);
-                        if let (Some(base), Some(v)) = (base, vol_cum) {
-                            last.volume = v.saturating_sub(base);
+                        if let Some(volume) = vol_cum.filter(|&total| total > 0) {
+                            // The historical bar already contains volume. Use the first
+                            // live total as a baseline, not as additional bar volume.
+                            let previous = series.last_volume.get_or_insert(volume);
+                            // A stale or zero total must not erase or double-count volume.
+                            if volume >= *previous {
+                                last.volume = last.volume.saturating_add(volume - *previous);
+                                *previous = volume;
+                            }
                         }
                     }
                     series.generation = series.generation.wrapping_add(1);

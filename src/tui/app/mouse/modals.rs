@@ -86,8 +86,8 @@ mod tests {
     use super::super::super::modals::confirm::tests::long_review;
     use super::super::super::test_support::{
         H, W, char_key, click, edit_ticket, holding, listed_app, master_inst, open_ticket_state,
-        region_of, render, sample_order, screen, scroll, test_app, ticket_app, ticket_option,
-        ticket_row,
+        region_of, render, sample_order, screen, scroll, test_app, text_at, ticket_app,
+        ticket_option, ticket_row,
     };
     use super::super::super::{
         AlertFormFocus, App, KeyCode, KeyEvent, KeyModifiers, Modal, Side, TicketField, ui,
@@ -133,6 +133,24 @@ mod tests {
             assert_eq!(state.order_type, OrderType::SlM, "offset {offset}");
             assert_eq!(state.focused(), TicketField::OrderType);
         }
+    }
+
+    #[test]
+    fn clicking_the_arrows_of_a_carousel_steps_its_value() {
+        let mut app = ticket_app();
+        let Some(Modal::Ticket(state)) = app.modals.last_mut() else {
+            panic!("expected a ticket");
+        };
+        state.validity = 2; // TTL
+        state.validity_ttl = 4; // ten minutes
+        render(&app, W, H);
+        let row = ticket_row(&app, TicketField::TtlMinutes).rect.y;
+        let start = text_at(&app, W, H, row, "[< 10 >]");
+
+        click(&mut app, W, H, start + 6, row);
+        assert_eq!(open_ticket_state(&app).validity_ttl, 5, "`>`");
+        click(&mut app, W, H, start + 1, row);
+        assert_eq!(open_ticket_state(&app).validity_ttl, 4, "`<`");
     }
 
     #[test]

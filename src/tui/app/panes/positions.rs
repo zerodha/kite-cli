@@ -2,7 +2,7 @@ use super::super::{App, Modal, Side, ToastLevel, cmp_desc};
 use super::Book;
 use crate::positions::{PositionGroup, PositionGrouping, PositionGroups};
 use crate::tui::app::modals::products::allowed_products;
-use crate::tui::data::{Position, position_live_pnl};
+use crate::tui::data::{Position, position_has_pnl, position_live_pnl};
 use crate::tui::pane_state::{self, PositionKey};
 use crate::tui::settings;
 use crate::tui::ticket::PositionConversionState;
@@ -55,6 +55,11 @@ pub(in crate::tui::app) fn position_identity(position: &Position) -> String {
     )
 }
 
+/// The P&L the table shows, or `None` where it shows `N/A`.
+fn shown_pnl(position: &Position, ltp: Option<f64>) -> Option<f64> {
+    position_has_pnl(position).then(|| position_live_pnl(position, ltp))
+}
+
 pub fn positions_order(
     positions: &[Position],
     live: impl Fn(u32) -> Option<f64>,
@@ -66,7 +71,8 @@ pub fn positions_order(
             order.sort_by(|&a, &b| positions[a].tradingsymbol.cmp(&positions[b].tradingsymbol));
         }
         PositionsSort::Pnl => {
-            let key = |p: &Position| position_live_pnl(p, live(p.instrument_token));
+            let key =
+                |p: &Position| shown_pnl(p, live(p.instrument_token)).unwrap_or(f64::NEG_INFINITY);
             let keys: Vec<f64> = positions.iter().map(key).collect();
             order.sort_by(|&a, &b| cmp_desc(keys[a], keys[b]));
         }
@@ -97,18 +103,21 @@ pub fn positions_order(
 fn grouped_order(
     mut order: Vec<usize>,
     groups: &PositionGroups,
-    pnl: impl Fn(usize) -> f64,
+    pnl: impl Fn(usize) -> Option<f64>,
     mode: PositionsSort,
 ) -> Vec<usize> {
     let of = |row: usize| groups.of(row).expect("every position has a group");
     let mut ranked: Vec<usize> = (0..groups.len()).collect();
     match mode {
         PositionsSort::Pnl => {
-            let mut totals = vec![0.0; groups.len()];
+            let mut totals = vec![None; groups.len()];
             for &row in &order {
-                totals[of(row)] += pnl(row);
+                if let Some(pnl) = pnl(row) {
+                    *totals[of(row)].get_or_insert(0.0) += pnl;
+                }
             }
-            ranked.sort_by(|&a, &b| cmp_desc(totals[a], totals[b]));
+            let key = |group: usize| totals[group].unwrap_or(f64::NEG_INFINITY);
+            ranked.sort_by(|&a, &b| cmp_desc(key(a), key(b)));
         }
         PositionsSort::Symbol => {}
         PositionsSort::Qty | PositionsSort::ChgPct => {
@@ -335,7 +344,7 @@ impl App {
             }
             let pnl = |row: usize| {
                 let position = &net[row];
-                position_live_pnl(position, self.live_ltp(position.instrument_token))
+                shown_pnl(position, self.live_ltp(position.instrument_token))
             };
             grouped_order(order, &self.position_groups, pnl, sort)
         };
@@ -417,6 +426,36 @@ pub(in crate::tui::app) mod tests {
             positions_order(&ps, no_live, PositionsSort::Symbol),
             vec![1, 0, 2]
         );
+    }
+
+    #[test]
+    fn a_position_whose_pnl_is_not_shown_sorts_last() {
+        let mut unpriced = position("NO_AVG", 1, 10, 0.0, 50.0, 50.0);
+        unpriced.average_price = 0.0;
+        let ps = [
+            unpriced,
+            position("LOSS", 2, 10, -50.0, 50.0, 50.0),
+            position("CLOSED", 3, 0, -10.0, 50.0, 50.0),
+        ];
+        assert_eq!(
+            positions_order(&ps, no_live, PositionsSort::Pnl),
+            vec![2, 1, 0]
+        );
+    }
+
+    #[test]
+    fn a_group_whose_pnl_is_not_shown_sorts_after_a_losing_group() {
+        let mut app = grouped_app();
+        let net = &mut app.positions.as_mut().unwrap().net;
+        for position in net.iter_mut().filter(|p| p.tradingsymbol == "INFY") {
+            position.pnl = -5_000.0;
+        }
+        let labels: Vec<String> = table(&app)
+            .into_iter()
+            .filter(|row| row.starts_with("Equity") || row.starts_with("NIFTY BANK"))
+            .map(|row| row.split(" (").next().unwrap().to_string())
+            .collect();
+        assert_eq!(labels, ["Equity", "NIFTY BANK"]);
     }
 
     #[test]

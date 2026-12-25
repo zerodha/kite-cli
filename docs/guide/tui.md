@@ -64,7 +64,7 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 
 - **Header:** Displays one tab per workspace followed by a status strip:
   - **WebSocket state:** `● live`, `◌ connecting`, `◌ reconnecting`, `○ offline`, or `○ auth expired`.
-  - **Session indicators:** Session uptime, IST clock, market phase (`pre-open`, `open`, or closed), and available equity margin.
+  - **Session indicators:** Session uptime, IST clock, market phase (`pre-open`, `open`, `F&O open` from 15:30 to 15:45, when NSE and BSE have closed but NFO and BFO still trade, or `closed`), and available equity margin.
   - **Update notice:** `update vX.Y.Z` when a newer `kite` release exists (see [Update notice](#update-notice)).
   - **Responsive truncation:** When the terminal width is narrow, the status strip drops the clock and market phase first, then available funds, and then uptime. Workspace tabs drop their number keys first, then the `kite` mark, without truncating workspace names—all tabs fit at 80 columns. Below 80 columns, the header keeps the active tab and as many adjacent tabs as fit, displaying `‹` or `›` on sides with hidden tabs.
 - **Main area:** Displays the panes of the active workspace.
@@ -168,7 +168,7 @@ The default workspace at session start. It is strictly read-only.
 
 - **Chart:** Renders historical and live candlesticks for the selected watchlist row. See [Chart](#chart).
 - **Depth:** Renders the 5-level bid and ask ladder (price, quantity, order count) along with lower circuit (`LC`) and upper circuit (`UC`) limits beneath the bid and ask totals.
-- **Full-screen Depth & Quote:** Pressing `Enter` or `z` on Depth expands it to fill the workspace and adds a quote summary above the ladder: OHLC values plus visual range bars for circuit limits and the day's high-low range (plus the 52-week range once the `1D` chart interval has been loaded for that instrument). Press `Enter` or `z` again to restore the split layout.
+- **Full-screen Depth & Quote:** Pressing `Enter` or `z` on Depth expands it to fill the workspace and adds a quote summary above the ladder: OHLC values plus visual range bars for circuit limits and the day's high-low range (plus the 52-week range, `52wk`, once the `1D` chart interval has been loaded for that instrument; an instrument with a shorter history shows the weeks it covers, such as `23wk`). Press `Enter` or `z` again to restore the split layout.
 
 **Open orders** shows your open and pending orders: timestamp, symbol, side, order type, product, quantity (`filled/total`), price, trigger price, and status (colour-coded by status). Orders are listed newest first. An order leaves the pane when it completes, is cancelled, or is rejected; press `5` for the Orders workspace, which lists all of today's orders.
 
@@ -262,7 +262,7 @@ Press `/` on the Watch or Option Chain pane to open the instrument search modal.
 
 If the instrument master fails to load, the search modal displays the error and remains open; press `Ctrl-R` to retry downloading the master. New and modified orders, GTT triggers, and ATO basket items also need the exact tick and lot sizes from the instrument master. Their forms do not open until it has loaded, or for an instrument it does not list.
 
-The instrument master is cached locally at `~/.cache/kite/instruments.json` (see [Market data — The cache](market-data.md#the-cache)). The TUI loads it asynchronously in the background and refreshes it automatically when the file is older than the most recent 07:00 IST daily publication.
+The instrument master is cached locally at `~/.cache/kite/instruments.json` (see [Market data — The cache](market-data.md#the-cache)). The TUI loads it asynchronously in the background, downloads it again when the file is older than the most recent 07:00 IST daily publication, and does the same at 07:00 IST if it is open then.
 
 ---
 
@@ -371,7 +371,7 @@ The **Trading** workspace includes a dedicated **Chart** pane, and **Option Chai
 To chart an instrument that is not in a watchlist, press `/` on the Trading **Chart** pane, or run `Ctrl-K` → **Chart any instrument…** from anywhere, and pick it from the search. The Trading chart shows it until you move the watch cursor, which makes the chart follow the watchlist again.
 
 - **Expand (`C`):** Toggles whether the chart fills the entire workspace or shares the split layout with its sibling panes.
-- **Interval (`i`):** Cycles the candle interval across `1m`, `5m`, `15m`, `1h`, and `1D` (with lookback windows of 7, 30, 90, 180, and 250 days, respectively).
+- **Interval (`i`):** Cycles the candle interval across `1m`, `5m`, `15m`, `1h`, and `1D` (with lookback windows of 7, 30, 90, 180, and 365 days, respectively).
 - **Volume (`v`):** Shows or hides the volume histogram subplot beneath the candles.
 - **Inspect candles (`h`/`l`):** Steps backward or forward one candle at a time, displaying that bar's timestamp, `O`, `H`, `L`, `C`, and volume in the chart header.
 - **Candle size:** Bodies are drawn to an eighth of a row, so a small move and a large one look different. A terminal cell cannot hold both a block and a wick, which can leave a small gap between them.

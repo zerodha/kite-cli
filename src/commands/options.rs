@@ -4,15 +4,32 @@ use crate::app::{
     runtime::Runtime,
 };
 use crate::cli::OptionsCommands;
-use crate::instruments::{self, OptionChain, OptionLeg};
+use crate::instruments::{self, OptionChain, OptionLeg, OptionRow};
 use crate::tui::format::today_ist;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     io::{self, Write},
+    ops::Range,
     time::Duration,
 };
+
+/// The most instruments one quote request takes.
+const MAX_QUOTES: usize = 500;
+/// The most bytes of instruments in the URL. Kite answered HTTP 400 at 14.7 KB,
+/// which 478 long contract names reach. Headers count towards that limit too.
+const MAX_QUERY: usize = 12_000;
+/// Strikes quoted past each side of the window while watching, so that a move
+/// in spot rarely needs a second request.
+const SPARE_STRIKES: usize = 5;
+
+/// What the last snapshot of a chain showed.
+#[derive(Default)]
+struct Seen {
+    atm: Option<usize>,
+    oi: HashMap<u32, f64>,
+}
 
 pub(super) async fn handle(rt: &Runtime, command: OptionsCommands) -> Result<Output> {
     let OptionsCommands::Chain {
@@ -69,13 +86,13 @@ async fn chain(
         _ => instruments::index_symbol(&name).unwrap_or(&name),
     };
     let spot_key = format!("{cash}:{symbol}");
-    let mut last_oi = HashMap::new();
+    let mut seen = Seen::default();
     loop {
         ensure!(
             today_ist() == today,
             "trading date changed, restart the chain"
         );
-        let request = snapshot(rt, &chain, &spot_key, usize::from(strikes), &mut last_oi);
+        let request = snapshot(rt, &chain, &spot_key, usize::from(strikes), &mut seen);
         let value = tokio::select! {
             result = tokio::signal::ctrl_c(), if watch => { result?; return Ok(Output::None) },
             response = request => response?,
@@ -99,40 +116,86 @@ fn key(leg: &OptionLeg) -> String {
     format!("{}:{}", leg.exchange, leg.tradingsymbol)
 }
 
+/// The strikes within `reach` of `at`.
+fn around(at: usize, reach: usize, strikes: usize) -> Range<usize> {
+    at.saturating_sub(reach)..(at + reach + 1).min(strikes)
+}
+
+/// The strikes to quote along with spot. Before the first snapshot spot is
+/// unknown, so this is the whole chain, or the middle of one too long for a
+/// single request.
+fn strikes_to_quote(atm: Option<usize>, width: usize, rows: &[OptionRow]) -> Range<usize> {
+    if let Some(atm) = atm {
+        return around(atm, width + SPARE_STRIKES, rows.len());
+    }
+    let cost = |row: &OptionRow| {
+        legs(std::slice::from_ref(row)).fold((0, 0), |(count, bytes), leg| {
+            let name: usize = url::form_urlencoded::byte_serialize(key(leg).as_bytes())
+                .map(str::len)
+                .sum();
+            (count + 1, bytes + "&i=".len() + name)
+        })
+    };
+    let (mut count, mut bytes) = rows
+        .iter()
+        .map(cost)
+        .fold((1, 0), |total, row| (total.0 + row.0, total.1 + row.1));
+    let mut asked = 0..rows.len();
+    while count > MAX_QUOTES || bytes > MAX_QUERY {
+        let dropped = if asked.start <= rows.len() - asked.end {
+            asked.start += 1;
+            asked.start - 1
+        } else {
+            asked.end -= 1;
+            asked.end
+        };
+        let row = cost(&rows[dropped]);
+        count -= row.0;
+        bytes -= row.1;
+    }
+    asked
+}
+
+fn legs(rows: &[OptionRow]) -> impl Iterator<Item = &OptionLeg> {
+    rows.iter().flat_map(|row| [&row.call, &row.put]).flatten()
+}
+
 async fn snapshot(
     rt: &Runtime,
     chain: &OptionChain,
     spot_key: &str,
     width: usize,
-    last_oi: &mut HashMap<u32, f64>,
+    seen: &mut Seen,
 ) -> Result<Value> {
-    let prices = rt.with_session(|api| api.ltp(&[spot_key]).raw()).await?;
-    // LTP and full quotes share the one-request-per-second quote budget.
-    let next_quote = tokio::time::Instant::now() + Duration::from_secs(1);
-    let spot = prices[spot_key]["last_price"]
-        .as_f64()
-        .filter(|p| *p > 0.0)
-        .context("spot price unavailable")?;
-    let atm = chain
-        .rows
-        .iter()
-        .enumerate()
-        .min_by(|(_, a), (_, b)| (a.strike - spot).abs().total_cmp(&(b.strike - spot).abs()))
-        .context("empty chain")?
-        .0;
-    let start = atm.saturating_sub(width);
-    let window = &chain.rows[start..(atm + width + 1).min(chain.rows.len())];
-    let keys: Vec<_> = window
-        .iter()
-        .flat_map(|r| [&r.call, &r.put])
-        .flatten()
-        .map(key)
-        .collect();
-    let refs: Vec<_> = keys.iter().map(String::as_str).collect();
-    tokio::time::sleep_until(next_quote).await;
-    let quotes = rt.with_session(|api| api.quote(&refs).raw()).await?;
+    let (quotes, spot, atm, shown) = loop {
+        let asked = strikes_to_quote(seen.atm, width, &chain.rows);
+        let mut keys = vec![spot_key.to_string()];
+        keys.extend(legs(&chain.rows[asked.clone()]).map(key));
+        let refs: Vec<_> = keys.iter().map(String::as_str).collect();
+        let quotes = rt.with_session(|api| api.quote(&refs).raw()).await?;
+        // Kite allows one quote request a second.
+        let next_quote = tokio::time::Instant::now() + Duration::from_secs(1);
+        let spot = quotes[spot_key]["last_price"]
+            .as_f64()
+            .filter(|p| *p > 0.0)
+            .context("spot price unavailable")?;
+        let atm = chain
+            .rows
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| (a.strike - spot).abs().total_cmp(&(b.strike - spot).abs()))
+            .context("empty chain")?
+            .0;
+        seen.atm = Some(atm);
+        let shown = around(atm, width, chain.rows.len());
+        if asked.start <= shown.start && shown.end <= asked.end {
+            break (quotes, spot, atm, shown);
+        }
+        tokio::time::sleep_until(next_quote).await;
+    };
+    let window = &chain.rows[shown.clone()];
     ensure!(
-        keys.iter().any(|k| quotes[k].is_object()),
+        legs(window).any(|leg| quotes[key(leg)].is_object()),
         "no option quotes available"
     );
     let mut leg = |l: &OptionLeg| {
@@ -140,7 +203,7 @@ async fn snapshot(
         let q = &quotes[&symbol];
         let oi = q["oi"].as_f64().filter(|v| v.is_finite() && *v >= 0.0);
         let delta = oi.and_then(|v| {
-            let previous = last_oi.insert(l.instrument_token, v);
+            let previous = seen.oi.insert(l.instrument_token, v);
             previous.map(|old| v - old)
         });
         let best = |side: &str| q["depth"][side][0]["price"].as_f64().filter(|v| *v > 0.0);
@@ -162,7 +225,7 @@ async fn snapshot(
         .map(|(i, row)| {
             json!({
                 "strike": row.strike,
-                "atm": i + start == atm,
+                "atm": i + shown.start == atm,
                 "call": row.call.as_ref().map(&mut leg),
                 "put": row.put.as_ref().map(&mut leg)
             })
@@ -235,4 +298,55 @@ fn view(value: &Value, doc: &mut Doc) {
     }
     doc.table(table)
         .hint("* ATM · ΔOI since previous observation");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_QUERY, MAX_QUOTES, OptionLeg, OptionRow, key, legs, strikes_to_quote};
+
+    fn chain(strikes: u32, symbol: &str) -> Vec<OptionRow> {
+        let leg = |strike: u32, kind| OptionLeg {
+            instrument_token: strike,
+            tradingsymbol: format!("{symbol}{}{kind}", 10_000 + strike),
+            exchange: "NFO".into(),
+            lot_size: 1,
+            tick_size: 0.05,
+        };
+        (0..strikes)
+            .map(|strike| OptionRow {
+                strike: f64::from(strike),
+                call: Some(leg(strike, "CE")),
+                put: Some(leg(strike, "PE")),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_first_request_takes_all_that_fits_around_the_middle() {
+        assert_eq!(
+            strikes_to_quote(None, 10, &chain(190, "NIFTY26DEC")),
+            0..190
+        );
+
+        // Short names reach the count limit first, and long ones the URL limit.
+        let short = strikes_to_quote(None, 10, &chain(268, "X"));
+        assert_eq!(short, 10..259);
+        assert!(short.len() * 2 < MAX_QUOTES);
+
+        let long = chain(239, "NIFTYNXT5026DEC");
+        let asked = strikes_to_quote(None, 10, &long);
+        assert_eq!(asked.start, 239 - asked.end);
+        let query: usize = legs(&long[asked])
+            .map(|leg| "&i=".len() + key(leg).replace(':', "%3A").len())
+            .sum();
+        assert!((MAX_QUERY - 200..=MAX_QUERY).contains(&query), "{query}");
+    }
+
+    #[test]
+    fn later_requests_take_only_the_strikes_near_the_last_spot() {
+        let rows = chain(190, "NIFTY26DEC");
+        assert_eq!(strikes_to_quote(Some(100), 10, &rows), 85..116);
+        assert_eq!(strikes_to_quote(Some(3), 10, &rows), 0..19);
+        assert_eq!(strikes_to_quote(Some(189), 25, &rows), 159..190);
+    }
 }

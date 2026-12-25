@@ -1,6 +1,5 @@
 use crate::app::errors::{
-    MissingSession, error_type, format_error, needs_cdsl_authorisation, plain_links,
-    with_outcome_note,
+    format_error, needs_cdsl_authorisation, needs_login, plain_links, with_outcome_note,
 };
 use crate::instruments::InstrumentStore;
 use crate::positions::{PositionGroup, PositionGrouping, current_year};
@@ -866,7 +865,7 @@ pub(crate) fn error(error: &anyhow::Error, doc: &mut Doc) {
         _ => format_error(error),
     };
     doc.blocks.push(Block::Note("error", clean(&message)));
-    if error.downcast_ref::<MissingSession>().is_some() || error_type(error) == "TokenException" {
+    if needs_login(error) {
         doc.hint("run `kite auth login` to sign in again");
     }
     if error

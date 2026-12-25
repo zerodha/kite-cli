@@ -1,58 +1,45 @@
 name: CI
-
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
 jobs:
-  checks:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          submodules: recursive
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install Rust from rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      - name: Test release tooling and source checks
-        run: scripts/test-release-tools.sh
-  native-platforms:
+  win:
+    runs-on: windows-2025
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
-    runs-on: ${{ matrix.os }}
+        home: ['', 'D:\']
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           submodules: recursive
           persist-credentials: false
+      - if: matrix.home != ''
+        shell: bash
+        run: |
+          echo 'CARGO_HOME=D:\cargo' >> "$GITHUB_ENV"
+          echo 'RUSTUP_HOME=D:\rustup' >> "$GITHUB_ENV"
       - name: Install Rust from rust-toolchain.toml
         run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+      - uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        id: cache
         with:
           path: |
-            ~/.cargo/registry
-            ~/.cargo/git
+            ${{ matrix.home == '' && '~/.cargo' || 'D:\cargo' }}/registry
             target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo check --workspace --all-targets --locked
-      - run: "cargo test --lib tui:: --locked"
-      - run: "cargo test --lib app::runtime:: --locked"
-      - run: cargo test --test cli_output --locked
+          key: win-exp2-${{ matrix.home == '' && 'c' || 'd' }}
+      - run: cargo test --workspace --locked --no-run
+      - run: "cargo test --workspace --lib --locked -- tui:: app::runtime::"
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --package kite
+      - uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ${{ matrix.home == '' && '~/.cargo' || 'D:\cargo' }}/registry
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}

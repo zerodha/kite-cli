@@ -63,9 +63,7 @@ async fn chain(
 ) -> Result<Output> {
     let name = underlying.trim().to_ascii_uppercase();
     let today = today_ist();
-    let store = instruments::load(&rt.app_uuid()?)
-        .await
-        .map_err(anyhow::Error::msg)?;
+    let store = super::load_instruments(rt).await?;
     let exact = (!expiry.eq_ignore_ascii_case("nearest")).then_some(expiry);
     let chain = store.option_chain(&name, None, exact, &today);
     let selected = chain

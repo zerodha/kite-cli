@@ -3,7 +3,6 @@ use crate::app::output::Output;
 use crate::app::render::{self, Cell, Col, Doc, Table};
 use crate::app::runtime::Runtime;
 use crate::cli::PortfolioCommands;
-use crate::instruments;
 use crate::positions::PositionGrouping;
 use crate::util::wire_value;
 use anyhow::Result;
@@ -72,9 +71,7 @@ async fn positions(
             "invalid position arrays"
         );
         value["groups"] = if has_rows {
-            let store = instruments::load(&rt.app_uuid()?)
-                .await
-                .map_err(anyhow::Error::msg)?;
+            let store = super::load_instruments(rt).await?;
             render::grouped_positions(&value, &store, grouping)
         } else {
             serde_json::json!({"net":[],"day":[]})
@@ -86,7 +83,7 @@ async fn positions(
             render::positions(value, None, doc);
         }));
     };
-    let store = instruments::load(&rt.app_uuid()?).await;
+    let store = super::load_instruments(rt).await;
     Ok(Output::view(value, move |value, doc| match store {
         Ok(store) => render::positions(value, Some((&store, grouping)), doc),
         Err(err) => {

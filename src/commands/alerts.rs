@@ -200,11 +200,7 @@ async fn resolve_instrument(
     super::split_instrument(requested)?;
     let store = match store {
         Some(store) => store,
-        None => store.insert(
-            crate::instruments::load(&rt.app_uuid()?)
-                .await
-                .map_err(anyhow::Error::msg)?,
-        ),
+        None => store.insert(super::load_instruments(rt).await?),
     };
     let instrument = super::find_instrument(store, requested)?;
     let exchange = if instrument.is_index() {

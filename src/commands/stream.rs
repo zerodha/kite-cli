@@ -213,22 +213,9 @@ async fn resolve_tokens(
     let mut tokens = stream_tokens(args);
     let mut labels = std::collections::HashMap::new();
     if !args.instruments.is_empty() {
-        let store = crate::instruments::load(&rt.app_uuid()?)
-            .await
-            .map_err(anyhow::Error::msg)?;
+        let store = super::load_instruments(rt).await?;
         for requested in &args.instruments {
-            let Some((exchange, symbol)) =
-                requested.split_once(':').filter(|(exchange, symbol)| {
-                    !exchange.trim().is_empty() && !symbol.trim().is_empty()
-                })
-            else {
-                bail!("expected EXCHANGE:SYMBOL, got `{requested}`");
-            };
-            let instrument = store
-                .by_exact_symbol(symbol)
-                .into_iter()
-                .find(|instrument| instrument.exchange.eq_ignore_ascii_case(exchange.trim()))
-                .with_context(|| format!("instrument not found: {requested}"))?;
+            let instrument = super::find_instrument(&store, requested)?;
             if !tokens.contains(&instrument.instrument_token) {
                 tokens.push(instrument.instrument_token);
             }

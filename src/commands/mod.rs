@@ -129,6 +129,12 @@ fn split_instrument(requested: &str) -> Result<(&str, &str)> {
         .with_context(|| format!("expected EXCHANGE:SYMBOL, got `{requested}`"))
 }
 
+async fn load_instruments(rt: &Runtime) -> Result<InstrumentStore> {
+    crate::instruments::load(&rt.app_uuid()?)
+        .await
+        .map_err(anyhow::Error::msg)
+}
+
 fn find_instrument<'a>(store: &'a InstrumentStore, requested: &str) -> Result<&'a Instrument> {
     let (exchange, symbol) = split_instrument(requested)?;
     store

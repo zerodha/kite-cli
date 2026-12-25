@@ -32,9 +32,7 @@ pub async fn handle(rt: &Runtime, command: MarketCommands) -> Result<Output> {
         MarketCommands::Instruments(args) => instruments_dump(rt, args).await,
         MarketCommands::Cache { command } => cache(rt, command).await,
         MarketCommands::Search(args) => {
-            let store = instruments::load(&rt.app_uuid()?)
-                .await
-                .map_err(anyhow::Error::msg)?;
+            let store = super::load_instruments(rt).await?;
             let search_query = qualify_search(&args.query, args.exchange.as_deref());
             let matches = search_query
                 .as_deref()
@@ -50,9 +48,7 @@ pub async fn handle(rt: &Runtime, command: MarketCommands) -> Result<Output> {
             ))
         }
         MarketCommands::Resolve(args) => {
-            let store = instruments::load(&rt.app_uuid()?)
-                .await
-                .map_err(anyhow::Error::msg)?;
+            let store = super::load_instruments(rt).await?;
             let matches = store.resolve(&args.symbol, args.exchange.as_deref(), args.limit);
             Ok(Output::check(
                 !matches.is_empty(),
@@ -170,9 +166,7 @@ fn instrument_records(value: &serde_json::Value, doc: &mut render::Doc) {
 }
 
 async fn instruments_dump(rt: &Runtime, args: InstrumentDumpArgs) -> Result<Output> {
-    let store = instruments::load(&rt.app_uuid()?)
-        .await
-        .map_err(anyhow::Error::msg)?;
+    let store = super::load_instruments(rt).await?;
 
     if let Some(out) = args.out {
         let file =

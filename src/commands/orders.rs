@@ -8,7 +8,7 @@ use crate::util::{
     order_error, order_modify_params, order_place_params, validate_order_modify,
     validate_order_place, wire_value,
 };
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, anyhow, bail};
 use serde_json::Value;
 
 pub async fn handle(rt: &Runtime, command: OrdersCommands) -> Result<Output> {
@@ -158,15 +158,8 @@ fn matches_string_field(item: &Value, field: &str, expected: Option<&str>) -> bo
 }
 
 async fn lot_size(rt: &Runtime, exchange: &str, tradingsymbol: &str) -> Result<u32> {
-    let store = crate::instruments::load(&rt.app_uuid()?)
-        .await
-        .map_err(anyhow::Error::msg)?;
-    store
-        .by_exact_symbol(tradingsymbol)
-        .into_iter()
-        .find(|instrument| instrument.exchange.eq_ignore_ascii_case(exchange))
+    let store = super::load_instruments(rt).await?;
+    super::find_instrument(&store, &format!("{exchange}:{tradingsymbol}"))
         .map(|instrument| instrument.lot_size)
-        .with_context(|| {
-            format!("instrument not found: {exchange}:{tradingsymbol}; pass --iceberg-quantity")
-        })
+        .map_err(|error| anyhow!("{error}; pass --iceberg-quantity"))
 }

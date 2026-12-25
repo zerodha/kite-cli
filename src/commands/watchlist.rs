@@ -92,9 +92,7 @@ async fn add(
 ) -> Result<Output> {
     split_instrument(instrument)?;
     let (summary, detail) = editable(rt, watchlist).await?;
-    let store = crate::instruments::load(&rt.app_uuid()?)
-        .await
-        .map_err(Error::msg)?;
+    let store = super::load_instruments(rt).await?;
     let instrument = find_instrument(&store, instrument)?;
     let label = instrument.label();
     if detail

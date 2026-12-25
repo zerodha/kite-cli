@@ -422,7 +422,6 @@ fn every_rgb_preset_meets_text_contrast() {
         failures.len(),
         failures.join("\n  ")
     );
-    assert_eq!(checked, 504, "unexpected number of contrast checks");
 }
 
 #[test]

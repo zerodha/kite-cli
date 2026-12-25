@@ -523,6 +523,7 @@ mod view_tone_tests {
         assert!(unknown.says("Alerts not available yet"), "{}", unknown.text);
         assert!(!unknown.says("r Ref"), "{}", unknown.text);
         assert!(!unknown.says("r Retry"), "{}", unknown.text);
+        assert!(!unknown.says("a Set an alert"), "{}", unknown.text);
         normal_tone(&unknown, "alerts unknown");
 
         app.set_alerts(Vec::new());

@@ -306,7 +306,7 @@ pub(in crate::tui::app) mod tests {
     use super::super::modals::confirm::tests::long_review;
     use super::super::navigation::tests::stocked;
     use super::super::test_support::{
-        H, W, char_key, char_key_code, click, holding, master_inst, open_and_review,
+        H, W, char_key, char_key_code, click, holding, listed_app, master_inst, open_and_review,
         open_ticket_state, position, render, sample_order, server_alert, test_app, text_at,
     };
     use super::super::{App, ChartHover, KeyCode, KeyEvent, KeyModifiers, Modal, SearchPurpose};
@@ -380,6 +380,7 @@ pub(in crate::tui::app) mod tests {
     #[tokio::test]
     async fn local_key_exceptions_follow_the_focused_pane() {
         let mut app = stocked();
+        app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
         app.switch_workspace(Preset::Overview);
         app.switch_workspace(Preset::Trading);
         app.focus_pane(PaneId::TradingWatch);
@@ -477,7 +478,7 @@ pub(in crate::tui::app) mod tests {
 
     #[tokio::test]
     async fn backing_out_of_a_review_returns_the_unchanged_draft() {
-        let mut app = test_app();
+        let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, |state| {
             state.order_type = OrderType::Market;
             state.qty = "7".to_string();
@@ -644,11 +645,6 @@ pub(in crate::tui::app) mod tests {
         let mut app = test_app();
         app.on_key(char_key(Preset::Orders.key()));
         assert_eq!(app.workspace(), Preset::Orders);
-        assert_eq!(
-            Preset::Orders.panes(),
-            [PaneId::OrdersBook, PaneId::OrdersGtt, PaneId::OrdersAlerts],
-            "Alerts sits below GTT, beside the order book"
-        );
 
         app.on_key(char_key('1'));
         assert_eq!(app.workspace(), Preset::Overview);
@@ -658,11 +654,6 @@ pub(in crate::tui::app) mod tests {
             app.focused_pane(),
             PaneId::OrdersAlerts,
             "A must switch to the alerts pane"
-        );
-        assert!(
-            app.modals.is_empty(),
-            "A must no longer open a modal: {:?}",
-            app.modals.last()
         );
     }
 

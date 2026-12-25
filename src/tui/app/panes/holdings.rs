@@ -75,11 +75,12 @@ pub fn holdings_order(
                 reason = "display sorting uses the same approximate quantity as the rendered value"
             )]
             let qty = crate::tui::data::holding_total_quantity(h) as f64;
+            let has_pnl = crate::tui::data::holding_has_pnl(h, Some(ltp));
             match mode {
-                HoldingsSort::PnlAbs => crate::tui::data::holding_live_pnl(h, Some(ltp)),
+                HoldingsSort::PnlAbs if has_pnl => crate::tui::data::holding_live_pnl(h, Some(ltp)),
                 HoldingsSort::Value => ltp * qty,
 
-                HoldingsSort::ChgPct if h.average_price > 0.0 => {
+                HoldingsSort::ChgPct if has_pnl && qty != 0.0 && h.average_price > 0.0 => {
                     (ltp - h.average_price) / h.average_price * 100.0
                 }
                 HoldingsSort::DayPct if h.close_price > 0.0 => {
@@ -160,9 +161,13 @@ impl App {
                 return;
             }
             if !self.holdings_authorisation_available() {
-                let message = match self.profile.as_ref() {
-                    None => "account authorisation status is still loading".to_string(),
-                    Some(_) => "CDSL authorisation is not required for this account".to_string(),
+                let message = if self.profile.is_some() {
+                    "CDSL authorisation is not required for this account"
+                } else if std::mem::take(&mut self.profile_failed) {
+                    data::spawn_refresh_profile(self.client.clone(), self.events_tx.clone());
+                    "account authorisation status did not load; asking Kite again"
+                } else {
+                    "account authorisation status is still loading"
                 };
                 self.toast(ToastLevel::Info, message);
                 return;
@@ -296,11 +301,12 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        H, W, char_key, holding, holdings_app, ltp_tick, master_inst, press_at, region_of, render,
-        test_app,
+        H, W, char_key, holding, holdings_app, ltp_tick, master_inst, mock_app, press_at,
+        region_of, render, test_app,
     };
-    use super::super::super::{HoldingsSort, Modal, ui};
+    use super::super::super::{App, HoldingsSort, Modal, ui};
     use super::{holdings_order, overview_holdings_order};
+    use crate::tui::data::DataEvent;
     use crate::tui::workspace::PaneId;
     use kiteconnect::ticker::TickerEvent;
 
@@ -377,16 +383,43 @@ mod tests {
     }
 
     #[test]
-    fn holdings_sort_then_index_map_round_trips() {
+    fn a_holding_whose_pnl_is_not_shown_sorts_last() {
+        let mut flagged = holding("FLAGGED", 1, 100.0, 200.0, 100.0, 10);
+        flagged.discrepancy = true;
         let hs = [
-            holding("AAA", 1, 100.0, 110.0, 100.0, 10),
-            holding("BBB", 2, 100.0, 130.0, 100.0, 1),
-            holding("CCC", 3, 100.0, 90.0, 100.0, 10),
+            flagged,
+            holding("UNPRICED", 2, 100.0, 0.0, 100.0, 10),
+            holding("LOSS", 3, 100.0, 95.0, 100.0, 10),
+            holding("GAIN", 4, 100.0, 105.0, 100.0, 10),
         ];
-        let order = holdings_order(&hs, no_live, HoldingsSort::ChgPct);
+        for mode in [HoldingsSort::ChgPct, HoldingsSort::PnlAbs] {
+            assert_eq!(
+                holdings_order(&hs, no_live, mode),
+                vec![3, 2, 0, 1],
+                "{mode:?}"
+            );
+        }
+        assert_eq!(
+            holdings_order(&hs, no_live, HoldingsSort::Value),
+            vec![0, 3, 2, 1],
+            "the table still shows a flagged holding's value"
+        );
+    }
 
-        assert_eq!(hs[order[0]].tradingsymbol, "BBB");
-        assert_eq!(hs[order[2]].tradingsymbol, "CCC");
+    #[test]
+    fn a_holding_without_quantity_has_a_pnl_but_no_chg_pct() {
+        let hs = [
+            holding("EMPTY", 1, 100.0, 200.0, 100.0, 0),
+            holding("LOSS", 2, 100.0, 95.0, 100.0, 10),
+        ];
+        assert_eq!(
+            holdings_order(&hs, no_live, HoldingsSort::ChgPct),
+            vec![1, 0]
+        );
+        assert_eq!(
+            holdings_order(&hs, no_live, HoldingsSort::PnlAbs),
+            vec![0, 1]
+        );
     }
 
     #[test]
@@ -427,6 +460,46 @@ mod tests {
         });
         app.on_key(char_key('a'));
         assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
+    }
+
+    #[tokio::test]
+    async fn the_authorise_key_asks_again_for_a_profile_that_failed_to_load() {
+        let server = httpmock::MockServer::start_async().await;
+        let full_profile = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET)
+                    .path("/user/profile/full");
+                then.status(200)
+                    .body(include_str!("../../../../mock_responses/full_profile.json"));
+            })
+            .await;
+        let (mut app, mut events) = mock_app(&server);
+        app.set_pane(PaneId::PortfolioHoldings);
+        let toast = |app: &App| app.visible_toast().expect("a message").text.clone();
+
+        app.on_key(char_key('a'));
+        assert_eq!(
+            toast(&app),
+            "account authorisation status is still loading",
+            "the read made at start is not back yet"
+        );
+
+        app.on_data(DataEvent::Profile(Err("lost connection to Kite".into())));
+        app.on_key(char_key('a'));
+        assert_eq!(
+            toast(&app),
+            "account authorisation status did not load; asking Kite again"
+        );
+        app.on_key(char_key('a'));
+        assert_eq!(toast(&app), "account authorisation status is still loading");
+
+        let event = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
+            .await
+            .expect("the profile is read again")
+            .expect("the channel stays open");
+        app.on_event(event);
+        assert!(app.profile.is_some());
+        full_profile.assert_calls_async(1).await;
     }
 
     #[test]

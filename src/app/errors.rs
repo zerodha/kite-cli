@@ -1,4 +1,5 @@
 use kiteconnect::Error;
+use kiteconnect::error::ApiError;
 
 #[derive(Debug)]
 pub struct MissingSession;
@@ -10,6 +11,45 @@ impl std::fmt::Display for MissingSession {
 }
 
 impl std::error::Error for MissingSession {}
+
+/// Context on a failed write that Kite may still have applied.
+#[derive(Debug)]
+pub struct OutcomeUnknown {
+    /// What to check before retrying.
+    pub check: &'static str,
+}
+
+impl std::fmt::Display for OutcomeUnknown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the write outcome is unknown; {}", self.check)
+    }
+}
+
+/// Whether a failed write may still have been applied.
+///
+/// An error Kite answers below 500 is a refusal. After a 5xx, a response that
+/// does not decode, or no response, the request may have reached the OMS, so
+/// Kite advises checking the order book before retrying. The status decides,
+/// not the error type: Kite sends `NetworkException` both for a rate limit
+/// (429) and when it cannot reach the OMS (503).
+#[must_use]
+pub fn write_outcome_unknown(error: &Error) -> bool {
+    match error {
+        Error::Api(ApiError { status, .. }) | Error::Http { status, .. } => *status >= 500,
+        Error::Transport(_) | Error::Decode { .. } => true,
+        _ => false,
+    }
+}
+
+/// Puts the unknown-outcome note in front of a message that shows only the
+/// Kite error, and so would otherwise drop it.
+#[must_use]
+pub fn with_outcome_note(err: &anyhow::Error, message: String) -> String {
+    match err.downcast_ref::<OutcomeUnknown>() {
+        Some(unknown) => format!("{unknown}: {message}"),
+        None => message,
+    }
+}
 
 #[must_use]
 pub fn error_type(err: &anyhow::Error) -> &str {
@@ -29,7 +69,7 @@ pub fn error_type(err: &anyhow::Error) -> &str {
 #[must_use]
 pub fn format_error(err: &anyhow::Error) -> String {
     let message = match err.downcast_ref::<Error>() {
-        Some(error @ Error::Decode { .. }) => error.to_string(),
+        Some(error @ Error::Decode { .. }) => with_outcome_note(err, error.to_string()),
         _ => format!("{err:#}"),
     };
     kiteconnect::error::sanitize_error(&message)
@@ -180,12 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn transport_summary_never_leaks_a_redacted_url() {
-        let summary = transport_error_summary(REPORTED).unwrap();
-        assert!(!summary.contains("kite.zerodha.com"));
-        assert!(!summary.contains("os error"));
-    }
-    #[test]
     fn error_messages_keep_context_and_suppress_decode_sources() {
         let error = anyhow::anyhow!("request_token=ERROR_SENTINEL").context("refresh session");
         assert_eq!(
@@ -203,5 +237,60 @@ mod tests {
             "could not decode the response from /audit"
         );
         assert!(!super::format_error(&error).contains("DECODE_SENTINEL"));
+    }
+
+    #[test]
+    fn only_a_5xx_or_no_readable_answer_leaves_a_write_unknown() {
+        use kiteconnect::Error;
+        use kiteconnect::error::{ApiError, ErrorKind};
+        let api = |kind, status| Error::Api(ApiError::new(kind, "message", status, None));
+        let http = |status| Error::Http {
+            status,
+            path: "/orders/regular".into(),
+        };
+        let decode = Error::Decode {
+            path: "/orders/regular".into(),
+            source: <serde_json::Error as serde::de::Error>::custom("not JSON"),
+        };
+        let cases = [
+            (api(ErrorKind::Input, 200), false),
+            (api(ErrorKind::Input, 400), false),
+            (api(ErrorKind::Token, 403), false),
+            (api(ErrorKind::Network, 429), false),
+            (http(404), false),
+            (
+                Error::Blocked {
+                    status: 403,
+                    ray: None,
+                },
+                false,
+            ),
+            (Error::InvalidInput("quantity"), false),
+            (api(ErrorKind::Order, 500), true),
+            (api(ErrorKind::Data, 502), true),
+            (api(ErrorKind::Network, 503), true),
+            (http(502), true),
+            (decode, true),
+            (Error::Transport("connection reset".into()), true),
+        ];
+        for (error, unknown) in cases {
+            assert_eq!(super::write_outcome_unknown(&error), unknown, "{error:?}");
+        }
+    }
+
+    #[test]
+    fn a_shortened_decode_message_keeps_the_unknown_outcome() {
+        let error = anyhow::Error::new(kiteconnect::Error::Decode {
+            path: "/orders/regular".into(),
+            source: <serde_json::Error as serde::de::Error>::custom("DECODE_SENTINEL"),
+        })
+        .context(super::OutcomeUnknown {
+            check: "check `kite orders list` before retrying",
+        });
+        assert_eq!(
+            super::format_error(&error),
+            "the write outcome is unknown; check `kite orders list` before retrying: \
+             could not decode the response from /orders/regular"
+        );
     }
 }

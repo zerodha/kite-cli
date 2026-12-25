@@ -1110,7 +1110,6 @@ fn iceberg_variety_derives_leg_quantity() {
     let get = |key: &str| form.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
     assert_eq!(get("iceberg_legs"), Some("3"));
     assert_eq!(get("iceberg_quantity"), Some("3"));
-    assert_eq!(3 * 3, 9);
     state.variety = 0;
     let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     assert!(!form.iter().any(|(k, _)| k == "iceberg_legs"));
@@ -1141,7 +1140,6 @@ fn iceberg_splits_are_lot_aligned() {
     let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     let get = |key: &str| form.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
     assert_eq!(get("iceberg_quantity"), Some("75"));
-    assert_eq!(2 * 75, 150);
     state.qty = "225".to_string();
     let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     let per_leg = form

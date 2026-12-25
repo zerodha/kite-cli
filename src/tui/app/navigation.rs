@@ -275,8 +275,8 @@ pub(in crate::tui::app) mod tests {
     use super::super::mouse::lists::tests::overview_app;
     use super::super::test_support::{char_key, holding, position, sample_order, screen, test_app};
     use super::super::{
-        App, HoldingsSort, KeyCode, KeyEvent, KeyModifiers, Modal, OrdersSort, PendingAction,
-        PositionsSort, SortTarget, ui,
+        App, HoldingsSort, KeyCode, KeyEvent, KeyModifiers, Modal, OrdersSort, PositionsSort,
+        SortTarget, ui,
     };
 
     use crate::tui::marketwatch::{State as WatchState, WatchItem};
@@ -595,6 +595,7 @@ pub(in crate::tui::app) mod tests {
     #[test]
     fn a_ticket_keeps_the_target_it_was_opened_with() {
         let mut app = stocked();
+        app.list_contracts_for_test(&[("NSE", "AAA", 101), ("NSE", "BBB", 102)]);
         app.set_workspace(Preset::Portfolio);
         app.focus_pane_for_test(PaneId::PortfolioPositions);
 
@@ -630,6 +631,7 @@ pub(in crate::tui::app) mod tests {
     #[test]
     fn a_pending_dispatch_in_one_workspace_blocks_another() {
         let mut app = stocked();
+        app.list_contracts_for_test(&[("NSE", "AAA", 101), ("NSE", "BBB", 102)]);
 
         app.set_workspace(Preset::Trading);
         app.pending_action = true;
@@ -656,7 +658,6 @@ pub(in crate::tui::app) mod tests {
         app.on_key(char_key('b'));
         assert!(matches!(app.modals.last(), Some(Modal::Ticket(_))));
         assert_eq!(app.preview_seq, 0, "staging sends nothing");
-        let _ = PendingAction::AuthoriseHoldings;
     }
 
     #[tokio::test]

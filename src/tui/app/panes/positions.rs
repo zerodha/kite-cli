@@ -2,7 +2,7 @@ use super::super::{App, Modal, Side, ToastLevel, cmp_desc};
 use super::Book;
 use crate::positions::{PositionGroup, PositionGrouping, PositionGroups};
 use crate::tui::app::modals::products::allowed_products;
-use crate::tui::data::{Position, position_live_pnl};
+use crate::tui::data::{Position, position_has_pnl, position_live_pnl};
 use crate::tui::pane_state::{self, PositionKey};
 use crate::tui::settings;
 use crate::tui::ticket::PositionConversionState;
@@ -55,6 +55,11 @@ pub(in crate::tui::app) fn position_identity(position: &Position) -> String {
     )
 }
 
+/// The P&L the table shows, or `None` where it shows `N/A`.
+fn shown_pnl(position: &Position, ltp: Option<f64>) -> Option<f64> {
+    position_has_pnl(position).then(|| position_live_pnl(position, ltp))
+}
+
 pub fn positions_order(
     positions: &[Position],
     live: impl Fn(u32) -> Option<f64>,
@@ -66,7 +71,8 @@ pub fn positions_order(
             order.sort_by(|&a, &b| positions[a].tradingsymbol.cmp(&positions[b].tradingsymbol));
         }
         PositionsSort::Pnl => {
-            let key = |p: &Position| position_live_pnl(p, live(p.instrument_token));
+            let key =
+                |p: &Position| shown_pnl(p, live(p.instrument_token)).unwrap_or(f64::NEG_INFINITY);
             let keys: Vec<f64> = positions.iter().map(key).collect();
             order.sort_by(|&a, &b| cmp_desc(keys[a], keys[b]));
         }
@@ -97,18 +103,21 @@ pub fn positions_order(
 fn grouped_order(
     mut order: Vec<usize>,
     groups: &PositionGroups,
-    pnl: impl Fn(usize) -> f64,
+    pnl: impl Fn(usize) -> Option<f64>,
     mode: PositionsSort,
 ) -> Vec<usize> {
     let of = |row: usize| groups.of(row).expect("every position has a group");
     let mut ranked: Vec<usize> = (0..groups.len()).collect();
     match mode {
         PositionsSort::Pnl => {
-            let mut totals = vec![0.0; groups.len()];
+            let mut totals = vec![None; groups.len()];
             for &row in &order {
-                totals[of(row)] += pnl(row);
+                if let Some(pnl) = pnl(row) {
+                    *totals[of(row)].get_or_insert(0.0) += pnl;
+                }
             }
-            ranked.sort_by(|&a, &b| cmp_desc(totals[a], totals[b]));
+            let key = |group: usize| totals[group].unwrap_or(f64::NEG_INFINITY);
+            ranked.sort_by(|&a, &b| cmp_desc(key(a), key(b)));
         }
         PositionsSort::Symbol => {}
         PositionsSort::Qty | PositionsSort::ChgPct => {
@@ -335,7 +344,7 @@ impl App {
             }
             let pnl = |row: usize| {
                 let position = &net[row];
-                position_live_pnl(position, self.live_ltp(position.instrument_token))
+                shown_pnl(position, self.live_ltp(position.instrument_token))
             };
             grouped_order(order, &self.position_groups, pnl, sort)
         };
@@ -420,6 +429,36 @@ pub(in crate::tui::app) mod tests {
     }
 
     #[test]
+    fn a_position_whose_pnl_is_not_shown_sorts_last() {
+        let mut unpriced = position("NO_AVG", 1, 10, 0.0, 50.0, 50.0);
+        unpriced.average_price = 0.0;
+        let ps = [
+            unpriced,
+            position("LOSS", 2, 10, -50.0, 50.0, 50.0),
+            position("CLOSED", 3, 0, -10.0, 50.0, 50.0),
+        ];
+        assert_eq!(
+            positions_order(&ps, no_live, PositionsSort::Pnl),
+            vec![2, 1, 0]
+        );
+    }
+
+    #[test]
+    fn a_group_whose_pnl_is_not_shown_sorts_after_a_losing_group() {
+        let mut app = grouped_app();
+        let net = &mut app.positions.as_mut().unwrap().net;
+        for position in net.iter_mut().filter(|p| p.tradingsymbol == "INFY") {
+            position.pnl = -5_000.0;
+        }
+        let labels: Vec<String> = table(&app)
+            .into_iter()
+            .filter(|row| row.starts_with("Equity") || row.starts_with("NIFTY BANK"))
+            .map(|row| row.split(" (").next().unwrap().to_string())
+            .collect();
+        assert_eq!(labels, ["Equity", "NIFTY BANK"]);
+    }
+
+    #[test]
     fn positions_sort_qty_groups_open_positions_by_absolute_size() {
         let ps = [
             position("SMALL", 1, -5, 0.0, 100.0, 100.0),
@@ -468,6 +507,7 @@ pub(in crate::tui::app) mod tests {
 
     fn press_on(key: char, exchange: &str, product: &str, quantity: i64) -> App {
         let mut app = test_app();
+        app.list_contracts_for_test(&[(exchange, "HELD", 1)]);
         app.set_pane(PaneId::PortfolioPositions);
         app.ticket_prefs.insert(
             segment_class(exchange),
@@ -742,16 +782,20 @@ pub(in crate::tui::app) mod tests {
             other => panic!("{other} is not in the book"),
         };
         app.on_key(char_key('x'));
-        let ticket = open_ticket_state(app);
-        assert_eq!(
-            (
-                ticket.tradingsymbol.as_str(),
-                ticket.side,
-                ticket.qty.as_str()
-            ),
-            (symbol, side, quantity),
-            "{context}"
-        );
+        if symbol == "EXPIRED25JULFUT" {
+            assert!(app.modals.is_empty(), "{context}: it is not in the list");
+        } else {
+            let ticket = open_ticket_state(app);
+            assert_eq!(
+                (
+                    ticket.tradingsymbol.as_str(),
+                    ticket.side,
+                    ticket.qty.as_str()
+                ),
+                (symbol, side, quantity),
+                "{context}"
+            );
+        }
         app.modals.clear();
 
         app.on_key(char_key('c'));
@@ -909,19 +953,14 @@ pub(in crate::tui::app) mod tests {
             "{:?}",
             table(&app)[0]
         );
-        assert_actions_target_before_master(&mut app);
+        assert!(highlighted(&app).contains("EXPIRED25JULFUT"));
+        app.on_key(char_key('x'));
+        assert!(app.modals.is_empty(), "the lot size is not known yet");
 
         app.on_data(master());
         assert!(table(&app)[0].contains("Positions · by underlying"));
         assert_eq!(drawn_symbols(&app), UNDERLYING_ORDER);
         assert_actions_target(&mut app, "EXPIRED25JULFUT", "the cursor kept its position");
-    }
-
-    fn assert_actions_target_before_master(app: &mut App) {
-        assert!(highlighted(app).contains("EXPIRED25JULFUT"));
-        app.on_key(char_key('x'));
-        assert_eq!(open_ticket_state(app).tradingsymbol, "EXPIRED25JULFUT");
-        app.modals.clear();
     }
 
     #[test]

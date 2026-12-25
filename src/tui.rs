@@ -86,7 +86,7 @@ pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
 async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
     let client = rt.client()?;
 
-    let settings = settings::load();
+    let (settings, settings_problem) = settings::load();
     settings::set_theme(settings.theme());
 
     let tokens = tui_tokens(args.clone());
@@ -118,6 +118,10 @@ async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
         ephemeral,
         &settings,
     );
+
+    if let Some(problem) = &settings_problem {
+        app.toast(app::ToastLevel::Error, problem.as_str());
+    }
 
     app.uuid = rt.app_uuid()?;
     let ticker_url =
@@ -156,6 +160,10 @@ async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
 
     if let Some(notice) = app.take_exit_notice() {
         eprintln!("kite: {notice}");
+    }
+    // Startup messages soon replace the one in the message bar.
+    if let Some(problem) = settings_problem {
+        eprintln!("kite: {problem}");
     }
 
     result

@@ -740,11 +740,20 @@ where
         .collect())
 }
 
+fn parse(raw: &str) -> serde_json::Result<Settings> {
+    let raw = raw.trim_start_matches('\u{feff}');
+    if raw.trim().is_empty() {
+        return Ok(Settings::default());
+    }
+    let value: serde_json::Value = serde_json::from_str(raw)?;
+    // Reading the text again finds the line, which a `Value` does not have.
+    serde_json::from_value(value)
+        .map_err(|error| serde_json::from_str::<Settings>(raw).err().unwrap_or(error))
+}
+
+#[cfg(test)]
 pub fn from_json(raw: &str) -> Settings {
-    serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}'))
-        .ok()
-        .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or_default()
+    parse(raw).unwrap_or_default()
 }
 
 pub fn config_file_path() -> Option<PathBuf> {
@@ -869,14 +878,27 @@ pub fn clear_split_ratios(path: &Path) -> Result<(), String> {
     save_deep_settings_at(path, vec![(&["splits"], serde_json::json!({}))])
 }
 
-pub fn load() -> Settings {
-    let Some(path) = config_file_path() else {
-        return Settings::default();
+/// The saved settings, or the defaults and why the file could not be used.
+pub fn load() -> (Settings, Option<String>) {
+    config_file_path().map_or_else(Default::default, |path| load_from(&path))
+}
+
+fn load_from(path: &Path) -> (Settings, Option<String>) {
+    let problem = match std::fs::read_to_string(path) {
+        Ok(raw) => match parse(&raw) {
+            Ok(settings) => return (settings, None),
+            Err(error) => error.to_string(),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Default::default();
+        }
+        Err(error) => error.to_string(),
     };
-    std::fs::read_to_string(path)
-        .ok()
-        .map(|raw| from_json(&raw))
-        .unwrap_or_default()
+    let warning = format!(
+        "every setting is at its default, because {} cannot be used: {problem}",
+        path.display()
+    );
+    (Settings::default(), Some(warning))
 }
 
 #[cfg(test)]

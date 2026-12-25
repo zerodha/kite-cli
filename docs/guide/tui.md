@@ -556,7 +556,7 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 The TUI reads `~/.config/kite/tui.json` (on macOS, `~/Library/Application Support/kite/tui.json`) once at startup. Every field is optional; omitted fields or unrecognised enum values (such as an unknown preset theme name) fall back to that field's default.
 
 > [!WARNING]
-> If `tui.json` contains malformed JSON or a field has the wrong JSON type (for example, `"chart_volume": "invalid"` instead of a boolean), the TUI ignores the entire file and uses built-in defaults for all settings. Manual edits take effect on the next launch. Use `Ctrl-K` → **Show settings file path** to check the active path.
+> If `tui.json` contains malformed JSON or a field has the wrong JSON type (for example, `"chart_volume": "invalid"` instead of a boolean), the TUI ignores the entire file and uses built-in defaults for all settings. The message bar says so at startup, with the line of the first problem, and the TUI prints it again when it exits. Manual edits take effect on the next launch. Use `Ctrl-K` → **Show settings file path** to check the active path.
 
 The TUI immediately saves changes to `tui.json` for the theme (`T`), chart indicator (`I`), Movers preset and universe, position grouping (`u` on Positions), open interest in lots (`o` on Option Chain), pane split ratios, active workspace and focused panes, and the open watchlist per user ID. Saving updates only the modified keys while preserving any custom fields you added, formatting the file with sorted object keys. UTF-8 BOMs are accepted, and if duplicate keys exist in a hand-edited file, the last key wins.
 

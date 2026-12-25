@@ -14,6 +14,36 @@ fn selected_watch_is_keyed_by_account() {
 }
 
 #[test]
+fn a_file_that_cannot_be_used_is_reported_with_the_reason() {
+    let path = scratch("unusable");
+    let warning = |raw: &str| {
+        std::fs::write(&path, raw).unwrap();
+        super::load_from(&path).1
+    };
+    let expected = |reason: &str| {
+        Some(format!(
+            "every setting is at its default, because {} cannot be used: {reason}",
+            path.display()
+        ))
+    };
+
+    assert_eq!(
+        warning("{\n  \"default_product\": \"MIS\",\n  \"chart_volume\": \"yes\"\n}"),
+        expected("invalid type: string \"yes\", expected a boolean at line 3 column 23")
+    );
+    assert_eq!(
+        warning("{\"theme\":\"dracula\",}"),
+        expected("trailing comma at line 1 column 20")
+    );
+    for usable in ["", "\u{feff}{}", r#"{"theme":"no-such-theme"}"#] {
+        assert_eq!(warning(usable), None, "{usable:?}");
+    }
+
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(super::load_from(&path).1, None, "no file is no problem");
+}
+
+#[test]
 fn empty_and_garbage_yield_defaults() {
     for raw in ["{}", "not json at all", ""] {
         let settings = from_json(raw);

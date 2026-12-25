@@ -1073,6 +1073,7 @@ pub(in crate::tui::app) mod tests {
             Some(Modal::Palette(state)) => state.selected,
             _ => panic!("the palette is open"),
         };
+        app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
         app.open_ticket(
             Side::Buy,
             "NSE".to_string(),

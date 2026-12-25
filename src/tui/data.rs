@@ -653,11 +653,13 @@ pub fn spawn_delete_gtts(client: KiteConnect, tx: mpsc::Sender<AppEvent>, trigge
     });
 }
 
-pub fn spawn_load_instruments(app_uuid: String, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let result = instruments::load(&app_uuid).await.map(Arc::new);
-        send(&tx, DataEvent::Instruments(result)).await;
-    })
+pub async fn load_instruments(app_uuid: String, tx: mpsc::Sender<AppEvent>) {
+    let result = instruments::load(&app_uuid).await.map(Arc::new);
+    send(&tx, DataEvent::Instruments(result)).await;
+}
+
+pub fn spawn_load_instruments(app_uuid: String, tx: mpsc::Sender<AppEvent>) {
+    tokio::spawn(load_instruments(app_uuid, tx));
 }
 
 pub fn spawn_pollers(

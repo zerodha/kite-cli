@@ -121,7 +121,6 @@ mod tests {
     fn account_line_compacts_labels_before_it_drops_a_segment() {
         let compact = account_line(loaded(), 40);
         assert_eq!(compact, " Pos 5/12  Ord 1/3  Hold 40  GTT 2");
-        assert!(compact.chars().count() <= 40);
     }
 
     #[test]

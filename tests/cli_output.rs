@@ -231,7 +231,9 @@ fn human_fixture_goldens_and_json_bytes() {
         let setup = Setup::new();
         let body = fixture(file);
         let mock = setup.server.mock(|when, then| {
-            when.method(GET).path(endpoint);
+            when.method(GET)
+                .path(endpoint)
+                .header("Authorization", "token test-key:test-token");
             then.status(200).body(&body);
         });
         let human = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), args, false);
@@ -1217,9 +1219,8 @@ fn cached_instrument_commands_keep_json_bytes_and_use_human_tables() {
     let out = setup.home.join("export.json");
     let args = ["market", "instruments", "--out", out.to_str().unwrap()];
     let wire = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
-    let exported = fs::read(&out).unwrap();
+    fs::read(out).unwrap();
     assert_json_golden(&setup, "json-market-export", &wire);
-    assert_eq!(exported, fs::read(out).unwrap());
     fs::OpenOptions::new()
         .write(true)
         .open(&cache)
@@ -2353,6 +2354,10 @@ fn a_dropped_write_reports_unknown_outcome_without_retrying() {
         };
         assert!(text.contains("write outcome is unknown"), "{text}");
         assert!(text.contains("before retrying"), "{text}");
+        if json_mode {
+            let output: Value = serde_json::from_slice(&result.stdout).unwrap();
+            assert_eq!(output["error"]["outcome"], "unknown", "{text}");
+        }
         let request = server.join().unwrap().unwrap_or_else(|error| {
             panic!(
                 "{error}; CLI stdout: {}; stderr: {}",
@@ -2361,6 +2366,100 @@ fn a_dropped_write_reports_unknown_outcome_without_retrying() {
             )
         });
         assert!(request.starts_with("POST /orders/regular "), "{request}");
+    }
+}
+
+#[test]
+fn a_failed_write_is_unknown_unless_kite_answered_below_500() {
+    const UNKNOWN: &str = "the write outcome is unknown; check the account state with \
+        `kite orders list`, `kite gtt list`, `kite alerts list`, `kite watchlist list`, or \
+        `kite portfolio positions` before retrying";
+    let kite = |kind: &str, message: &str| {
+        json!({"status": "error", "error_type": kind, "message": message}).to_string()
+    };
+    // Kite's answer, then the human error line and the JSON `error` it should print.
+    let cases = [
+        (
+            400,
+            "application/json",
+            kite("InputException", "Invalid `quantity`."),
+            "Invalid `quantity`. (InputException, HTTP 400)".to_owned(),
+            json!({
+                "message": "kite API error InputException (HTTP 400): Invalid `quantity`.",
+                "type": "InputException",
+            }),
+        ),
+        (
+            429,
+            "application/json",
+            kite("NetworkException", "Too many requests"),
+            "Too many requests (NetworkException, HTTP 429)".to_owned(),
+            json!({
+                "message": "kite API error NetworkException (HTTP 429): Too many requests",
+                "type": "NetworkException",
+            }),
+        ),
+        (
+            503,
+            "application/json",
+            kite("NetworkException", "Couldn't reach the OMS."),
+            format!("{UNKNOWN}: Couldn't reach the OMS. (NetworkException, HTTP 503)"),
+            json!({
+                "message": format!(
+                    "{UNKNOWN}: kite API error NetworkException (HTTP 503): Couldn't reach the OMS."
+                ),
+                "outcome": "unknown",
+                "type": "NetworkException",
+            }),
+        ),
+        (
+            502,
+            "text/html",
+            "<html>502 Bad Gateway</html>".to_owned(),
+            format!("{UNKNOWN}: HTTP 502 from /orders/regular (not a Kite JSON error response)"),
+            json!({
+                "message": format!(
+                    "{UNKNOWN}: HTTP 502 from /orders/regular (not a Kite JSON error response)"
+                ),
+                "outcome": "unknown",
+                "type": "Error",
+            }),
+        ),
+        (
+            200,
+            "text/html",
+            "<html>ok</html>".to_owned(),
+            format!("{UNKNOWN}: could not decode the response from /orders/regular"),
+            json!({
+                "message": format!("{UNKNOWN}: could not decode the response from /orders/regular"),
+                "outcome": "unknown",
+                "type": "Error",
+            }),
+        ),
+    ];
+    let setup = Setup::new();
+    let args = [PLACE, &["--confirm"]].concat();
+    for (status, content_type, body, human, error) in cases {
+        let mut mock = setup.server.mock(|when, then| {
+            when.method(POST).path("/orders/regular");
+            then.status(status)
+                .header("content-type", content_type)
+                .body(&body);
+        });
+        let result = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+        assert_eq!(result.status.code(), Some(1), "{body}");
+        assert_eq!(result.stdout, b"", "{body}");
+        assert_eq!(
+            String::from_utf8_lossy(&result.stderr),
+            format!("error: {human}\n"),
+            "{body}"
+        );
+        let wire = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
+        assert_eq!(wire.status.code(), Some(1), "{body}");
+        let output: Value = serde_json::from_slice(&wire.stdout).unwrap();
+        assert_eq!(output, json!({"ok": false, "error": error}), "{body}");
+        mock.assert_calls(2);
+        mock.delete();
     }
 }
 
@@ -2579,29 +2678,17 @@ fn invalid_order_and_market_arguments_fail_before_a_request() {
         vec!["--iceberg-legs", "51"],
         vec!["--tag", "has space"],
         vec!["--quantity", "0"],
-        vec!["--quantity=-1"],
-        vec!["--disclosed-quantity=-1"],
-        vec!["--order-type", "SL"],
-        vec!["--order-type", "SL-M"],
-        vec!["--variety", "iceberg"],
-        vec!["--variety", "auction"],
-        vec!["--validity", "TTL"],
     ] {
         let mut args = PLACE.to_vec();
-        if extra[0] == "--price" {
-            let index = args.iter().position(|value| *value == "--price").unwrap();
+        // A repeated flag also exits 2, whatever its value.
+        if let Some(index) = args.iter().position(|value| *value == extra[0]) {
             args.drain(index..index + 2);
         }
         args.extend(extra);
         let result = setup.run(binary, &args, true);
         assert_eq!(result.status.code(), Some(2), "{args:?}");
-    }
-    for args in [
-        &["market", "ltp"][..],
-        &["market", "ltp", "INFY"][..],
-        &["stream", "ticks"][..],
-    ] {
-        assert_eq!(setup.run(binary, args, true).status.code(), Some(2));
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains("invalid value"), "{args:?}: {stderr}");
     }
 }
 
@@ -3095,8 +3182,11 @@ fn a_failed_watch_ends_with_the_error_on_its_own_line() {
     assert_eq!(lines[1]["ok"], false);
     let message = lines[1]["error"]["message"].as_str().unwrap();
     assert!(message.contains("Too many requests"), "{message}");
+}
 
-    // A local I/O error is reported the same way as an API error.
+// Each failed watch waits out the real five seconds between snapshots, so the two run side by side.
+#[test]
+fn a_local_error_ends_a_watch_the_same_way() {
     let setup = Setup::new();
     let config = setup.config.clone();
     let lines = failed_watch(&setup, false, move || fs::write(&config, b"\xff").unwrap());

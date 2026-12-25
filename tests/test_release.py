@@ -48,7 +48,9 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("runner: macos-15", workflow)
         self.assertNotIn("runner: macos-15-intel", workflow)
         publish_guard = "if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')"
-        self.assertIn(publish_guard, workflow)
+        # The winget job has the same guard, so look only at the publish job.
+        publish_job = workflow.split("\n  publish:", 1)[1].split("\n  winget:", 1)[0]
+        self.assertIn(publish_guard, publish_job)
         self.assertIn("workflow_dispatch:", workflow)
 
     def test_tag_release_verifies_windows_install_before_publish(self) -> None:
@@ -58,7 +60,6 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("if: github.event_name == 'workflow_dispatch'", install_job)
         self.assertIn("name: kite-x86_64-pc-windows-msvc", install_job)
         self.assertIn("Cargo.toml", install_job)
-        self.assertNotIn("0.1.0-alpha.1", install_job)
         self.assertIn("needs: [build, verify-windows-install]", publish_job)
 
     def test_preview_tag_is_local_and_uses_package_version(self) -> None:

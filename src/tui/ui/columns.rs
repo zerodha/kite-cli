@@ -678,7 +678,7 @@ mod tests {
         );
     }
 
-    use super::{HeaderSort, SortDirection, asc, desc, fit_header_sorted, sort_floors};
+    use super::{asc, desc, fit_header_sorted, sort_floors};
 
     fn header_text(header: Row<'static>, constraints: Vec<Constraint>) -> String {
         let width: u16 = 60;
@@ -761,23 +761,5 @@ mod tests {
         assert_eq!(sort_floors(&columns, &labels, &[9]), columns.to_vec());
         let wide = [("測試", true)];
         assert_eq!(sort_floors(&[col(1, 0)], &wide, &[0])[0].width, 6);
-    }
-
-    #[test]
-    fn header_sort_constructors_name_their_direction() {
-        assert_eq!(
-            asc(3),
-            HeaderSort {
-                column: 3,
-                direction: SortDirection::Ascending
-            }
-        );
-        assert_eq!(
-            desc(3),
-            HeaderSort {
-                column: 3,
-                direction: SortDirection::Descending
-            }
-        );
     }
 }

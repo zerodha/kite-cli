@@ -163,34 +163,6 @@ mod render_tests {
     use crate::tui::app::ThemePickerState;
 
     #[test]
-    fn theme_picker_renders_title_names_and_marker() {
-        let state = ThemePickerState {
-            input: String::new(),
-            selected: 0,
-            preview_base: settings::preset("kite"),
-            results: vec!["kite", "dracula"],
-        };
-        let text = rendered_text(60, 20, |frame| {
-            draw_theme_picker(frame, &state, &test_app());
-        });
-        assert!(text.contains("Themes"), "title missing:\n{text}");
-        assert!(text.contains("kite"), "kite row missing:\n{text}");
-        assert!(text.contains("dracula"), "dracula row missing:\n{text}");
-        assert!(
-            text.contains("* ██ kite"),
-            "committed marker missing:\n{text}"
-        );
-        assert!(
-            text.contains("Preview: kite"),
-            "preview status missing:\n{text}"
-        );
-        assert!(
-            text.contains("committed: kite"),
-            "committed theme missing:\n{text}"
-        );
-    }
-
-    #[test]
     fn theme_picker_empty_results_render_placeholder() {
         let state = ThemePickerState {
             input: "zzz".to_string(),

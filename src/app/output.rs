@@ -1,4 +1,4 @@
-use crate::app::errors::{error_type, format_error};
+use crate::app::errors::{OutcomeUnknown, error_type, format_error};
 use crate::app::render::{self, Doc, Term};
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -103,13 +103,14 @@ fn print_to(
 }
 
 pub(crate) fn error_payload(err: &anyhow::Error) -> Value {
-    json!({
-        "ok": false,
-        "error": {
-            "type": error_type(err),
-            "message": format_error(err),
-        }
-    })
+    let mut error = json!({
+        "type": error_type(err),
+        "message": format_error(err),
+    });
+    if err.downcast_ref::<OutcomeUnknown>().is_some() {
+        error["outcome"] = json!("unknown");
+    }
+    json!({ "ok": false, "error": error })
 }
 
 pub fn print_error(err: &anyhow::Error, json_mode: bool) {

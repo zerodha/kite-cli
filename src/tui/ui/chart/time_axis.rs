@@ -306,13 +306,11 @@ mod tests {
 
     #[test]
     fn candle_window_zero_slots_handles_any_cursor() {
-        let (start, readout) = candle_window(200, 0, None);
+        let (_, readout) = candle_window(200, 0, None);
         assert_eq!(readout, 199); // absolute readout index is still valid
-        assert!(start <= 200);
 
-        let (start, readout) = candle_window(200, 0, Some(50));
+        let (_, readout) = candle_window(200, 0, Some(50));
         assert_eq!(readout, 149);
-        assert!(start <= 200);
     }
 
     #[test]

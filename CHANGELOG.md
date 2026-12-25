@@ -26,6 +26,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Editing a GTT in the TUI keeps its product. A BSE `MTF` GTT was changed to `CNC`, and an F&O `MIS` GTT to `NRML`. A GTT whose legs have different products is refused instead of changed.
+- TUI GTT tickets for BSE stocks accept `MTF`, as NSE ones do, and a new equity GTT has a Product control to choose `CNC` or `MTF`. A GTT opened from a BSE holding's MTF shares used `CNC`.
 - Mouse wheel scrolling in the `Ctrl-K` command palette no longer stalls when a section header or separator line moves under the cursor.
 - A watchlist change is refused when Kite sends a list or instrument without an ID, and an ID with unusual characters can no longer lead the request to another Kite API route.
 - A saved instrument table (`instruments.bin`) with wrong contents is rebuilt from `instruments.json`. It could crash the command.

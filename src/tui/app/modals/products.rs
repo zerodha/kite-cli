@@ -42,13 +42,13 @@ pub fn allowed_products(exchange: &str) -> &'static [&'static str] {
 }
 
 pub fn allowed_gtt_products(exchange: &str) -> &'static [&'static str] {
-    const NSE: [&str; 2] = ["CNC", "MTF"];
-    const EQUITY: [&str; 1] = ["CNC"];
+    const EQUITY: [&str; 2] = ["CNC", "MTF"];
+    const FALLBACK: [&str; 1] = ["CNC"];
     const DERIVATIVE: [&str; 1] = ["NRML"];
     match exchange {
-        "NSE" => &NSE,
+        "NSE" | "BSE" => &EQUITY,
         "NFO" | "BFO" | "CDS" | "BCD" | "MCX" | "NCO" => &DERIVATIVE,
-        _ => &EQUITY,
+        _ => &FALLBACK,
     }
 }
 
@@ -97,8 +97,11 @@ mod tests {
     #[test]
     fn allowed_gtt_products_follow_the_exchange() {
         use super::allowed_gtt_products;
-        assert_eq!(allowed_gtt_products("NSE"), ["CNC", "MTF"]);
-        for exchange in ["BSE", "", "SOMETHING_ELSE"] {
+        for exchange in ["NSE", "BSE"] {
+            assert_eq!(allowed_gtt_products(exchange), ["CNC", "MTF"], "{exchange}");
+        }
+
+        for exchange in ["", "SOMETHING_ELSE"] {
             assert_eq!(allowed_gtt_products(exchange), ["CNC"], "{exchange}");
         }
 

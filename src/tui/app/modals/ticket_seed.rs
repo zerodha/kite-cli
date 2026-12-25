@@ -343,16 +343,17 @@ impl App {
         };
         let ltp = self.live_ltp(instrument_token);
 
-        let remembered_product = modify
-            .is_none()
-            .then(|| self.ticket_prefs.get(&segment_class(&exchange)))
-            .flatten()
-            .map(|p| p.product);
+        // The caller's product belongs to a holding or an existing GTT, so only a
+        // default may be swapped for one the exchange allows.
         let product_idx = product
             .and_then(|p| PRODUCTS.iter().position(|candidate| *candidate == p))
-            .or(remembered_product)
-            .unwrap_or_else(|| self.resolve_default_product(&exchange));
-        let product_idx = clamp_product_index(product_idx, allowed_gtt_products(&exchange));
+            .unwrap_or_else(|| {
+                let default = self
+                    .ticket_prefs
+                    .get(&segment_class(&exchange))
+                    .map_or_else(|| self.resolve_default_product(&exchange), |p| p.product);
+                clamp_product_index(default, allowed_gtt_products(&exchange))
+            });
         let use_default_price = price.is_none();
         let price = match price {
             Some(p) if p > 0.0 => tick_price(p, tick_size),

@@ -61,7 +61,7 @@ src/main.rs           binary entrypoint
 src/cli.rs            clap command tree and help text
 src/commands/         one handler module per Kite noun
 src/app/              config, sessions, output and error display
-src/app_api/      CLI-only Kite routes: sign-in, screener
+src/app_api/          CLI-only Kite routes: sign-in, screener
 src/instruments/      instrument cache, search, resolve and option-chain helpers
 src/tui.rs, src/tui/  terminal trading UI
 src/orders.rs         order rules the CLI and TUI share
@@ -89,7 +89,6 @@ Keep numeric table cells complete, or hide their column when space is insufficie
 ## Release builds
 
 `just dist` builds a static x86_64 Linux archive in `dist/`. Tagged releases are built by `.github/workflows/release.yml`. Both need `KITE_API_ROOT`, `KITE_DEFAULT_API_KEY` and `KITE_TICKER_URL` at build time. The release archive includes `docs/INSTALL.md`, so keep that file short and self-contained.
-
 
 Release automation uses pinned `rlsr` through `.github/workflows/release.yml`.
 It builds target archives and a shared `checksums.txt` file.

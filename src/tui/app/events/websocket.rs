@@ -213,6 +213,18 @@ mod tests {
                 101.0_f64.to_bits()
             );
         }
+
+        app.on_ws(TickerEvent::Connected);
+        let mut tick = ltp_tick(INFY, 101.0);
+        tick.last_trade_time = Some(time + 60);
+        tick.volume = Some(8_000);
+        app.on_ws(TickerEvent::Ticks(vec![tick]));
+        assert_eq!(
+            app.candles.candles(five).unwrap()[0].volume,
+            190,
+            "a connection gap may span several candles"
+        );
+        assert_eq!(app.candles.candles(day).unwrap()[0].volume, 8_000);
     }
 
     #[test]

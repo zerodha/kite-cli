@@ -158,6 +158,11 @@ impl CandleStore {
                         series.last_volume = series.last_volume.map(|_| 0);
                     }
                     series.candles.push(Candle::new(date, price));
+                    if vol_cum.is_none() {
+                        // Price-only ticks since the chart closed. The next
+                        // total also covers candles before this one.
+                        series.last_volume = None;
+                    }
                     series.count_volume(key.interval, vol_cum);
                     if series.candles.len() > MAX_CANDLES {
                         let excess = series.candles.len() - MAX_CANDLES;
@@ -353,8 +358,13 @@ mod tests {
     }
 
     /// Folds one tick and returns the volume of the current candle.
-    fn fold(store: &mut CandleStore, interval: ChartInterval, total: u64, roll: &Roll) -> u64 {
-        let total = (total > 0).then_some(total);
+    fn fold(
+        store: &mut CandleStore,
+        interval: ChartInterval,
+        total: impl Into<Option<u64>>,
+        roll: &Roll,
+    ) -> u64 {
+        let total = total.into();
         store.fold_tick(INFY, 105.0, total, |key, _| {
             if key == interval {
                 roll.clone()
@@ -373,7 +383,7 @@ mod tests {
     fn a_new_intraday_candle_counts_the_trade_that_opens_it() {
         for (opening, volume) in [
             (5_070, 30),
-            // Neither a tick without a volume nor a stale total moves the count.
+            // Neither a zero nor a stale total moves the count.
             (0, 0),
             (5_030, 0),
         ] {
@@ -405,6 +415,18 @@ mod tests {
         assert_eq!(fold(4_990, Roll::Extend), 5_000, "stale");
         assert_eq!(fold(0, Roll::Open(NEXT_DAY)), 0);
         assert_eq!(fold(45, Roll::Extend), 45);
+    }
+
+    #[test]
+    fn trades_while_only_prices_arrive_go_to_no_later_candle() {
+        let mut store = stocked();
+        let mut fold = |total: Option<u64>, roll| fold(&mut store, ChartInterval::M5, total, &roll);
+        assert_eq!(fold(Some(5_000), Roll::Extend), 0);
+        assert_eq!(fold(None, Roll::Extend), 0);
+        assert_eq!(fold(Some(5_040), Roll::Extend), 40, "same candle");
+        assert_eq!(fold(None, Roll::Open(NEXT_BAR)), 0);
+        assert_eq!(fold(Some(8_000), Roll::Extend), 0);
+        assert_eq!(fold(Some(8_010), Roll::Extend), 10);
     }
 
     #[test]

@@ -65,6 +65,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A TUI watchlist change that times out or loses its connection now says that its outcome is unknown and asks you to check the watchlist. It used to say `retrying automatically`, but the change was never sent again.
 - A confirmed write that fails with a 5xx, such as `NetworkException` or `DataException`, or with a response that cannot be read now says its outcome is unknown, as a dropped connection already did, and `--json` marks the error with `"outcome": "unknown"`. Kite may have placed such an order, so check the order book before retrying. The TUI uses the same rule.
 - `kite orders list` and `kite orders get` show `MKT` as the price of an SL-M order that has not filled, as they do for a MARKET order. They showed `0.00`.
+- Selling holdings that are not authorised at CDSL now says how to authorise them, in the CLI and the TUI. The error also shows Kite's help link as plain text instead of Markdown.
 
 ### Security
 

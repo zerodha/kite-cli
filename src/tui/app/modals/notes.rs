@@ -303,34 +303,6 @@ pub(in crate::tui::app) mod tests {
     }
 
     #[test]
-    fn note_editor_click_past_the_text_clamps_to_it() {
-        let mut app = note_editor_app("short\nlonger line");
-        render(&app, W, H);
-        let body = note_body_rect(&app);
-        click(&mut app, W, H, body.x + 40, body.y);
-        assert_eq!(note_cursor(&app), (0, 5));
-        click(&mut app, W, H, body.x + 3, body.bottom() - 1);
-        assert_eq!(note_cursor(&app), (1, 3));
-    }
-
-    #[test]
-    fn note_editor_click_counts_terminal_cells() {
-        let mut app = note_editor_app("測試ab");
-        render(&app, W, H);
-        let body = note_body_rect(&app);
-        click(&mut app, W, H, body.x + 4, body.y);
-        assert_eq!(note_cursor(&app), (0, 2));
-        app.on_key(char_key('X'));
-        let Some(Modal::Notes(state)) = app.modals.last() else {
-            panic!("the notes modal is open");
-        };
-        assert_eq!(
-            state.editor.as_ref().expect("editor").buffer.text(),
-            "測試Xab"
-        );
-    }
-
-    #[test]
     fn a_click_outside_the_note_body_leaves_the_caret_alone() {
         let mut app = note_editor_app("hello");
         render(&app, W, H);

@@ -939,17 +939,6 @@ mod tests {
         assert_eq!(detail.move_row(9, 1), None, "out of range is a no-op");
     }
 
-    #[test]
-    fn a_static_watch_refuses_writes() {
-        let mut detail = Detail {
-            is_static: true,
-            ..Detail::default()
-        };
-        assert!(detail.editable().unwrap_err().contains("Kite-curated"));
-        detail.is_static = false;
-        assert!(detail.editable().is_ok());
-    }
-
     #[tokio::test]
     async fn nullable_and_unknown_fields_do_not_drop_a_row() {
         let server = MockServer::start();

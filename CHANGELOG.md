@@ -43,6 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Zooming the Overview's Indices pane shows its rows. It was empty.
 - `kite orders place` and the TUI order ticket refuse an SL order whose trigger is past its price, higher on a BUY or lower on a SELL, before sending it. Kite rejected these, and the dry run and the review had shown them as valid.
 - The installers refuse to install when `kite` (`kite.exe` on Windows) in the install directory is itself a directory. They used to put the program inside it and report success.
+- Pressing `a` on Holdings in the TUI asks Kite for your account profile again if it did not load at start. It used to say that the authorisation status was still loading until you restarted.
 
 ### Security
 

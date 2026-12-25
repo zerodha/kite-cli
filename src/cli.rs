@@ -38,6 +38,10 @@ pub struct Cli {
     )]
     pub config: Option<PathBuf>,
 
+    /// Serve built-in demo data instead of Kite: no account, no live prices, no writes.
+    #[arg(long, global = true, help_heading = "Global options")]
+    pub demo: bool,
+
     /// Subcommand to run. When omitted, `kite` launches the smart default:
     /// login (if needed) then the TUI.
     #[command(subcommand)]

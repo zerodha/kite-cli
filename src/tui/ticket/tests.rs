@@ -22,6 +22,7 @@ fn ticket() -> TicketState {
         qty: "10".to_string(),
         price: "1523.40".to_string(),
         trigger: String::new(),
+        gtt_price_is_default: false,
         gtt_oco: false,
         gtt_trailing: false,
         trailing_points: String::new(),

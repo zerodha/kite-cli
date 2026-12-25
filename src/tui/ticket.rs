@@ -268,6 +268,8 @@ pub struct TicketState {
     pub qty: String,
     pub price: String,
     pub trigger: String,
+    /// Only an untouched suggestion follows the stop loss when switching to OCO.
+    pub gtt_price_is_default: bool,
     pub gtt_oco: bool,
     pub gtt_trailing: bool,
     pub trailing_points: String,
@@ -625,6 +627,7 @@ impl TicketState {
         if self.gtt_oco && side != self.side {
             std::mem::swap(&mut self.trigger, &mut self.trigger2);
             std::mem::swap(&mut self.price, &mut self.price2);
+            self.gtt_price_is_default = false;
             std::mem::swap(&mut self.qty, &mut self.qty2);
         }
         self.side = side;
@@ -660,8 +663,9 @@ impl TicketState {
             self.trigger = stoploss;
         }
         self.trigger2 = target;
-        if self.price.parse::<f64>().ok() == tick_price(ltp, self.tick_size).parse::<f64>().ok() {
-            self.price = self.trigger.clone();
+        if self.gtt_price_is_default {
+            self.price.clone_from(&self.trigger);
+            self.gtt_price_is_default = false;
         }
         if self.price2.trim().is_empty() {
             self.price2 = self.trigger2.clone();
@@ -672,7 +676,6 @@ impl TicketState {
         match field {
             TicketField::Quantity => Some(&mut self.qty),
             TicketField::TargetQuantity => Some(&mut self.qty2),
-            TicketField::Price => Some(&mut self.price),
             TicketField::Trigger => Some(&mut self.trigger),
             TicketField::TargetPrice => Some(&mut self.price2),
             TicketField::TargetTrigger => Some(&mut self.trigger2),
@@ -684,6 +687,13 @@ impl TicketState {
 
     pub fn edit(&mut self, field: TicketField, code: KeyCode) {
         match field {
+            TicketField::Price => {
+                let len = self.price.len();
+                edit_numeric(&mut self.price, code);
+                if self.price.len() != len {
+                    self.gtt_price_is_default = false;
+                }
+            }
             TicketField::Quantity => edit_quantity(&mut self.qty, code),
             TicketField::TargetQuantity => edit_quantity(&mut self.qty2, code),
             TicketField::Legs => edit_legs(&mut self.iceberg_legs, code),
@@ -700,6 +710,10 @@ impl TicketState {
         let tick = self.tick_size;
         let lot = self.lot_size;
         match field {
+            TicketField::Price => {
+                self.price = step_price(&self.price, tick, dir, ltp);
+                self.gtt_price_is_default = false;
+            }
             TicketField::Quantity => self.qty = step_qty(&self.qty, lot, dir),
             TicketField::TargetQuantity => self.qty2 = step_qty(&self.qty2, lot, dir),
             TicketField::Legs => self.iceberg_legs = step_legs(&self.iceberg_legs, dir),

@@ -2,7 +2,7 @@ use super::quote_price::{MISSING, fit_value, ltp_rows};
 use super::quote_range::{circuit_line, range_line};
 use crate::tui::app::App;
 use crate::tui::candles::SeriesKey;
-use crate::tui::data::ChartInterval;
+use crate::tui::data::{Candle, ChartInterval};
 use crate::tui::format;
 use kiteconnect::ticker::Tick;
 use ratatui::text::{Line, Span};
@@ -118,27 +118,38 @@ pub(super) fn quote_panel_lines(
         ));
     }
     if interval == ChartInterval::Day
-        && let Some(candles) = app
+        && let Some((weeks, low, high)) = app
             .candle_store()
             .candles(SeriesKey::new(item.instrument_token, interval))
-            .filter(|candles| !candles.is_empty())
+            .and_then(yearly_range)
     {
-        let (low, high) = candles
-            .iter()
-            .fold((f64::MAX, f64::MIN), |(low, high), candle| {
-                (low.min(candle.low), high.max(candle.high))
-            });
-        if high > low {
-            let value = tick.last_price.unwrap_or(low.midpoint(high));
-            lines.extend(fitted_range(
-                range_line("52wk", low, value, high),
-                (("52wk", low), ("high", high)),
-                width,
-            ));
-        }
+        let label = format!("{weeks}wk");
+        let value = tick.last_price.unwrap_or(low.midpoint(high));
+        lines.extend(fitted_range(
+            range_line(&label, low, value, high),
+            ((&label, low), ("high", high)),
+            width,
+        ));
     }
     lines.extend(meta);
     lines
+}
+
+/// The low and high of the last 52 weeks of daily candles, and the weeks they
+/// cover, which is fewer than 52 for a recent listing.
+fn yearly_range(candles: &[Candle]) -> Option<(i64, f64, f64)> {
+    const DAYS: i64 = 52 * 7;
+    let today = format::WallDate::parse(&format::today_ist())?.epoch_day();
+    let age = |candle: &Candle| today - (candle.date.timestamp() + 19_800).div_euclid(86_400);
+    let start = candles.iter().position(|candle| age(candle) < DAYS)?;
+    let recent = &candles[start..];
+    let (low, high) = recent
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(low, high), candle| {
+            (low.min(candle.low), high.max(candle.high))
+        });
+    let weeks = age(&recent[0]).max(0) / 7 + 1;
+    (high > low).then_some((weeks, low, high))
 }
 
 fn fitted_range(
@@ -308,7 +319,8 @@ mod quote_layout_tests {
     use super::super::draw_depth_leaf;
     use super::{quote_lines, quote_panel_lines, quote_width};
     use crate::tui::app::App;
-    use crate::tui::data::test_models::depth_entry;
+    use crate::tui::data::test_models::{candle_at, depth_entry};
+    use crate::tui::data::{ChartInterval, DataEvent};
     use kiteconnect::KiteConnect;
     use kiteconnect::ticker::{MarketDepth, Tick, TickerEvent};
 
@@ -685,6 +697,66 @@ mod quote_layout_tests {
                 "high                  1,430.00",
             ],
             "{narrow:?}"
+        );
+    }
+
+    fn yearly_rows(bars: &[(u64, f64, f64)]) -> Vec<String> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let candles = bars
+            .iter()
+            .map(|&(days_ago, low, high)| {
+                let date = format::datetime_ist_string(now - days_ago * 86_400);
+                candle_at(&date[..10], low, high, low, low, 0)
+            })
+            .collect();
+        let mut app = watch_app(vec![infy()]);
+        app.on_event(AppEvent::Data(DataEvent::Candles {
+            token: INFY,
+            interval: ChartInterval::Day,
+            result: Ok(candles),
+        }));
+        quote_panel_lines(&app, &infy(), &spec_tick(), 46, ChartInterval::Day)
+            .iter()
+            .map(|line| line.to_string().trim_end().to_string())
+            .filter(|row| row.contains("wk"))
+            .collect()
+    }
+
+    #[test]
+    fn the_yearly_range_reads_only_the_last_52_weeks_of_candles() {
+        assert_eq!(
+            yearly_rows(&[
+                (380, 500.0, 3_000.0),
+                (365, 600.0, 2_900.0),
+                (363, 1_300.0, 1_900.0),
+                (200, 1_100.0, 1_500.0),
+                (0, 1_400.0, 1_450.0),
+            ]),
+            ["52wk  1,100.00 ├────●───────┤ 1,900.00"]
+        );
+        assert_eq!(
+            yearly_rows(&[(500, 500.0, 3_000.0), (400, 600.0, 2_900.0)]),
+            Vec::<String>::new(),
+            "no trade in 52 weeks is no range"
+        );
+    }
+
+    #[test]
+    fn a_history_shorter_than_52_weeks_is_labelled_with_its_own_length() {
+        let label = |first: u64| {
+            let rows = yearly_rows(&[(first, 1_300.0, 1_900.0), (0, 1_400.0, 1_450.0)]);
+            rows[0].split_whitespace().next().unwrap().to_string()
+        };
+        assert_eq!(label(160), "23wk");
+        assert_eq!(label(3), "1wk");
+        assert_eq!(label(0), "1wk");
+        assert_eq!(
+            label(359),
+            "52wk",
+            "a holiday at the start of the window does not shorten it"
         );
     }
 

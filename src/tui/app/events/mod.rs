@@ -55,14 +55,7 @@ impl App {
                 self.drag_split = None;
             }
             AppEvent::Ws(event) => self.on_ws(event),
-            AppEvent::Data(event) => {
-                self.reporting_write = event.is_write_result();
-                if self.reporting_write {
-                    self.writes_in_flight = self.writes_in_flight.saturating_sub(1);
-                }
-                self.on_data(event);
-                self.reporting_write = false;
-            }
+            AppEvent::Data(event) => self.on_data(event),
             AppEvent::Session(change) => self.session_change = Some(change),
         }
         self.toast_source = ToastSource::Input;

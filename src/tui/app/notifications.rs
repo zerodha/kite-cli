@@ -33,12 +33,8 @@ pub struct Toast {
     pub text: String,
     /// Says what became of a change to the account, and was not taken yet.
     result: bool,
-<<<<<<< HEAD
     /// A failed change to the account, which stays up until it has been seen.
     held: bool,
-||||||| 1ed7aae
-=======
->>>>>>> origin/main
 }
 
 impl App {
@@ -56,20 +52,14 @@ impl App {
             unix,
             level,
             text: text.into(),
-<<<<<<< HEAD
             result,
             held: result && failed,
-||||||| 1ed7aae
-=======
-            result: self.reporting_write,
->>>>>>> origin/main
         });
         if self.toasts.len() > EVENT_LOG_CAP {
             self.toasts.pop_front();
         }
     }
 
-<<<<<<< HEAD
     /// Lets a failed change go on the first input after it has had its full time.
     pub(super) fn release_seen_failure(&mut self) {
         for toast in &mut self.toasts {
@@ -77,9 +67,6 @@ impl App {
         }
     }
 
-||||||| 1ed7aae
-=======
->>>>>>> origin/main
     /// Takes the results of account changes that have not had their full time on
     /// screen, so that ending the session does not hide them.
     pub fn take_unread_results(&mut self) -> Vec<(ToastLevel, String)> {
@@ -102,11 +89,7 @@ impl App {
             level,
             text: text.to_string(),
             result: false,
-<<<<<<< HEAD
             held: false,
-||||||| 1ed7aae
-=======
->>>>>>> origin/main
         });
     }
 

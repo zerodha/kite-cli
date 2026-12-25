@@ -330,14 +330,8 @@ pub struct App {
 
     /// Changes sent to the account that have no result yet.
     writes_in_flight: usize,
-<<<<<<< HEAD
     /// What the event being handled is about, for the messages it shows.
     toast_source: notifications::ToastSource,
-||||||| 1ed7aae
-=======
-    /// Whether the event being handled is the result of such a change.
-    reporting_write: bool,
->>>>>>> origin/main
 
     preview_seq: u64,
 

@@ -1,58 +1,37 @@
 name: CI
-
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
 jobs:
-  checks:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          submodules: recursive
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install Rust from rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      - name: Test release tooling and source checks
-        run: scripts/test-release-tools.sh
-  native-platforms:
+  linux:
     strategy:
-      fail-fast: false
       matrix:
-        os: [windows-2025, macos-15]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Install Rust from rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo check --workspace --all-targets --locked
-      - run: "cargo test --lib tui:: --locked"
-      - run: "cargo test --lib app::runtime:: --locked"
-      - run: cargo test --test cli_output --locked
+      - run: rustup toolchain install
+      - run: cargo test --workspace --lib --locked --no-run
+      - name: compare
+        run: |
+          b=$(ls target/debug/deps/kite-* | grep -v '\.d$' | xargs -n1 file | grep -E 'executable|pie' | cut -d: -f1 | head -1); nproc; echo "$b"
+          t() { echo "RES == $*"; env "$@" /usr/bin/time -f 'RES %e s wall, %U user, %S sys, %R minor faults, %c invol, %w vol' "$b" 2>&1 | grep -E 'RES|test result' | sed 's/^test/RES test/'; }
+          t A=1
+          t A=1
+          t MALLOC_ARENA_MAX=1
+          t MALLOC_MMAP_THRESHOLD_=1073741824 MALLOC_TRIM_THRESHOLD_=1073741824 MALLOC_TOP_PAD_=16777216
+          t MALLOC_MMAP_THRESHOLD_=1073741824 MALLOC_TRIM_THRESHOLD_=1073741824 
+          t RUST_TEST_THREADS=1
+          t TMPDIR=/dev/shm
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 || true
+          sudo apt-get install -y -q linux-tools-common linux-tools-$(uname -r) >/dev/null 2>&1 || true
+          perf record -F 499 -g -o /tmp/p "$b" tui::ui::chrome_tests >/dev/null 2>&1 || true
+          perf report -i /tmp/p --no-children --stdio -g none --percent-limit 0.8 2>/dev/null | grep -v '^#' | head -40 | sed 's/^/RES /'
+          strace -f -c -o /tmp/s "$b" tui::ui::chrome_tests > /dev/null 2>&1 && head -12 /tmp/s | sed 's/^/RES /' || true

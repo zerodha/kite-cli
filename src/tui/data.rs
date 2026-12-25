@@ -2010,7 +2010,7 @@ mod tests {
         let api = |kind, status, message| Error::Api(ApiError::new(kind, message, status, None));
         assert_eq!(
             api_write_err(api(ErrorKind::Network, 503, "Couldn't reach the OMS.")),
-            "outcome unknown; check the affected order, GTT, alert or position before retrying: \
+            "outcome unknown; check the affected order, GTT, alert, position or watchlist before retrying: \
              kite API error NetworkException (HTTP 503): Couldn't reach the OMS."
         );
         assert_eq!(

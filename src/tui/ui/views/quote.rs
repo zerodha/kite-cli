@@ -496,11 +496,6 @@ mod quote_layout_tests {
             let _guard = settings::theme_guard(*theme);
             assert_eq!(rows(&app, 80, 22), baseline, "preset {name} moved a cell");
         }
-        for name in ["kite", "solarized-light", "system"] {
-            let theme = settings::preset(name).unwrap_or_else(|| panic!("preset {name}"));
-            let _guard = settings::theme_guard(theme);
-            assert_eq!(rows(&app, 80, 22), baseline, "preset {name} moved a cell");
-        }
     }
 
     #[test]

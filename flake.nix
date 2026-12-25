@@ -137,7 +137,6 @@
           ];
 
           shellHook = ''
-            export CARGO_HOME="$PWD/.cargo-home"
             export CARGO_TARGET_DIR="$PWD/target"
           '';
         };

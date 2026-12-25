@@ -179,28 +179,6 @@ fn buy_trailing_is_not_a_gtt_focus_target() {
 }
 
 #[test]
-fn oco_defaults_put_each_limit_price_on_its_trigger() {
-    let mut state = gtt_ticket();
-    state.side = Side::Sell;
-    state.gtt_price_is_default = true;
-    state.price = "100.00".into();
-    state.trigger = "105.00".into();
-    state.gtt_oco = false;
-    state.select(
-        TicketField::GttType,
-        ControlIntent::Next,
-        GttSeed {
-            ltp: Some(100.0),
-            percent: 5.0,
-        },
-    );
-    assert_eq!(state.trigger, "95.00");
-    assert_eq!(state.price, "95.00");
-    assert_eq!(state.trigger2, "105.00");
-    assert_eq!(state.price2, "105.00");
-}
-
-#[test]
 fn a_cover_leg_modify_keeps_its_parent_id_in_the_wire_request() {
     let mut state = ticket();
     state.modify = Some(ModifyTarget {

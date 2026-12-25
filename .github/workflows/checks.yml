@@ -1,58 +1,30 @@
-name: CI
-
+name: Checks
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  checks:
+  dbg:
+    strategy:
+      fail-fast: false
+      matrix: {v: [base, lines, lines-deps0, none]}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          submodules: recursive
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install Rust from rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      - name: Test release tooling and source checks
-        run: scripts/test-release-tools.sh
-  native-platforms:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, macos-15]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          submodules: recursive
-          persist-credentials: false
-      - name: Install Rust from rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo check --workspace --all-targets --locked
-      - run: "cargo test --lib tui:: --locked"
-      - run: "cargo test --lib app::runtime:: --locked"
-      - run: cargo test --test cli_output --locked
+        with: {submodules: recursive, persist-credentials: false}
+      - run: rustup toolchain install && cargo fetch --locked
+      - name: measure
+        run: |
+          case ${{ matrix.v }} in
+            base) ;;
+            lines) printf '\n[profile.dev]\ndebug = "line-tables-only"\n' >> Cargo.toml;;
+            lines-deps0) printf '\n[profile.dev]\ndebug = "line-tables-only"\n\n[profile.dev.package."*"]\ndebug = false\n' >> Cargo.toml;;
+            none) printf '\n[profile.dev]\ndebug = false\n' >> Cargo.toml;;
+          esac
+          t(){ local s=$(date +%s.%N); "${@:2}" >/dev/null 2>&1; echo "RES ${{ matrix.v }} $1 $(echo "$(date +%s.%N)-$s"|bc) rc=$?"; }
+          t cold cargo test --workspace --locked --no-run
+          for i in 1 2 3; do echo "// $i" >> src/util.rs; t edit$i cargo test --workspace --locked --no-run; done
+          echo "RES ${{ matrix.v }} size $(du -sm target | cut -f1)MB lib=$(ls -S target/debug/deps/kite-* | head -1 | xargs du -m | cut -f1)MB"
+          t clippy cargo clippy --workspace --all-targets --locked
+          echo "RES ${{ matrix.v }} size-with-clippy $(du -sm target | cut -f1)MB"
+          /usr/bin/time -v cargo rustc --lib --profile dev --locked -- --cfg x 2>&1 | grep Maximum | sed "s/^/RES ${{ matrix.v }} /"

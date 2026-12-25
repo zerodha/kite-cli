@@ -1047,6 +1047,46 @@ fn other_command_families_preserve_fixture_json_bytes() {
     }
 }
 
+#[test]
+fn currency_candles_keep_four_decimals() {
+    let setup = Setup::new();
+    // The low byte of a token is its segment: 3 is CDS, 6 is BCD and 1 is NSE.
+    for (token, prices) in [
+        ("259", ["83.1225", "83.1275", "83.1200", "83.1250"]),
+        ("262", ["83.1225", "83.1275", "83.1200", "83.1250"]),
+        ("408065", ["83.12", "83.13", "83.12", "83.13"]),
+    ] {
+        setup.server.mock(|when, then| {
+            when.method(GET)
+                .path(format!("/instruments/historical/{token}/minute"));
+            then.status(200)
+                .json_body(json!({"status": "success", "data": {"candles": [
+                    ["2026-12-24T09:15:00+0530", 83.1225, 83.1275, 83.12, 83.125, 1000]
+                ]}}));
+        });
+        let output = setup.run(
+            Path::new(env!("CARGO_BIN_EXE_kite")),
+            &[
+                "historical",
+                "candles",
+                "--instrument-token",
+                token,
+                "--interval",
+                "minute",
+                "--from",
+                "2026-12-24",
+                "--to",
+                "2026-12-24",
+            ],
+            false,
+        );
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        let row: Vec<_> = text.lines().nth(1).unwrap().split_whitespace().collect();
+        assert_eq!(row[1..5], prices, "{token}: {text}");
+    }
+}
+
 const WRITE_CASES: &[(&[&str], &str, &str, &str)] = &[
     (
         &[
@@ -1073,9 +1113,9 @@ const WRITE_CASES: &[(&[&str], &str, &str, &str)] = &[
             "gtt",
             "place",
             "--condition-json",
-            "{}",
+            "{\"trigger_values\":[100]}",
             "--orders-json",
-            "[]",
+            "[{}]",
             "--confirm",
         ],
         "POST",
@@ -1091,9 +1131,9 @@ const WRITE_CASES: &[(&[&str], &str, &str, &str)] = &[
             "--type",
             "single",
             "--condition-json",
-            "{}",
+            "{\"trigger_values\":[100]}",
             "--orders-json",
-            "[]",
+            "[{}]",
             "--confirm",
         ],
         "PUT",
@@ -2234,9 +2274,9 @@ fn gtt_modify_preserves_stored_type_in_dry_runs_and_live_writes() {
             then.status(200).body(fixture("gtt_modify_order.json"));
         });
         let condition = if trigger_type.starts_with("trailing-") {
-            "{\"trailing_points\":[5]}"
+            "{\"trigger_values\":[100,120],\"trailing_points\":[5]}"
         } else {
-            "{}"
+            "{\"trigger_values\":[100,120]}"
         };
         let args = [
             "gtt",
@@ -2246,7 +2286,7 @@ fn gtt_modify_preserves_stored_type_in_dry_runs_and_live_writes() {
             "--condition-json",
             condition,
             "--orders-json",
-            "[]",
+            "[{},{}]",
         ];
         let dry = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
         assert_eq!(
@@ -2270,6 +2310,36 @@ fn gtt_modify_preserves_stored_type_in_dry_runs_and_live_writes() {
         read.assert_calls(2);
         write.assert_calls(1);
     }
+}
+
+#[test]
+fn gtt_place_refuses_a_missing_leg_even_with_confirm() {
+    let setup = Setup::new();
+    let write = setup.server.mock(|when, then| {
+        when.method(POST).path("/gtt/triggers");
+        then.status(200).body(fixture("gtt_place_order.json"));
+    });
+    for confirm in [&[][..], &["--confirm"]] {
+        let mut args = vec![
+            "gtt",
+            "place",
+            "--type",
+            "two-leg",
+            "--condition-json",
+            "{\"trigger_values\":[100,120]}",
+            "--orders-json",
+            "[{}]",
+        ];
+        args.extend(confirm);
+        let result = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
+        assert_eq!(result.status.code(), Some(1));
+        let body: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(
+            body["error"]["message"],
+            "a two-leg GTT needs 2 in condition.trigger_values and 2 in orders, got 2 and 1"
+        );
+    }
+    write.assert_calls(0);
 }
 
 #[test]

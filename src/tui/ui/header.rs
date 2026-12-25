@@ -168,11 +168,7 @@ fn status_line(
         return Line::default();
     };
 
-    let phase = match format::market_phase(now) {
-        // Equity derivatives trade past the cash close.
-        "closed" if format::exchange_session_open("NFO", now) => "F&O open",
-        phase => phase,
-    };
+    let phase = format::market_phase(now);
     let phase_style = match phase {
         "open" | "F&O open" => Style::default().fg(format::up()),
         "pre-open" => Style::default().fg(format::warning()),

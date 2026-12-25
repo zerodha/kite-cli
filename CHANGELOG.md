@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Explore `kite` without a Kite account with `kite --demo`. Every command answers from a small, fixed set of sample data served inside the process: profile, margins, holdings, positions, orders, trades, GTTs, alerts, mutual funds, quotes and a demo instrument master. It never contacts Kite, needs no config file, labels its output as demo data, and refuses every write. The terminal UI stays unavailable in demo mode because it needs a live ticker.
 - Choose a screener preset in the TUI's Movers pane with `Ctrl-P`. Press `p` or `Shift-P` to cycle through presets. The pane remembers your selection and keeps the current index universe.
 - See upcoming mainboard and SME IPOs in the TUI's IPO & Bids workspace. Select an upcoming IPO and press `Enter` to open its details on Zerodha.
 - See and change your watchlists with `kite watchlist`: `list`, `show`, `create`, `rename`, `delete`, `add` and `remove`. Changes are dry runs until you pass `--confirm`.
@@ -28,7 +29,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Cancelling several orders, or deleting several GTTs, in the TUI is faster. Each request started 100 ms after the reply to the one before; now they start 110 ms apart, or when the reply comes if that is later.
 - `kite doctor` checks your session and looks for a new release at the same time, and `kite market instruments` reads only the rows it prints.
 - `kite portfolio summary` is about three times faster: it asks for holdings, positions, orders and margins at once instead of one after another. Commands that make several requests share one connection instead of opening a new one for each.
-- The Windows installer finishes in about 1 second instead of 8 on Windows PowerShell, which spent most of the download redrawing its progress bar.
 
 ### Fixed
 

@@ -4,6 +4,7 @@ use super::panes::positions::position_identity;
 use super::{App, ChartTarget, PaneId};
 use crate::tui::candles::{CandleStore, Roll, SeriesKey};
 use crate::tui::data::{self, Candle, ChartInterval};
+use crate::tui::format;
 use crate::tui::pane_state::{ChartBinding, ChartPane};
 use kiteconnect::ticker::Tick;
 use std::time::SystemTime;
@@ -257,19 +258,30 @@ pub(in crate::tui::app) fn candle_tick_epoch(tick: &Tick, wall_epoch: u64) -> u6
     event_time.map_or(wall_epoch, u64::from)
 }
 
+/// Intraday candles count from the exchange's open, as Kite's do: 60-minute
+/// candles on NSE start at 09:15, 10:15 and so on. Daily candles start at
+/// midnight IST.
 pub(in crate::tui::app) fn candle_bucket(
     last_epoch: i64,
     tick_epoch: u64,
     interval: ChartInterval,
+    exchange: &str,
 ) -> Roll {
     let step = interval_secs(interval);
-    let tick_bucket = (tick_epoch + 19_800) / step;
-    let last_bucket =
-        (last_epoch + 19_800).div_euclid(i64::try_from(step).expect("chart interval fits i64"));
+    let from_open = if interval == ChartInterval::Day {
+        0
+    } else {
+        format::exchange_open(exchange).map_or(0, |open| open % step)
+    };
+    // Added to an epoch, this puts every candle start on a multiple of `step`.
+    let shift = 19_800 - from_open;
+    let tick_bucket = (tick_epoch + shift) / step;
+    let last_bucket = (last_epoch + i64::try_from(shift).expect("bucket shift fits i64"))
+        .div_euclid(i64::try_from(step).expect("chart interval fits i64"));
     match (i64::try_from(tick_bucket).expect("chart interval bucket fits i64")).cmp(&last_bucket) {
         std::cmp::Ordering::Less => Roll::Skip,
         std::cmp::Ordering::Equal => Roll::Extend,
-        std::cmp::Ordering::Greater => Roll::Open(tick_bucket * step - 19_800),
+        std::cmp::Ordering::Greater => Roll::Open(tick_bucket * step - shift),
     }
 }
 
@@ -314,23 +326,23 @@ mod tests {
         let bucket_start = 1_704_080_700u64;
         let last_epoch = 1_704_080_700;
         assert_eq!(
-            candle_bucket(last_epoch, bucket_start - 60, ChartInterval::M1),
+            candle_bucket(last_epoch, bucket_start - 60, ChartInterval::M1, "NSE"),
             Roll::Skip
         );
         assert_eq!(
-            candle_bucket(last_epoch, bucket_start + 30, ChartInterval::M1),
+            candle_bucket(last_epoch, bucket_start + 30, ChartInterval::M1, "NSE"),
             Roll::Extend
         );
         assert_eq!(
-            candle_bucket(last_epoch, bucket_start + 60, ChartInterval::M1),
+            candle_bucket(last_epoch, bucket_start + 60, ChartInterval::M1, "NSE"),
             Roll::Open(1_704_080_760)
         );
         assert_eq!(
-            candle_bucket(last_epoch, bucket_start + 60, ChartInterval::M5),
+            candle_bucket(last_epoch, bucket_start + 60, ChartInterval::M5, "NSE"),
             Roll::Extend
         );
         assert_eq!(
-            candle_bucket(last_epoch, bucket_start + 300, ChartInterval::M5),
+            candle_bucket(last_epoch, bucket_start + 300, ChartInterval::M5, "NSE"),
             Roll::Open(1_704_081_000)
         );
     }
@@ -341,17 +353,64 @@ mod tests {
         let last_epoch = 1_704_080_700;
         let same_day = 1_704_080_700u64;
         assert_eq!(
-            candle_bucket(last_epoch, same_day - 86_400, ChartInterval::Day),
+            candle_bucket(last_epoch, same_day - 86_400, ChartInterval::Day, "NSE"),
             Roll::Skip
         );
         assert_eq!(
-            candle_bucket(last_epoch, same_day, ChartInterval::Day),
+            candle_bucket(last_epoch, same_day, ChartInterval::Day, "NSE"),
             Roll::Extend
         );
         assert!(matches!(
-            candle_bucket(last_epoch, same_day + 86_400, ChartInterval::Day),
+            candle_bucket(last_epoch, same_day + 86_400, ChartInterval::Day, "NSE"),
             Roll::Open(_)
         ));
+    }
+
+    #[test]
+    fn candle_bucket_counts_hours_from_the_exchange_open() {
+        use super::{Roll, candle_bucket};
+        // 2024-01-01 in IST: 10:15 opens an NSE hour, 10:00 an MCX hour.
+        let nse_last = 1_704_084_300;
+        assert_eq!(
+            candle_bucket(nse_last, 1_704_084_299, ChartInterval::H1, "NSE"),
+            Roll::Skip,
+            "10:14:59 belongs to the 09:15 candle"
+        );
+        assert_eq!(
+            candle_bucket(nse_last, 1_704_087_000, ChartInterval::H1, "NSE"),
+            Roll::Extend,
+            "11:00 is inside the 10:15 candle"
+        );
+        assert_eq!(
+            candle_bucket(nse_last, 1_704_087_899, ChartInterval::H1, "NSE"),
+            Roll::Extend
+        );
+        assert_eq!(
+            candle_bucket(nse_last, 1_704_087_900, ChartInterval::H1, "NSE"),
+            Roll::Open(1_704_087_900),
+            "11:15 opens the next one"
+        );
+        assert_eq!(
+            candle_bucket(nse_last, 1_704_087_900, ChartInterval::H1, "NFO"),
+            Roll::Open(1_704_087_900)
+        );
+
+        let mcx_last = 1_704_083_400;
+        assert_eq!(
+            candle_bucket(mcx_last, 1_704_086_999, ChartInterval::H1, "MCX"),
+            Roll::Extend
+        );
+        assert_eq!(
+            candle_bucket(mcx_last, 1_704_087_000, ChartInterval::H1, "MCX"),
+            Roll::Open(1_704_087_000),
+            "MCX opens at 09:00, so its hours start on the hour"
+        );
+
+        assert_eq!(
+            candle_bucket(1_704_080_700, 1_704_167_100, ChartInterval::Day, "NSE"),
+            Roll::Open(1_704_133_800),
+            "a day still starts at midnight"
+        );
     }
 
     #[test]

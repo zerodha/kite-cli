@@ -771,6 +771,38 @@ mod chart_instance_tests {
     }
 
     #[test]
+    fn live_ticks_keep_hourly_candles_on_the_quarter_hour_like_kite() {
+        let mut app = test_app();
+        app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+            "NSE", "NSE", "INFY", INFY,
+        )])));
+        let hour = SeriesKey::new(INFY, ChartInterval::H1);
+        app.candles
+            .insert(hour, vec![bar("2026-07-07 09:15:00", 100.0)]);
+        let traded_at = |epoch, price| {
+            let mut tick = ltp_tick(INFY, price);
+            tick.last_trade_time = Some(epoch);
+            TickerEvent::Ticks(vec![tick])
+        };
+
+        app.on_ws(traded_at(1_783_398_600, 105.0)); // 10:00 IST
+        app.on_ws(traded_at(1_783_399_500, 106.0)); // 10:15 IST
+
+        let bars = app.candle_store().candles(hour).unwrap();
+        let starts: Vec<String> = bars
+            .iter()
+            .map(crate::tui::data::candle_timestamp)
+            .collect();
+        assert_eq!(starts, ["2026-07-07 09:15:00", "2026-07-07 10:15:00"]);
+        assert_eq!(
+            bars[0].close.to_bits(),
+            105.0_f64.to_bits(),
+            "10:00 is inside the 09:15 candle"
+        );
+        assert_eq!(bars[1].close.to_bits(), 106.0_f64.to_bits());
+    }
+
+    #[test]
     fn a_charts_memo_follows_its_own_series_generation() {
         let mut store = CandleStore::default();
         let five = SeriesKey::new(INFY, ChartInterval::M5);

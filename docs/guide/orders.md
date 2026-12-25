@@ -103,6 +103,8 @@ Rejected orders
 - `kite orders trades` — Lists all executed fills for today.
 - `kite orders trades --order-id <order_id>` — Lists executed fills for a specific order.
 
+Kite's API returns only today's orders and trades. For earlier days, download the tradebook as CSV or XLSX from [Console](https://support.zerodha.com/category/console/reports/articles/where-can-i-see-all-the-trades-i-ve-taken-for-a-particular-period), under **Reports → Tradebook**. One download covers up to 365 days.
+
 ## Place an order
 
 Required flags: `--exchange`, `--tradingsymbol`, `--transaction-type`, `--order-type`, `--quantity`, and `--product`.

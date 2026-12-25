@@ -78,14 +78,15 @@ impl App {
             .map_or(0, |inst| inst.instrument_token)
     }
 
-    /// Finds the instrument of each GTT, so that the pane can show its live price.
-    /// Uses the symbol, as the modify ticket does: an exchange can give the token of an
-    /// expired contract to another one.
+    /// Finds the instrument of each active GTT, so that the pane can show its live price.
+    /// An exchange can give the token of an expired contract to another one, so this looks
+    /// up the symbol, as the modify ticket does, and leaves out a GTT that has ended.
     pub(in crate::tui::app) fn link_gtts(&mut self) {
         self.gtt_tokens = self
             .gtts
             .iter()
             .flatten()
+            .filter(|gtt| gtt.status == "active")
             .map(|gtt| {
                 let condition = &gtt.condition;
                 let token = self.resolve_token(&condition.exchange, &condition.tradingsymbol);
@@ -437,6 +438,14 @@ mod tests {
 
             app.set_workspace(Preset::Invest);
             assert!(subscribed(&app).is_empty(), "the pane is off screen");
+
+            app.set_workspace(Preset::Orders);
+            app.on_ws(TickerEvent::Ticks(vec![ltp_tick(INFY, 1405.0)]));
+            let mut ended = app.gtts.clone().unwrap();
+            ended[0].status = "triggered".into();
+            app.on_event(AppEvent::Data(DataEvent::Gtts(Ok(ended))));
+            assert!(subscribed(&app).is_empty(), "the GTT has ended");
+            assert!(!row(&app).contains("1,405.00"), "{}", row(&app));
         }
     }
 

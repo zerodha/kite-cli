@@ -1,5 +1,5 @@
 use super::super::modals::cancellation::batch_review_lines;
-use super::super::{App, Modal, Side, ToastLevel};
+use super::super::{App, Modal, PRODUCTS, Side, ToastLevel};
 use crate::tui::data::{self, Gtt};
 use crate::tui::ticket::{ConfirmState, PendingAction, tick_price};
 use crossterm::event::{KeyCode, KeyEvent};
@@ -185,7 +185,19 @@ impl App {
         };
         let token = self.resolve_token(&gtt.condition.exchange, &gtt.condition.tradingsymbol);
 
-        let product = (!order.product.is_empty()).then_some(order.product.as_str());
+        // The ticket holds one product for every leg, so it cannot edit a GTT
+        // whose legs differ or use a product it does not know.
+        let product = order.product.as_str();
+        if !PRODUCTS.contains(&product) || gtt.orders.iter().any(|leg| leg.product != product) {
+            self.toast(
+                ToastLevel::Error,
+                format!(
+                    "GTT {} has products the TUI cannot edit; modify it on Kite Web",
+                    gtt.id
+                ),
+            );
+            return;
+        }
 
         let is_oco = gtt.orders.len() >= 2 && gtt.condition.trigger_values.len() >= 2;
         let stoploss = if is_oco { side.oco_stoploss_index() } else { 0 };
@@ -201,7 +213,7 @@ impl App {
             gtt.condition.tradingsymbol.clone(),
             token,
             quantity,
-            product,
+            Some(product),
             Some(first.price),
             gtt.condition.trigger_values.get(stoploss).copied(),
             Some(gtt.id),
@@ -316,7 +328,7 @@ mod tests {
     use crate::tui::data::{DataEvent, Gtt};
     use crate::tui::event::AppEvent;
     use crate::tui::instruments::InstrumentStore;
-    use crate::tui::ticket::{PendingAction, gtt_wire_form};
+    use crate::tui::ticket::{PendingAction, TicketField, build_confirm, gtt_wire_form};
     use crossterm::event::{KeyCode, KeyEvent};
     use kiteconnect::ticker::TickerEvent;
     use std::sync::Arc;
@@ -356,55 +368,82 @@ mod tests {
         assert_eq!(gtts_order(&gtts, GttSort::Type), vec![0, 2, 1]);
     }
 
-    #[test]
-    fn gtt_modify_clamps_leg_to_delivery_product() {
-        use super::super::super::PRODUCTS;
-        use crate::tui::ticket::TicketKind;
-        let mut app = test_app();
-        app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
-            "NFO",
-            "NFO-OPT",
-            "NIFTY24JUL24000CE",
-            1001,
-        )])));
+    /// An active GTT to sell INFY with one leg for each of `products`.
+    fn sell_gtt(exchange: &str, products: &[&str]) -> Gtt {
+        let mut row = gtt(42, "", "active", "INFY", "single");
+        row.condition.exchange = exchange.into();
+        row.condition.last_price = 1100.0;
+        row.condition.trigger_values = vec![1000.0, 1150.0];
+        row.condition.trigger_values.truncate(products.len());
+        if products.len() == 2 {
+            row.trigger_type = "two-leg".into();
+        }
+        row.orders = products
+            .iter()
+            .zip([990.0, 1150.0])
+            .map(|(product, price)| {
+                let mut leg = crate::tui::data::test_models::gtt_order();
+                leg.exchange = exchange.into();
+                leg.tradingsymbol = "INFY".into();
+                leg.transaction_type = "SELL".into();
+                leg.quantity = 50.0;
+                leg.price = price;
+                leg.product = (*product).into();
+                leg
+            })
+            .collect();
+        row
+    }
 
-        let gtt = {
-            let mut row = crate::tui::data::test_models::gtt();
-            row.id = 42;
-            row.trigger_type = "single".into();
-            row.status = "active".into();
-            row.created_at = (String::new()).replace(' ', "T").parse().ok();
-            row.condition = {
-                let mut row = crate::tui::data::test_models::gtt_condition();
-                row.exchange = "NFO".into();
-                row.tradingsymbol = "NIFTY24JUL24000CE".into();
-                row.trigger_values = vec![100.0];
-                row.last_price = 95.0;
-                row.trailing_points = Vec::new();
-                row
-            };
-            row.orders = vec![{
-                let mut row = crate::tui::data::test_models::gtt_order();
-                row.transaction_type = "BUY".into();
-                row.quantity = 50.0;
-                row.price = 90.0;
-                row.product = "MIS".into();
-                row
-            }];
-            row
-        };
-        app.open_gtt_modify(&gtt);
-        let Some(Modal::Ticket(state)) = app.modals.last() else {
-            panic!("open_gtt_modify must push a GTT ticket modal");
-        };
-        assert!(
-            matches!(&state.kind, TicketKind::Gtt { modify: Some(42) }),
-            "ticket must be a modify of the original GTT"
-        );
-        assert_eq!(
-            PRODUCTS[state.product], "NRML",
-            "a GTT modify must clamp an intraday leg product to the exchange delivery product"
-        );
+    #[test]
+    fn editing_a_gtt_trigger_keeps_its_product() {
+        for (exchange, segment, product) in [
+            ("NSE", "NSE", "MTF"),
+            ("NSE", "NSE", "CNC"),
+            ("NFO", "NFO-OPT", "NRML"),
+            ("NFO", "NFO-OPT", "MIS"),
+        ] {
+            for legs in [1, 2] {
+                let mut app = test_app();
+                app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+                    exchange, segment, "INFY", 1001,
+                )])));
+                app.open_gtt_modify(&sell_gtt(exchange, &vec![product; legs]));
+                let Some(Modal::Ticket(state)) = app.modals.last_mut() else {
+                    panic!("{exchange} {product}: the ticket opens");
+                };
+                state.trigger = "1010".into();
+                assert!(!state.visible_fields().contains(&TicketField::Product));
+                let confirm = build_confirm(state, Some(1100.0), 0).unwrap();
+                assert!(matches!(
+                    confirm.action,
+                    PendingAction::ModifyGtt { trigger_id: 42, .. }
+                ));
+                let (_, _, orders) = gtt_wire_form(&confirm.action);
+                assert_eq!(orders.as_array().map(Vec::len), Some(legs));
+                for order in orders.as_array().unwrap() {
+                    assert_eq!(order["product"], product, "{exchange}, {legs} legs");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_gtt_with_products_the_ticket_cannot_hold_is_not_opened() {
+        for products in [&["CNC", "MTF"][..], &["CO"], &[""]] {
+            let mut app = test_app();
+            app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+                "NSE", "NSE", "INFY", 1001,
+            )])));
+            app.open_gtt_modify(&sell_gtt("NSE", products));
+            assert!(app.modals.is_empty(), "{products:?}");
+            assert!(
+                app.toasts()
+                    .iter()
+                    .any(|toast| toast.text.contains("modify it on Kite Web")),
+                "{products:?}"
+            );
+        }
     }
 
     #[test]

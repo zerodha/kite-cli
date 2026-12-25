@@ -191,6 +191,36 @@ async fn an_mtf_only_holding_seeds_its_own_product_and_quantity() {
     }
 }
 
+#[tokio::test]
+async fn a_new_equity_gtt_can_change_a_remembered_product() {
+    use super::test_support::{master_inst, open_ticket_state};
+    use crate::tui::instruments::InstrumentStore;
+    use crate::tui::ticket::TicketField;
+    let mut app = test_app();
+    app.instruments = Some(std::sync::Arc::new(InstrumentStore::new(vec![
+        master_inst("BSE", "BSE", "INFY", 500_209),
+    ])));
+    app.default_product = Some(super::product_label_index("MTF"));
+    app.open_gtt_ticket(
+        super::Side::Buy,
+        "BSE".into(),
+        "INFY".into(),
+        500_209,
+        1,
+        None,
+        None,
+        None,
+        None,
+    );
+    assert_eq!(super::PRODUCTS[open_ticket_state(&app).product], "MTF");
+
+    if let Some(Modal::Ticket(ticket)) = app.modals.last_mut() {
+        ticket.focus_field(TicketField::Product);
+    }
+    app.on_key(char_key_code(KeyCode::Right));
+    assert_eq!(super::PRODUCTS[open_ticket_state(&app).product], "CNC");
+}
+
 #[test]
 fn an_unavailable_watchlist_catalog_never_implies_a_missing_name() {
     let state = crate::tui::marketwatch::State::remote(None, "AB1234".into(), None);

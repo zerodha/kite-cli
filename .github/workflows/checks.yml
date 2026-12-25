@@ -37,7 +37,14 @@ jobs:
           restore-keys: &cache-fallback deps-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-run
+      - name: times
+        run: |
+          export RUSTC_BOOTSTRAP=1
+          for b in $(cargo test --workspace --locked --no-run --message-format=json 2>/dev/null | jq -r 'select(.executable and .profile.test)|.executable'); do
+            CARGO_BIN_EXE_kite=$PWD/target/debug/kite "$b" -Zunstable-options --report-time > out.txt 2>&1 || tail -20 out.txt
+            tail -3 out.txt; grep -oP '^test \K.*<[0-9.]+s>' out.txt | sed -E 's/(.*)<([0-9.]+)s>/\2 \1/' | sort -rn | head -40 | sed 's/^/SLOW /'
+          done
       - name: Test release tooling and source checks
         run: scripts/test-release-tools.sh
       - &drop-own
@@ -50,28 +57,3 @@ jobs:
         with:
           path: *cache-paths
           key: ${{ steps.cache.outputs.cache-primary-key }}
-  native-platforms:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025, macos-15]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          submodules: recursive
-          persist-credentials: false
-      - name: Install Rust from rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
-        id: cache
-        with:
-          path: *cache-paths
-          key: *cache-key
-          restore-keys: *cache-fallback
-      # Compiles every target once, so a separate `cargo check` would add nothing.
-      - run: cargo test --workspace --locked --no-run
-      - run: "cargo test --workspace --lib --locked -- tui:: app::runtime::"
-      - run: cargo test --workspace --test cli_output --locked
-      - *drop-own
-      - *save

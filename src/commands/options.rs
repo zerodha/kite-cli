@@ -17,6 +17,9 @@ use std::{
 
 /// The most instruments one quote request takes.
 const MAX_QUOTES: usize = 500;
+/// The most bytes of instruments in the URL. Kite answered HTTP 400 at 14.7 KB,
+/// which 478 long contract names reach. Headers count towards that limit too.
+const MAX_QUERY: usize = 12_000;
 /// Strikes quoted past each side of the window while watching, so that a move
 /// in spot rarely needs a second request.
 const SPARE_STRIKES: usize = 5;
@@ -121,13 +124,36 @@ fn around(at: usize, reach: usize, strikes: usize) -> Range<usize> {
 /// The strikes to quote along with spot. Before the first snapshot spot is
 /// unknown, so this is the whole chain, or the middle of one too long for a
 /// single request.
-fn strikes_to_quote(atm: Option<usize>, width: usize, strikes: usize) -> Range<usize> {
+fn strikes_to_quote(atm: Option<usize>, width: usize, rows: &[OptionRow]) -> Range<usize> {
     if let Some(atm) = atm {
-        return around(atm, width + SPARE_STRIKES, strikes);
+        return around(atm, width + SPARE_STRIKES, rows.len());
     }
-    let most = (MAX_QUOTES - 1) / 2;
-    let start = strikes.saturating_sub(most) / 2;
-    start..(start + most).min(strikes)
+    let cost = |row: &OptionRow| {
+        legs(std::slice::from_ref(row)).fold((0, 0), |(count, bytes), leg| {
+            let name: usize = url::form_urlencoded::byte_serialize(key(leg).as_bytes())
+                .map(str::len)
+                .sum();
+            (count + 1, bytes + "&i=".len() + name)
+        })
+    };
+    let (mut count, mut bytes) = rows
+        .iter()
+        .map(cost)
+        .fold((1, 0), |total, row| (total.0 + row.0, total.1 + row.1));
+    let mut asked = 0..rows.len();
+    while count > MAX_QUOTES || bytes > MAX_QUERY {
+        let dropped = if asked.start <= rows.len() - asked.end {
+            asked.start += 1;
+            asked.start - 1
+        } else {
+            asked.end -= 1;
+            asked.end
+        };
+        let row = cost(&rows[dropped]);
+        count -= row.0;
+        bytes -= row.1;
+    }
+    asked
 }
 
 fn legs(rows: &[OptionRow]) -> impl Iterator<Item = &OptionLeg> {
@@ -142,7 +168,7 @@ async fn snapshot(
     seen: &mut Seen,
 ) -> Result<Value> {
     let (quotes, spot, atm, shown) = loop {
-        let asked = strikes_to_quote(seen.atm, width, chain.rows.len());
+        let asked = strikes_to_quote(seen.atm, width, &chain.rows);
         let mut keys = vec![spot_key.to_string()];
         keys.extend(legs(&chain.rows[asked.clone()]).map(key));
         let refs: Vec<_> = keys.iter().map(String::as_str).collect();
@@ -276,17 +302,51 @@ fn view(value: &Value, doc: &mut Doc) {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_QUOTES, strikes_to_quote};
+    use super::{MAX_QUERY, MAX_QUOTES, OptionLeg, OptionRow, key, legs, strikes_to_quote};
+
+    fn chain(strikes: u32, symbol: &str) -> Vec<OptionRow> {
+        let leg = |strike: u32, kind| OptionLeg {
+            instrument_token: strike,
+            tradingsymbol: format!("{symbol}{}{kind}", 10_000 + strike),
+            exchange: "NFO".into(),
+            lot_size: 1,
+            tick_size: 0.05,
+        };
+        (0..strikes)
+            .map(|strike| OptionRow {
+                strike: f64::from(strike),
+                call: Some(leg(strike, "CE")),
+                put: Some(leg(strike, "PE")),
+            })
+            .collect()
+    }
 
     #[test]
-    fn the_first_request_quotes_all_it_can_and_later_ones_only_the_window() {
-        assert_eq!(strikes_to_quote(None, 10, 190), 0..190);
-        let long = strikes_to_quote(None, 10, 268);
-        assert_eq!(long, 9..258);
-        assert!(long.len() * 2 < MAX_QUOTES);
+    fn the_first_request_takes_all_that_fits_around_the_middle() {
+        assert_eq!(
+            strikes_to_quote(None, 10, &chain(190, "NIFTY26DEC")),
+            0..190
+        );
 
-        assert_eq!(strikes_to_quote(Some(100), 10, 190), 85..116);
-        assert_eq!(strikes_to_quote(Some(3), 10, 190), 0..19);
-        assert_eq!(strikes_to_quote(Some(189), 25, 190), 159..190);
+        // Short names reach the count limit first, and long ones the URL limit.
+        let short = strikes_to_quote(None, 10, &chain(268, "X"));
+        assert_eq!(short, 10..259);
+        assert!(short.len() * 2 < MAX_QUOTES);
+
+        let long = chain(239, "NIFTYNXT5026DEC");
+        let asked = strikes_to_quote(None, 10, &long);
+        assert_eq!(asked.start, 239 - asked.end);
+        let query: usize = legs(&long[asked])
+            .map(|leg| "&i=".len() + key(leg).replace(':', "%3A").len())
+            .sum();
+        assert!((MAX_QUERY - 200..=MAX_QUERY).contains(&query), "{query}");
+    }
+
+    #[test]
+    fn later_requests_take_only_the_strikes_near_the_last_spot() {
+        let rows = chain(190, "NIFTY26DEC");
+        assert_eq!(strikes_to_quote(Some(100), 10, &rows), 85..116);
+        assert_eq!(strikes_to_quote(Some(3), 10, &rows), 0..19);
+        assert_eq!(strikes_to_quote(Some(189), 25, &rows), 159..190);
     }
 }

@@ -20,6 +20,26 @@ cargo install --locked --path .
 
 Source builds require an API root, API key, and WebSocket ticker URL. You can supply these via environment variables, `config.json`, or build-time variables. See [Configuration — Environment variables](configuration.md#environment-variables) for the full list and precedence rules.
 
+## Try it without an account
+
+`kite --demo` answers from a small, fixed set of sample data served by the process itself: profile, margins, holdings, positions, orders, trades, GTTs, alerts, mutual funds, quotes and a demo instrument master. It never contacts Kite, needs no config file, and cannot place an order.
+
+```bash
+kite --demo portfolio holdings
+kite --demo market quote NSE:INFY
+kite --demo orders list
+kite --demo --json portfolio positions
+```
+
+- Demo output says so: a `DEMO DATA` line sits above every table, and `--json` output carries `"demo": true` on object payloads.
+- Writes stay read-only. A write command still prints its dry run, and `--confirm` is refused.
+- `kite --demo auth login`, `kite --demo auth logout` and `kite --demo tui` are refused: there is no session to sign in to, and no live ticker to stream.
+- The terminal UI is not available in demo mode. Sign in for the real workspace.
+
+Anything that reads your account or live prices needs a session: quotes, historical candles, orders, positions, holdings, margins, GTTs, alerts, watchlists and the TUI all call the Kite Connect API, which authorises every request with your API key and access token. The MIT licence does not change that, because the account is what the API authenticates.
+
+Contributors need no account to build or test: `cargo test --workspace` runs against `httpmock` servers and the fixtures in `mock_responses/`. See [CONTRIBUTING](../../CONTRIBUTING.md).
+
 ## Sign in
 
 You can sign in either directly inside the terminal UI or from the shell (both share the same saved session):

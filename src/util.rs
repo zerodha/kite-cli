@@ -156,6 +156,7 @@ fn flag(field: OrderField) -> &'static str {
         OrderField::Trigger => "--trigger-price",
         OrderField::Protection => "--market-protection 0",
         OrderField::Legs => "--iceberg-legs",
+        OrderField::Disclosed => "--disclosed-quantity",
     }
 }
 
@@ -163,14 +164,19 @@ pub(crate) fn order_error(issue: &OrderIssue) -> anyhow::Error {
     anyhow::Error::msg(issue.message(flag(issue.field)))
 }
 
+fn check_validity_ttl(validity: Option<&str>, ttl: Option<i64>) -> Result<()> {
+    if ttl.is_some() && validity != Some("TTL") {
+        bail!("--validity-ttl requires --validity TTL");
+    }
+    Ok(())
+}
+
 /// Checks that depend on more than one flag, which clap cannot express.
 ///
 /// # Errors
 /// Returns an error if the flags describe an order Kite cannot accept as written.
 pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
-    if args.validity_ttl.is_some() && args.validity.as_deref() != Some("TTL") {
-        bail!("--validity-ttl requires --validity TTL");
-    }
+    check_validity_ttl(args.validity.as_deref(), args.validity_ttl)?;
     if args.variety != "iceberg" && (args.iceberg_legs.is_some() || args.iceberg_quantity.is_some())
     {
         bail!("--iceberg-legs and --iceberg-quantity require --variety iceberg");
@@ -182,6 +188,7 @@ pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
 /// # Errors
 /// Returns an error if the flags describe a change Kite cannot accept as written.
 pub fn validate_order_modify(args: &OrderModifyArgs) -> Result<()> {
+    check_validity_ttl(args.validity.as_deref(), args.validity_ttl)?;
     if args.market_protection == Some(0)
         && !matches!(args.order_type.as_deref(), Some("MARKET" | "SL-M"))
     {
@@ -293,7 +300,7 @@ pub fn read_json_array(input: &JsonArrayInput) -> Result<Value> {
 }
 
 /// # Errors
-/// Returns an error if the JSON sources, payload shapes, or trailing parameters are invalid.
+/// Returns an error if the JSON sources, payload shapes, leg counts, or trailing parameters are invalid.
 pub fn gtt_payload(args: &GttWriteArgs) -> Result<(Value, Value)> {
     let mut condition = read_one_json(
         args.condition_json.as_deref(),
@@ -311,11 +318,8 @@ pub fn gtt_payload(args: &GttWriteArgs) -> Result<(Value, Value)> {
     if !orders.is_array() {
         bail!("orders must be a JSON array");
     }
-    let trailing = args
-        .trigger_type
-        .as_deref()
-        .unwrap_or("single")
-        .starts_with("trailing-");
+    let trigger_type = args.trigger_type.as_deref().unwrap_or("single");
+    let trailing = trigger_type.starts_with("trailing-");
     if let Some(points) = args.trailing_points {
         if !trailing {
             bail!("--trailing-points requires --type trailing-single or trailing-two-leg");
@@ -343,7 +347,26 @@ pub fn gtt_payload(args: &GttWriteArgs) -> Result<(Value, Value)> {
     } else if object.get("trailing_points").is_some() {
         bail!("condition.trailing_points requires a trailing GTT type");
     }
+    check_gtt_legs(trigger_type, &condition, &orders)?;
     Ok((condition, orders))
+}
+
+/// Each leg of a GTT is one trigger value and the order it places.
+fn check_gtt_legs(trigger_type: &str, condition: &Value, orders: &Value) -> Result<()> {
+    let legs = if trigger_type.ends_with("two-leg") {
+        2
+    } else {
+        1
+    };
+    let count = |value: &Value| value.as_array().map_or(0, Vec::len);
+    let triggers = count(&condition["trigger_values"]);
+    let orders = count(orders);
+    if triggers != legs || orders != legs {
+        bail!(
+            "a {trigger_type} GTT needs {legs} in condition.trigger_values and {legs} in orders, got {triggers} and {orders}"
+        );
+    }
+    Ok(())
 }
 
 /// # Errors
@@ -574,6 +597,38 @@ mod tests {
     }
 
     #[test]
+    fn disclosed_quantity_is_unavailable_on_equity_derivatives() {
+        let parse = |exchange, extra| {
+            let input = format!(
+                "kite orders place --exchange {exchange} --tradingsymbol TEST \
+                 --transaction-type BUY --product MIS --quantity 100 \
+                 --order-type LIMIT --price 100 {extra}"
+            );
+            let Some(Commands::Orders {
+                command: OrdersCommands::Place(args),
+            }) = Cli::try_parse_from(input.split_whitespace())
+                .unwrap()
+                .command
+            else {
+                panic!("expected orders place")
+            };
+            validate_order_place(&args)
+        };
+        for exchange in ["NFO", "bfo"] {
+            let err = parse(exchange, "--disclosed-quantity 25").unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "--disclosed-quantity is not supported on NFO or BFO"
+            );
+            parse(exchange, "").unwrap();
+            parse(exchange, "--disclosed-quantity 0").unwrap();
+        }
+        for exchange in ["NSE", "BSE", "CDS", "BCD", "MCX"] {
+            parse(exchange, "--disclosed-quantity 25").unwrap();
+        }
+    }
+
+    #[test]
     fn order_flags_that_contradict_each_other_are_refused() {
         for (extra, message) in [
             (
@@ -678,6 +733,33 @@ mod tests {
     }
 
     #[test]
+    fn a_disclosed_quantity_past_the_order_quantity_is_refused() {
+        let validate = |disclosed: &str| {
+            let input = format!(
+                "kite orders place --exchange NSE --tradingsymbol INFY \
+                 --transaction-type BUY --product CNC --quantity 100 \
+                 --order-type LIMIT --price 1500 --disclosed-quantity {disclosed}"
+            );
+            let Some(Commands::Orders {
+                command: OrdersCommands::Place(args),
+            }) = Cli::try_parse_from(input.split_whitespace())
+                .unwrap()
+                .command
+            else {
+                panic!("expected orders place")
+            };
+            validate_order_place(&args).map_err(|error| error.to_string())
+        };
+        assert_eq!(
+            validate("101"),
+            Err("--disclosed-quantity cannot be more than the order quantity".to_string())
+        );
+        for disclosed in ["0", "10", "100"] {
+            assert_eq!(validate(disclosed), Ok(()), "{disclosed}");
+        }
+    }
+
+    #[test]
     fn order_changes_kite_cannot_accept_are_refused() {
         for (extra, message) in [
             ("--price 0", Some("--price must be greater than 0")),
@@ -705,10 +787,30 @@ mod tests {
                 "--order-type LIMIT --price 100 --market-protection 0",
                 Some("--market-protection 0 needs --order-type MARKET"),
             ),
+            (
+                "--quantity 10 --disclosed-quantity 11",
+                Some("--disclosed-quantity cannot be more than the order quantity"),
+            ),
+            ("--quantity 10 --disclosed-quantity 10", None),
+            ("--disclosed-quantity 500", None),
             ("--quantity 2 --price 1490", None),
             ("--order-type MARKET --price 0 --market-protection=-1", None),
             ("--order-type MARKET --market-protection 0", None),
             ("--order-type LIMIT --price 99 --trigger-price 0", None),
+            (
+                "--validity-ttl 5",
+                Some("--validity-ttl requires --validity TTL"),
+            ),
+            (
+                "--validity DAY --validity-ttl 5",
+                Some("--validity-ttl requires --validity TTL"),
+            ),
+            (
+                "--validity IOC --validity-ttl 5",
+                Some("--validity-ttl requires --validity TTL"),
+            ),
+            ("--validity TTL --validity-ttl 5", None),
+            ("--validity ttl --validity-ttl 5", None),
         ] {
             let args = "kite orders modify --order-id 1"
                 .split_whitespace()
@@ -788,15 +890,19 @@ mod tests {
     }
 
     fn gtt_args(trigger_type: &str, trailing_points: Option<f64>) -> GttWriteArgs {
+        let (triggers, orders) = if trigger_type.ends_with("two-leg") {
+            ("[100,120]", "[{},{}]")
+        } else {
+            ("[100]", "[{}]")
+        };
         GttWriteArgs {
             trigger_type: Some(trigger_type.to_string()),
             trailing_points,
-            condition_json: Some(
-                r#"{"exchange":"NSE","tradingsymbol":"INFY","trigger_values":[100],"last_price":110}"#
-                    .to_string(),
-            ),
+            condition_json: Some(format!(
+                r#"{{"exchange":"NSE","tradingsymbol":"INFY","trigger_values":{triggers},"last_price":110}}"#
+            )),
             condition_file: None,
-            orders_json: Some("[]".to_string()),
+            orders_json: Some(orders.to_string()),
             orders_file: None,
             confirm: ConfirmArgs {
                 dry_run: true,
@@ -844,6 +950,82 @@ mod tests {
         assert!(gtt_payload(&gtt_args("trailing-single", Some(0.0))).is_err());
         assert!(gtt_payload(&gtt_args("single", Some(2.0))).is_err());
     }
+
+    #[test]
+    fn gtt_needs_one_trigger_and_one_order_per_leg() {
+        for (trigger_type, points) in [
+            ("single", None),
+            ("two-leg", None),
+            ("trailing-single", Some(2.0)),
+            ("trailing-two-leg", Some(2.0)),
+        ] {
+            assert!(
+                gtt_payload(&gtt_args(trigger_type, points)).is_ok(),
+                "{trigger_type}"
+            );
+        }
+        for (trigger_type, points, condition, orders, got) in [
+            ("single", None, "{}", "[]", "0 and 0"),
+            (
+                "single",
+                None,
+                r#"{"trigger_values":100}"#,
+                "[{}]",
+                "0 and 1",
+            ),
+            (
+                "single",
+                None,
+                r#"{"trigger_values":[100,120]}"#,
+                "[{}]",
+                "2 and 1",
+            ),
+            (
+                "two-leg",
+                None,
+                r#"{"trigger_values":[100,120]}"#,
+                "[{}]",
+                "2 and 1",
+            ),
+            (
+                "two-leg",
+                None,
+                r#"{"trigger_values":[100]}"#,
+                "[{},{}]",
+                "1 and 2",
+            ),
+            (
+                "trailing-single",
+                Some(2.0),
+                r#"{"trigger_values":[100]}"#,
+                "[]",
+                "1 and 0",
+            ),
+            (
+                "trailing-two-leg",
+                Some(2.0),
+                r#"{"trigger_values":[100]}"#,
+                "[{}]",
+                "1 and 1",
+            ),
+        ] {
+            let legs = if trigger_type.ends_with("two-leg") {
+                2
+            } else {
+                1
+            };
+            let mut args = gtt_args(trigger_type, points);
+            args.condition_json = Some(condition.to_string());
+            args.orders_json = Some(orders.to_string());
+            assert_eq!(
+                gtt_payload(&args).unwrap_err().to_string(),
+                format!(
+                    "a {trigger_type} GTT needs {legs} in condition.trigger_values and {legs} in orders, got {got}"
+                )
+            );
+        }
+    }
+
     #[test]
     fn dry_runs_redact_every_secret_without_changing_the_request() {
         use kiteconnect::{Body, Request};

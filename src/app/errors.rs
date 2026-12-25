@@ -41,6 +41,38 @@ pub fn write_outcome_unknown(error: &Error) -> bool {
     }
 }
 
+/// Whether Kite refused a sell because the holdings are not authorised at CDSL.
+///
+/// The status alone is not enough: Kite may ask for another step with a 428.
+#[must_use]
+pub fn needs_cdsl_authorisation(err: &anyhow::Error) -> bool {
+    matches!(
+        err.downcast_ref::<Error>(),
+        Some(Error::Api(ApiError { status: 428, message, .. })) if message.contains("CDSL")
+    )
+}
+
+/// Rewrites the Markdown links Kite puts in some messages, `[text](url)`, as
+/// `text: url`, for output that does not render Markdown.
+#[must_use]
+pub fn plain_links(message: &str) -> String {
+    let mut out = String::with_capacity(message.len());
+    let mut rest = message;
+    while let Some(middle) = rest.find("](http") {
+        let (before, after) = (&rest[..middle], &rest[middle + 2..]);
+        let (Some(open), Some(close)) = (before.rfind('['), after.find(')')) else {
+            break;
+        };
+        out.push_str(&before[..open]);
+        out.push_str(&before[open + 1..]);
+        out.push_str(": ");
+        out.push_str(&after[..close]);
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Puts the unknown-outcome note in front of a message that shows only the
 /// Kite error, and so would otherwise drop it.
 #[must_use]
@@ -164,6 +196,48 @@ mod tests {
             "kite API error InputException (HTTP 400): bad request"
         ));
         assert!(!is_auth_error_text("retrying after 403ms backoff"));
+    }
+
+    #[test]
+    fn markdown_links_become_plain_text() {
+        for (message, plain) in [
+            (
+                "Authorise shares. [Learn more](https://zrd.sh/cdsl-tpin)",
+                "Authorise shares. Learn more: https://zrd.sh/cdsl-tpin",
+            ),
+            (
+                "[A](https://a.test), then [B](http://b.test).",
+                "A: https://a.test, then B: http://b.test.",
+            ),
+            ("Quantity [1] (max 5)", "Quantity [1] (max 5)"),
+            ("[x](not a link)", "[x](not a link)"),
+            ("[open](https://a.test", "[open](https://a.test"),
+            ("no bracket](https://a.test)", "no bracket](https://a.test)"),
+        ] {
+            assert_eq!(super::plain_links(message), plain);
+        }
+    }
+
+    #[test]
+    fn only_a_428_about_cdsl_needs_authorisation() {
+        use kiteconnect::error::{ApiError, ErrorKind};
+        for (status, message, needed) in [
+            (428, "10 shares need to be authorised at CDSL", true),
+            (428, "Accept the risk disclosure first", false),
+            (400, "CDSL is down for maintenance", false),
+        ] {
+            let error = anyhow::Error::from(kiteconnect::Error::Api(ApiError::new(
+                ErrorKind::Input,
+                message,
+                status,
+                None,
+            )));
+            assert_eq!(
+                super::needs_cdsl_authorisation(&error),
+                needed,
+                "{status} {message}"
+            );
+        }
     }
 
     use super::transport_error_summary;

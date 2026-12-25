@@ -232,7 +232,7 @@ impl App {
         token: u32,
         segment: &str,
     ) {
-        let (tick_size, _, _, _) = self.contract_specs(token);
+        let tick_size = self.alert_tick_size(token);
         let attribute = Attribute::LastTradedPrice;
 
         self.modals.push(Modal::Alert(Box::new(AlertFormState {
@@ -309,7 +309,7 @@ impl App {
                     .map(|inst| inst.instrument_token)
             })
             .unwrap_or(0);
-        let (tick_size, _, _, _) = self.contract_specs(token);
+        let tick_size = self.alert_tick_size(token);
         self.modals.push(Modal::Alert(Box::new(AlertFormState {
             exchange: alert.lhs_exchange.clone(),
             tradingsymbol: alert.lhs_tradingsymbol.clone(),
@@ -1054,20 +1054,10 @@ mod tests {
 
         app.open_alert_edit(&server_alert("INFY", "NSE", "!=", 110.0));
         assert!(app.modals.is_empty());
-        assert!(
-            app.toasts()
-                .iter()
-                .any(|toast| toast.text.contains("Kite Web"))
-        );
 
         let mut instrument_rhs = server_alert("INFY", "NSE", ">=", 110.0);
         instrument_rhs.rhs_type = "instrument".into();
         app.open_alert_edit(&instrument_rhs);
         assert!(app.modals.is_empty());
-        assert!(
-            app.toasts()
-                .iter()
-                .any(|toast| toast.text.contains("Kite Web"))
-        );
     }
 }

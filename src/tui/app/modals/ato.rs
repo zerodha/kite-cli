@@ -278,6 +278,16 @@ impl App {
             form.fail(FormIssue::at(AlertFormFocus::Basket, message));
             return;
         };
+        if !alerts::ato_products(&item.exchange).contains(&params.product.as_str()) {
+            let message = format!(
+                "{} is saved with {}, which this form does not offer on {}; reorder, duplicate or remove it, or edit it on Kite Web",
+                item.label(),
+                params.product,
+                item.exchange
+            );
+            form.fail(FormIssue::at(AlertFormFocus::Basket, message));
+            return;
+        }
         let params = params.clone();
         let (exchange, tradingsymbol, token) = (
             item.exchange.clone(),
@@ -285,7 +295,7 @@ impl App {
             item.instrument_token,
         );
         form.issue = None;
-        let Some((tick_size, lot_size, freeze_quantity, _)) = self.modify_specs(token) else {
+        let Some((tick_size, lot_size, freeze_quantity, _)) = self.order_specs(token) else {
             return;
         };
         let products = alerts::ato_products(&exchange);
@@ -344,8 +354,11 @@ impl App {
             self.toast(ToastLevel::Error, "indices are not tradable");
             return;
         }
-        let (tick_size, lot_size, freeze_quantity, _) =
-            self.contract_specs(instrument.instrument_token);
+        let Some((tick_size, lot_size, freeze_quantity, _)) =
+            self.order_specs(instrument.instrument_token)
+        else {
+            return;
+        };
         let ltp = self.live_ltp(instrument.instrument_token);
         self.modals.push(Modal::AtoItem(Box::new(AtoItemFormState {
             exchange: instrument.exchange.clone(),
@@ -697,6 +710,57 @@ mod tests {
         assert_eq!(state.draft.len(), 2, "a read-only order can be duplicated");
     }
 
+    #[test]
+    fn a_new_basket_order_needs_the_contracts_exact_tick_and_lot() {
+        let mut app = test_app();
+        app.open_ato_item_new(&master_inst("NFO", "NFO-OPT", "TESTSYM", 12_345));
+        assert!(app.modals.is_empty(), "opened on a guessed tick and lot");
+        assert!(
+            app.toasts()
+                .iter()
+                .any(|toast| toast.text.contains("tick and lot sizes"))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_saved_product_its_exchange_does_not_offer_is_never_replaced() {
+        for (exchange, product) in [("NFO", "CNC"), ("NSE", "NRML")] {
+            let mut app = test_app();
+            app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+                exchange, exchange, "HELD", 3_693_569,
+            )])));
+            let mut alert = ato_alert();
+            let mut item = basket_item(1, "HELD", 1);
+            item.exchange = exchange.into();
+            item.params["product"] = product.into();
+            alert.basket = Some({
+                let mut row = crate::tui::data::test_models::basket();
+                row.items = vec![item];
+                row
+            });
+            app.open_alert_edit(&alert);
+            for _ in 0..4 {
+                app.on_key(char_key_code(KeyCode::Tab));
+            }
+
+            app.on_key(char_key('e'));
+            if matches!(app.modals.last(), Some(Modal::AtoItem(_))) {
+                app.on_key(char_key_code(KeyCode::Enter));
+            }
+            let Some(Modal::Alert(state)) = app.modals.last() else {
+                panic!("{exchange}: the alert form is on top");
+            };
+            let saved = state.draft.items()[0].editable().unwrap();
+            assert_eq!(saved.product, product, "{exchange}: the product changed");
+            assert!(state.draft.is_unchanged());
+            assert!(
+                issue_message(state).is_some_and(|err| err.contains(product)),
+                "{exchange}: the refusal must say why: {:?}",
+                state.issue
+            );
+        }
+    }
+
     #[tokio::test]
     async fn a_basket_order_offers_only_the_products_its_exchange_allows() {
         for (exchange, segment, default, refused) in [
@@ -706,6 +770,7 @@ mod tests {
             ("BSE", "BSE", "CNC", "NRML"),
         ] {
             let mut app = test_app();
+            app.list_contracts_for_test(&[(exchange, "TESTSYM", 12_345)]);
             app.open_ato_item_new(&master_inst(exchange, segment, "TESTSYM", 12_345));
             let Some(Modal::AtoItem(item)) = app.modals.last() else {
                 panic!("{exchange}: the item editor must open");

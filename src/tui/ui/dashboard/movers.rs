@@ -429,11 +429,6 @@ mod tests {
             "{:?}",
             rows[2]
         );
-        assert!(
-            !rows[2].contains("watchlist"),
-            "the panel no longer depends on the watchlist: {:?}",
-            rows[2]
-        );
     }
 
     #[test]

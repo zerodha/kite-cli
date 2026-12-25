@@ -30,12 +30,10 @@ impl App {
         gtt_seed_trigger(ltp, percent, tick_size)
     }
 
-    pub(in crate::tui::app) fn contract_specs(
-        &self,
-        token: u32,
-    ) -> (f64, u32, Option<u32>, Option<u32>) {
+    /// The tick an alert's level steps by. Orders need the exact one: use `order_specs`.
+    pub(in crate::tui::app) fn alert_tick_size(&self, token: u32) -> f64 {
         self.known_contract_specs(token)
-            .unwrap_or((0.05, 1, None, None))
+            .map_or(0.05, |(tick_size, ..)| tick_size)
     }
 
     fn known_contract_specs(&self, token: u32) -> Option<(f64, u32, Option<u32>, Option<u32>)> {
@@ -62,7 +60,9 @@ impl App {
             .then(|| format!("{}:{}", instrument.exchange, instrument.name))
     }
 
-    pub(in crate::tui::app) fn modify_specs(
+    /// The contract's exact tick, lot and quantity limits. Without them it says why, and
+    /// no order form may open.
+    pub(in crate::tui::app) fn order_specs(
         &mut self,
         token: u32,
     ) -> Option<(f64, u32, Option<u32>, Option<u32>)> {
@@ -72,8 +72,10 @@ impl App {
                 ToastLevel::Info,
                 if self.instruments.is_some() {
                     "instrument is missing from the loaded master; exact tick and lot sizes are unavailable"
+                } else if self.instruments_error.is_some() {
+                    "instrument details did not load; an order needs the exact tick and lot sizes. Press Ctrl-R to retry"
                 } else {
-                    "instrument details are not loaded; Modify needs the exact tick and lot sizes"
+                    "instrument details are still loading; an order needs the exact tick and lot sizes. Try again shortly"
                 },
             );
         }
@@ -92,8 +94,11 @@ impl App {
         if self.trading_disabled() {
             return;
         }
-        let (tick_size, lot_size, freeze_qty, max_order_qty) =
-            self.contract_specs(instrument_token);
+        let Some((tick_size, lot_size, freeze_qty, max_order_qty)) =
+            self.order_specs(instrument_token)
+        else {
+            return;
+        };
         let ltp = self
             .ticks
             .get(&instrument_token)
@@ -241,7 +246,7 @@ impl App {
             return;
         }
         let Some((tick_size, lot_size, freeze_qty, max_order_qty)) =
-            self.modify_specs(order.instrument_token)
+            self.order_specs(order.instrument_token)
         else {
             return;
         };
@@ -337,11 +342,9 @@ impl App {
         if self.trading_disabled() {
             return;
         }
-        let specs = match modify {
-            Some(_) => self.modify_specs(instrument_token),
-            None => Some(self.contract_specs(instrument_token)),
-        };
-        let Some((tick_size, lot_size, freeze_qty, max_order_qty)) = specs else {
+        let Some((tick_size, lot_size, freeze_qty, max_order_qty)) =
+            self.order_specs(instrument_token)
+        else {
             return;
         };
         let ltp = self.live_ltp(instrument_token);
@@ -544,6 +547,62 @@ mod tests {
     }
 
     #[test]
+    fn a_new_ticket_before_the_master_loads_is_refused_not_guessed() {
+        let open: [fn(&mut App); 2] = [
+            |app| {
+                app.open_ticket(
+                    Side::Buy,
+                    "CDS".to_string(),
+                    "USDINR26SEPFUT".to_string(),
+                    7001,
+                    0,
+                    Some("NRML"),
+                );
+            },
+            |app| {
+                app.open_gtt_ticket(
+                    Side::Buy,
+                    "CDS".to_string(),
+                    "USDINR26SEPFUT".to_string(),
+                    7001,
+                    0,
+                    Some("NRML"),
+                    None,
+                    None,
+                    None,
+                );
+            },
+        ];
+        for open in open {
+            let mut app = test_app();
+            assert!(app.instruments.is_none());
+            open(&mut app);
+            assert!(refused_for_specs(&app), "opened on a guessed tick and lot");
+
+            let mut future = master_inst("CDS", "CDS-FUT", "USDINR26SEPFUT", 7001);
+            future.tick_size = 0.0025;
+            future.lot_size = 1000;
+            future.freeze_quantity = Some(10_000);
+            app.on_data(DataEvent::Instruments(Ok(Arc::new(InstrumentStore::new(
+                vec![future],
+            )))));
+            open(&mut app);
+            let Some(Modal::Ticket(state)) = app.modals.last() else {
+                panic!("the ticket opens once the master is loaded");
+            };
+            assert_eq!(
+                (
+                    state.tick_size,
+                    state.lot_size,
+                    state.freeze_quantity,
+                    state.qty.as_str()
+                ),
+                (0.0025, 1000, Some(10_000), "1000")
+            );
+        }
+    }
+
+    #[test]
     fn a_gtt_modify_without_the_contracts_tick_is_refused() {
         let mut app = test_app();
         app.on_data(DataEvent::Instruments(Err("master download failed".into())));
@@ -570,8 +629,7 @@ mod tests {
             Some(1490.0),
             None,
         );
-        assert!(matches!(app.modals.last(), Some(Modal::Ticket(_))));
-        app.modals.clear();
+        assert!(app.modals.is_empty(), "a new GTT opened on a guessed tick");
 
         app.on_data(cds_master());
         open_cds_gtt_modify(&mut app);

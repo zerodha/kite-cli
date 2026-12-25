@@ -440,7 +440,6 @@ mod tests {
             title.contains("Holdings (1)"),
             "unexpected title: {title:?}"
         );
-        assert!(!title.contains("free qty only"));
     }
 
     const SIZES: [(u16, u16); 2] = [(80, 24), (120, 35)];

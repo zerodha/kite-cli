@@ -99,8 +99,8 @@ fn trigger_quote_spans(trigger: &AlertTrigger, budget: u16) -> Vec<Span<'static>
     let Some(quote) = crate::tui::data::trigger_quote(trigger) else {
         return vec![Span::styled("no quote recorded", format::dim())];
     };
-    let mut segments: Vec<(String, Style)> =
-        vec![(format::price(quote.last_price), format::bold())];
+    let price = |value| format::exchange_price(value, &quote.exchange);
+    let mut segments: Vec<(String, Style)> = vec![(price(quote.last_price), format::bold())];
     if crate::tui::data::trigger_placed_orders(trigger) {
         segments.push((
             "orders placed".to_string(),
@@ -108,16 +108,16 @@ fn trigger_quote_spans(trigger: &AlertTrigger, budget: u16) -> Vec<Span<'static>
         ));
     }
     segments.push((
-        format::signed_price(quote.net_change),
+        format::signed_exchange_price(quote.net_change, &quote.exchange),
         format::change_style(quote.net_change),
     ));
     segments.push((
         format!(
             "O {} H {} L {} C {}",
-            format::price(quote.ohlc.open),
-            format::price(quote.ohlc.high),
-            format::price(quote.ohlc.low),
-            format::price(quote.ohlc.close),
+            price(quote.ohlc.open),
+            price(quote.ohlc.high),
+            price(quote.ohlc.low),
+            price(quote.ohlc.close),
         ),
         format::dim(),
     ));

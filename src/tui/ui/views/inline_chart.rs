@@ -116,7 +116,11 @@ pub(super) fn draw_chart_panel(
     frame.render_widget(block, area);
     let token = target.instrument_token;
     let series = chart.indicator_series(token, app.candle_store());
-    if let Some(hit) = chart::draw_chart(frame, inner, chart_request(app, chart, token, &series)) {
+    if let Some(hit) = chart::draw_chart(
+        frame,
+        inner,
+        chart_request(app, chart, token, &target.exchange, &series),
+    ) {
         hits.push_chart(chart.id(), hit);
     }
 }
@@ -125,11 +129,13 @@ pub(super) fn chart_request<'a>(
     app: &'a App,
     chart: &'a ChartPane,
     token: u32,
+    exchange: &'a str,
     series: &'a indicators::Series,
 ) -> chart::ChartRequest<'a> {
     let key = chart.key_for(token);
     chart::ChartRequest {
         token,
+        exchange,
         candles: app.candle_store().candles(key),
         cursor: chart.cursor(),
         hover: chart.hover_for(token).map(|hover| chart::HoverAnchor {

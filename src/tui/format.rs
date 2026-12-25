@@ -40,9 +40,17 @@ pub fn price(value: f64) -> String {
     )
 }
 
-/// A price on `exchange`. CDS and BCD quote to four decimals.
+/// How many decimals a price on `exchange` has. CDS and BCD quote to four.
+pub fn price_decimals(exchange: &str) -> usize {
+    if matches!(exchange, "CDS" | "BCD") {
+        4
+    } else {
+        2
+    }
+}
+
 pub fn exchange_price(value: f64, exchange: &str) -> String {
-    if !matches!(exchange, "CDS" | "BCD") {
+    if price_decimals(exchange) == 2 {
         return price(value);
     }
     let fixed = format!("{:.4}", value.abs());

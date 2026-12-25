@@ -24,7 +24,7 @@ impl App {
                 let today = today_ist();
                 if today != self.instrument_master_day {
                     self.instrument_master_day = today;
-                    data::spawn_load_instruments(self.uuid.clone(), self.events_tx.clone());
+                    data::spawn_load_instruments(self.uuid.clone(), None, self.events_tx.clone());
                 }
             }
 

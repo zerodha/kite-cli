@@ -26,6 +26,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The TUI sends far fewer requests to Kite. It refreshes the books on screen when an order changes and once a minute otherwise, and less often while you are away or the market is closed. Orders and positions were fetched every 5 seconds. While live prices are disconnected, they still are.
 - The TUI header names a book that could not be refreshed, and hides the available funds when they are out of date.
 - TUI chart requests start at least 400 ms apart, to stay under Kite's historical data limit.
+- `kite options chain` no longer waits a second before it shows prices. It reads spot and the contracts in one request instead of two.
+- The TUI opens at once. It used to show nothing until Kite answered, for up to 15 seconds on a bad connection.
+- Cancelling several orders, or deleting several GTTs, in the TUI is faster. Each request started 100 ms after the reply to the one before; now they start 110 ms apart, or when the reply comes if that is later.
+- `kite doctor` checks your session and looks for a new release at the same time, and `kite market instruments` reads only the rows it prints.
 - `kite portfolio summary` is about three times faster: it asks for holdings, positions, orders and margins at once instead of one after another. Commands that make several requests share one connection instead of opening a new one for each.
 
 ### Fixed

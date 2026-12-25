@@ -1,4 +1,3 @@
-use kiteconnect::Request;
 pub(crate) mod alerts;
 mod app;
 mod bids;
@@ -57,7 +56,7 @@ enum SessionExit {
 /// # Errors
 /// Returns an error if login, client setup, terminal setup, or the session fails.
 pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
-    if let Some(reason) = startup_login_reason(rt).await {
+    if let Some(reason) = startup_login_reason(rt) {
         login::run_login(rt, reason).await?;
     }
 
@@ -211,28 +210,17 @@ fn spawn_session_tasks(
     Ok(tasks)
 }
 
-async fn startup_login_reason(rt: &Runtime) -> Option<LoginReason> {
+/// Whether to log in before the session starts. This makes no request, so a slow
+/// connection cannot delay the first frame. A saved session that Kite rejects
+/// ends with [`SessionExit::Relogin`] on the first reply.
+fn startup_login_reason(rt: &Runtime) -> Option<LoginReason> {
     if !matches!(rt.resolve_credentials(), Ok(credentials) if credentials.access_token.is_some()) {
         return Some(LoginReason::FirstRun);
     }
     if !io::stdin().is_terminal() {
         return None;
     }
-    match rt.client() {
-        Ok(client) => is_auth_expired(&client)
-            .await
-            .then_some(LoginReason::Expired),
-        Err(_) => Some(LoginReason::FirstRun),
-    }
-}
-
-async fn is_auth_expired(client: &KiteConnect) -> bool {
-    matches!(client.call(Request::get("/user/profile/full")).raw().await,
-        Err(err) if is_auth_error(&err))
-}
-
-fn is_auth_error(err: &kiteconnect::Error) -> bool {
-    err.is_session_expired()
+    rt.client().is_err().then_some(LoginReason::FirstRun)
 }
 
 async fn event_loop<B: ratatui::backend::Backend>(
@@ -605,35 +593,5 @@ mod tests {
             .unwrap();
         assert!(matches!(exit, SessionExit::Relogin));
         std::fs::remove_dir_all(notes.parent().unwrap()).unwrap();
-    }
-
-    fn api_error(error_type: &str, http_status: u16) -> kiteconnect::Error {
-        kiteconnect::error::ApiError::new(error_type.into(), "boom", http_status, None).into()
-    }
-
-    #[test]
-    fn token_exception_is_an_auth_error() {
-        assert!(is_auth_error(&api_error("TokenException", 403)));
-    }
-
-    #[test]
-    fn plain_403_is_not_an_auth_error() {
-        assert!(!is_auth_error(&api_error("Forbidden", 403)));
-    }
-
-    #[test]
-    fn non_auth_api_error_is_not_an_auth_error() {
-        assert!(!is_auth_error(&api_error("InputException", 400)));
-        assert!(!is_auth_error(&api_error("GeneralException", 500)));
-    }
-
-    #[test]
-    fn non_api_error_is_not_an_auth_error() {
-        assert!(!is_auth_error(&kiteconnect::Error::Transport(Box::new(
-            reqwest::Client::new()
-                .get("invalid URL")
-                .build()
-                .unwrap_err()
-        ))));
     }
 }

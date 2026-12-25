@@ -68,6 +68,7 @@ fn print_to(
     stdout_term: Term,
     stderr_term: Term,
 ) -> Result<()> {
+    let writer = &mut io::BufWriter::with_capacity(64 * 1024, writer);
     match output {
         Output::None | Output::Failed => {}
         Output::Text(text, _) if json_mode => writeln!(writer, "{text}")?,
@@ -99,6 +100,7 @@ fn print_to(
             doc.write(writer, stdout_term, stderr, stderr_term)?;
         }
     }
+    writer.flush()?;
     Ok(())
 }
 
@@ -120,7 +122,7 @@ pub fn print_error(err: &anyhow::Error, json_mode: bool) {
         let mut doc = Doc::default();
         render::error(err, &mut doc);
         let _ = doc.write(
-            &mut io::stdout().lock(),
+            &mut io::sink(),
             Term::stdout(),
             &mut io::stderr().lock(),
             Term::stderr(),
@@ -177,6 +179,67 @@ mod tests {
             .unwrap();
             assert_eq!(bytes, expected.as_bytes());
         }
+    }
+
+    #[test]
+    fn buffered_stdout_keeps_stderr_warnings_in_document_order() {
+        let (mut reader, mut stderr) = io::pipe().unwrap();
+        let mut stdout = stderr.try_clone().unwrap();
+        print_to(
+            Output::text("text".into(), |_, doc| {
+                doc.line(vec!["before".into()]);
+                doc.warn("warning");
+                doc.line(vec!["after".into()]);
+                let mut table = render::Table::new(vec![
+                    render::Col::text("keep"),
+                    render::Col::text("hide").drop(1),
+                ]);
+                table.row(vec!["row".into(), "value".into()]);
+                doc.table(table);
+            }),
+            false,
+            &mut stdout,
+            &mut stderr,
+            Term {
+                width: Some(6),
+                ..Term::default()
+            },
+            Term::default(),
+        )
+        .unwrap();
+        drop(stdout);
+        drop(stderr);
+        assert_eq!(
+            io::read_to_string(&mut reader).unwrap(),
+            "before\nwarning: warning\nafter\nkeep\nrow\nhint: hidden hide; widen the terminal or use --json\n"
+        );
+    }
+
+    #[test]
+    fn short_output_returns_write_errors_on_flush() {
+        struct Fails;
+        impl Write for Fails {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::PermissionDenied.into())
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let error = print_to(
+            Output::text("short".into(), render::generic),
+            true,
+            &mut Fails,
+            &mut Vec::new(),
+            Term::default(),
+            Term::default(),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<io::Error>().unwrap().kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 
     #[test]

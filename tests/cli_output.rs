@@ -2530,6 +2530,42 @@ fn open_order_filter_includes_working_statuses() {
 }
 
 #[test]
+fn orders_that_execute_at_market_show_no_limit_price() {
+    let setup = Setup::new();
+    let order = |id: &str, order_type: &str, price: f64, filled: i64, average: f64| {
+        json!({
+            "order_id": id, "order_timestamp": "2026-12-24 10:00:00", "status": "OPEN",
+            "exchange": "NSE", "tradingsymbol": "INFY", "transaction_type": "SELL",
+            "product": "CNC", "order_type": order_type, "quantity": 2, "price": price,
+            "trigger_price": 1450.0, "filled_quantity": filled, "average_price": average,
+        })
+    };
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/orders");
+        then.status(200)
+            .json_body(json!({"status": "success", "data": [
+                order("1", "MARKET", 0.0, 0, 0.0),
+                order("2", "SL-M", 0.0, 0, 0.0),
+                order("3", "SL-M", 0.0, 1, 1449.5),
+                order("4", "SL", 1440.0, 0, 0.0),
+            ]}));
+    });
+    let output = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &["orders", "list"],
+        false,
+    );
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let prices: Vec<_> = text
+        .lines()
+        .skip(1)
+        .map(|line| line.split_whitespace().nth(7).unwrap())
+        .collect();
+    assert_eq!(prices, ["MKT", "MKT", "1,449.50", "1,440.00"], "{text}");
+}
+
+#[test]
 fn mixed_case_order_flags_send_canonical_values() {
     let setup = Setup::new();
     let result = setup.run(

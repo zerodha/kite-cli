@@ -43,6 +43,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Zooming the Overview's Indices pane shows its rows. It was empty.
 - `kite orders place` and the TUI order ticket refuse an SL order whose trigger is past its price, higher on a BUY or lower on a SELL, before sending it. Kite rejected these, and the dry run and the review had shown them as valid.
 - The installers refuse to install when `kite` (`kite.exe` on Windows) in the install directory is itself a directory. They used to put the program inside it and report success.
+- `wl RENAME` in capitals in the TUI command palette offers the space before the new name, as `wl rename` does.
+- Clicking `>` in a TUI form, such as the TTL minutes of an order ticket, moves to the next value. Only the space before it worked.
+- The selected-alert panel in the TUI shows the `… N more` line when an alert places more than 5 orders. The line was cut off.
 
 ### Security
 

@@ -29,6 +29,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite doctor` checks your session and looks for a new release at the same time, and `kite market instruments` reads only the rows it prints.
 - `kite portfolio summary` is about three times faster: it asks for holdings, positions, orders and margins at once instead of one after another. Commands that make several requests share one connection instead of opening a new one for each.
 - The TUI asks Kite for IPOs, applications and other bids only when the Bids pane is on screen, and only for the section you open. It used to load every section at the start of each session.
+- The Windows installer finishes in about 1 second instead of 8 on Windows PowerShell, which spent most of the download redrawing its progress bar.
 
 ### Fixed
 

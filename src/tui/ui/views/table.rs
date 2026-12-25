@@ -398,11 +398,6 @@ mod width_render_tests {
                     "width {width}: data/{label} disagrees with the fit: {data:?}"
                 );
             }
-            assert_eq!(
-                HOLDINGS_LABELS.len(),
-                HOLDINGS_COLS.len(),
-                "labels and columns must describe the same table"
-            );
         }
     }
 

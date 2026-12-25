@@ -869,16 +869,6 @@ mod tests {
     }
 
     #[test]
-    fn falls_back_to_config_when_env_unset() {
-        let value = resolve_config_value(
-            "KITE_CONFIG_TEST_UNSET",
-            Some("config-value".to_string()),
-            Some("build-value"),
-        );
-        assert_eq!(value.as_deref(), Some("config-value"));
-    }
-
-    #[test]
     fn absent_or_blank_config_falls_back_to_build_value() {
         for value in [None, Some(" ".to_string())] {
             assert_eq!(

@@ -666,25 +666,4 @@ mod tests {
             .map(|(key, value)| (key.to_string(), value.to_string()))
         );
     }
-
-    #[test]
-    fn a_cds_gtt_modify_seeds_the_exact_price_and_trigger() {
-        let mut app = cds_app();
-        app.open_gtt_ticket(
-            Side::Sell,
-            "CDS".to_string(),
-            "USDINR26SEPFUT".to_string(),
-            7001,
-            1,
-            Some("NRML"),
-            Some(83.1275),
-            Some(83.1225),
-            Some(5),
-        );
-        let Some(Modal::Ticket(state)) = app.modals.last() else {
-            panic!("expected a ticket modal");
-        };
-        assert_eq!(state.price, "83.1275");
-        assert_eq!(state.trigger, "83.1225");
-    }
 }

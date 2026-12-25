@@ -28,7 +28,33 @@ pub enum Roll {
 struct Series {
     candles: Vec<Candle>,
     generation: u64,
+    /// The day's volume at the last tick, which the next one is counted from.
     last_volume: Option<u64>,
+}
+
+impl Series {
+    /// Volume traded since the last tick, for a candle that tick is in or, when
+    /// `opens`, starts. The first total after loading only sets the baseline, as
+    /// the loaded candle has that volume already.
+    fn traded(&mut self, interval: ChartInterval, total: Option<u64>, opens: bool) -> u64 {
+        let total = total.filter(|&total| total > 0);
+        if opens {
+            let last = std::mem::replace(&mut self.last_volume, total);
+            return match (total, last) {
+                (Some(total), _) if interval == ChartInterval::Day => total,
+                (Some(total), Some(last)) => total.saturating_sub(last),
+                _ => 0,
+            };
+        }
+        let Some(total) = total else {
+            return 0;
+        };
+        let last = self.last_volume.get_or_insert(total);
+        // A total below the last one is stale, so it moves nothing.
+        let traded = total.saturating_sub(*last);
+        *last += traded;
+        traded
+    }
 }
 
 #[derive(Default)]
@@ -121,30 +147,23 @@ impl CandleStore {
                             ts - u64::try_from(last.date.timestamp())
                                 .expect("live candle timestamp is nonnegative"),
                         );
-                    series.candles.push(Candle::new(date, price));
+                    let mut candle = Candle::new(date, price);
+                    candle.volume = series.traded(key.interval, vol_cum, true);
+                    series.candles.push(candle);
                     if series.candles.len() > MAX_CANDLES {
                         let excess = series.candles.len() - MAX_CANDLES;
                         series.candles.drain(0..excess);
                     }
-                    series.last_volume = vol_cum;
                     series.generation = series.generation.wrapping_add(1);
                     touched = true;
                 }
                 Roll::Extend => {
+                    let traded = series.traded(key.interval, vol_cum, false);
                     if let Some(last) = series.candles.last_mut() {
                         last.close = price;
                         last.high = last.high.max(price);
                         last.low = last.low.min(price);
-                        if let Some(volume) = vol_cum.filter(|&total| total > 0) {
-                            // The historical bar already contains volume. Use the first
-                            // live total as a baseline, not as additional bar volume.
-                            let previous = series.last_volume.get_or_insert(volume);
-                            // A stale or zero total must not erase or double-count volume.
-                            if volume >= *previous {
-                                last.volume = last.volume.saturating_add(volume - *previous);
-                                *previous = volume;
-                            }
-                        }
+                        last.volume = last.volume.saturating_add(traded);
                     }
                     series.generation = series.generation.wrapping_add(1);
                     touched = true;
@@ -315,7 +334,7 @@ mod tests {
             .unwrap();
         assert_eq!(five.len(), 2, "the five-minute series opened a bucket");
         assert_eq!(five[1].close.to_bits(), 105.0_f64.to_bits());
-        assert_eq!(five[1].volume, 0, "a fresh bucket accrues from zero");
+        assert_eq!(five[1].volume, 0, "nothing says how much of 500 is new");
 
         let day = store
             .candles(SeriesKey::new(INFY, ChartInterval::Day))
@@ -323,6 +342,27 @@ mod tests {
         assert_eq!(day.len(), 1, "the daily series extended its bar");
         assert_eq!(day[0].close.to_bits(), 105.0_f64.to_bits());
         assert_eq!(day[0].high.to_bits(), 105.0_f64.to_bits());
+    }
+
+    #[test]
+    fn a_new_candle_counts_the_trade_that_opens_it() {
+        let mut store = stocked();
+        let mut fold = |total, roll: Roll| {
+            store.fold_tick(INFY, 105.0, Some(total), |_, _| roll.clone());
+            [ChartInterval::M5, ChartInterval::Day].map(|interval| {
+                let candles = store.candles(SeriesKey::new(INFY, interval)).unwrap();
+                candles.last().unwrap().volume
+            })
+        };
+        // Loaded candles start at 0 here, and 500 is only the baseline.
+        assert_eq!(fold(500, Roll::Extend), [0, 0]);
+        assert_eq!(fold(540, Roll::Extend), [40, 40]);
+        // The day's total is all a new daily candle's own.
+        assert_eq!(fold(600, Roll::Open(1_784_781_300)), [60, 600]);
+        assert_eq!(fold(610, Roll::Extend), [70, 610]);
+        // The next day's total starts again, below the last one.
+        assert_eq!(fold(30, Roll::Open(1_784_867_700)), [0, 30]);
+        assert_eq!(fold(45, Roll::Extend), [15, 45]);
     }
 
     #[test]

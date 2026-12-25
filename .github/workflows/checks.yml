@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Nothing here runs a debugger, and the kite crates are rebuilt on every run.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
 jobs:
   checks:
     runs-on: ubuntu-24.04
@@ -20,18 +25,31 @@ jobs:
           persist-credentials: false
       - name: Install Rust from rust-toolchain.toml
         run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+      - uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        id: cache
         with:
-          path: |
+          path: &cache-paths |
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          # Cargo.toml sets dependency features, which Cargo.lock does not record.
+          key: &cache-key deps-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
+          restore-keys: &cache-fallback deps-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Test release tooling and source checks
         run: scripts/test-release-tools.sh
+      - &drop-own
+        name: Keep only dependencies in the cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --package kite
+      - &save
+        uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: *cache-paths
+          key: ${{ steps.cache.outputs.cache-primary-key }}
   native-platforms:
     strategy:
       fail-fast: false
@@ -45,14 +63,15 @@ jobs:
           persist-credentials: false
       - name: Install Rust from rust-toolchain.toml
         run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+      - uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        id: cache
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo check --workspace --all-targets --locked
-      - run: "cargo test --lib tui:: --locked"
-      - run: "cargo test --lib app::runtime:: --locked"
-      - run: cargo test --test cli_output --locked
+          path: *cache-paths
+          key: *cache-key
+          restore-keys: *cache-fallback
+      # Compiles every target once, so a separate `cargo check` would add nothing.
+      - run: cargo test --workspace --locked --no-run
+      - run: "cargo test --workspace --lib --locked -- tui:: app::runtime::"
+      - run: cargo test --workspace --test cli_output --locked
+      - *drop-own
+      - *save

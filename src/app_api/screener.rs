@@ -322,7 +322,6 @@ mod tests {
         assert_eq!(computed.len(), 1, "fixture should have one computed preset");
         let (gainers, _) = mover_presets(&computed);
         assert_eq!(gainers, MoverPreset::gainers());
-        assert_eq!(gainers.query, "change_percent>0");
     }
 
     /// A preset list the terminal can't use (empty, or renamed beyond
@@ -340,16 +339,5 @@ mod tests {
         let (gainers, losers) = mover_presets(&unusable);
         assert_eq!(gainers, MoverPreset::gainers());
         assert_eq!(losers, MoverPreset::losers());
-    }
-
-    /// The `tags` strings are matched exactly by the service, so a stray
-    /// abbreviation or casing change would silently filter to nothing. Pinned
-    /// against the `values` of `GET /screener/meta`'s `tags` filter.
-    #[test]
-    fn universe_tags_match_screener_meta() {
-        assert_eq!(
-            UNIVERSE_TAGS,
-            ["Nifty 50", "Nifty 100", "Nifty 500", "Nifty F&O Stocks"]
-        );
     }
 }

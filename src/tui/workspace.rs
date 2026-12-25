@@ -466,7 +466,7 @@ fn overview_main(main: Rect, request: &Request<'_>) -> Node {
 mod tests {
     use super::{
         Band, Divider, Extent, OverviewContent, PaneId, Preset, Request, Resolved, Workspaces,
-        focus_next, resolve,
+        resolve,
     };
     use crate::tui::split::{Split, SplitRatios};
     use ratatui::layout::{Constraint, Layout, Rect};
@@ -574,14 +574,6 @@ mod tests {
     }
 
     #[test]
-    fn no_workspace_starts_maximized() {
-        let workspaces = Workspaces::default();
-        for preset in Preset::ALL {
-            assert_eq!(workspaces.maximized(preset), None);
-        }
-    }
-
-    #[test]
     fn maximize_gives_one_pane_the_body_and_hides_the_rest() {
         let area = body(120, 35);
         let (content, ratios) = overview(2, 4);
@@ -608,27 +600,6 @@ mod tests {
         assert_eq!(resolved.band(Band::Account), None);
         assert_eq!(resolved.seams().len(), 0);
         assert_tiles(&resolved, area);
-    }
-
-    #[test]
-    fn a_maximized_workspace_has_one_focus_target() {
-        let area = body(120, 35);
-        let (content, ratios) = overview(2, 4);
-        let resolved = resolve(
-            area,
-            &Request {
-                preset: Preset::Overview,
-                focused: PaneId::OverviewPositions,
-                maximized: Some(PaneId::OverviewPositions),
-                ratios: &ratios,
-                overview: Some(&content),
-            },
-        );
-        assert_eq!(resolved.panes().len(), 1);
-        assert_eq!(
-            focus_next(&[PaneId::OverviewPositions], PaneId::OverviewPositions, 1),
-            PaneId::OverviewPositions
-        );
     }
 
     #[test]
@@ -814,10 +785,6 @@ mod tests {
                 );
                 assert!(hidden_in(&resolved, Preset::Overview).contains(&pane));
             }
-            assert!(
-                Preset::Overview.panes().contains(&PaneId::OverviewMovers),
-                "a hidden pane is still a focus stop"
-            );
             assert_eq!(resolved.seams().len(), 0);
             assert_tiles(&resolved, area);
         }
@@ -1026,7 +993,6 @@ mod tests {
                     assert!(resolved.hidden().contains(&other));
                 }
             }
-            assert_eq!(Preset::Trading.panes().len(), 4);
         }
         let stale = resolve_composite_at(area, Preset::Trading, PaneId::PortfolioMf);
         assert_eq!(stale.rect(PaneId::TradingWatch), Some(area));

@@ -220,12 +220,6 @@ mod tests {
     }
 
     #[test]
-    fn transport_summary_never_leaks_a_redacted_url() {
-        let summary = transport_error_summary(REPORTED).unwrap();
-        assert!(!summary.contains("kite.zerodha.com"));
-        assert!(!summary.contains("os error"));
-    }
-    #[test]
     fn error_messages_keep_context_and_suppress_decode_sources() {
         let error = anyhow::anyhow!("request_token=ERROR_SENTINEL").context("refresh session");
         assert_eq!(

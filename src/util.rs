@@ -168,6 +168,11 @@ pub(crate) fn order_error(issue: &OrderIssue) -> anyhow::Error {
 /// # Errors
 /// Returns an error if the flags describe an order Kite cannot accept as written.
 pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
+    if matches!(args.exchange.as_str(), "NFO" | "BFO")
+        && args.disclosed_quantity.is_some_and(|qty| qty > 0)
+    {
+        bail!("--disclosed-quantity is not supported on NFO or BFO");
+    }
     if args.validity_ttl.is_some() && args.validity.as_deref() != Some("TTL") {
         bail!("--validity-ttl requires --validity TTL");
     }
@@ -570,6 +575,38 @@ mod tests {
                 None,
                 "trigger {trigger}"
             );
+        }
+    }
+
+    #[test]
+    fn disclosed_quantity_is_unavailable_on_equity_derivatives() {
+        let parse = |exchange, extra| {
+            let input = format!(
+                "kite orders place --exchange {exchange} --tradingsymbol TEST \
+                 --transaction-type BUY --product MIS --quantity 100 \
+                 --order-type LIMIT --price 100 {extra}"
+            );
+            let Some(Commands::Orders {
+                command: OrdersCommands::Place(args),
+            }) = Cli::try_parse_from(input.split_whitespace())
+                .unwrap()
+                .command
+            else {
+                panic!("expected orders place")
+            };
+            validate_order_place(&args)
+        };
+        for exchange in ["NFO", "bfo"] {
+            let err = parse(exchange, "--disclosed-quantity 25").unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "--disclosed-quantity is not supported on NFO or BFO"
+            );
+            parse(exchange, "").unwrap();
+            parse(exchange, "--disclosed-quantity 0").unwrap();
+        }
+        for exchange in ["NSE", "BSE", "CDS", "BCD", "MCX"] {
+            parse(exchange, "--disclosed-quantity 25").unwrap();
         }
     }
 

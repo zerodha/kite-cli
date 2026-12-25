@@ -120,6 +120,7 @@ Required flags: `--exchange`, `--tradingsymbol`, `--transaction-type`, `--order-
 
 **Parameter validation rules:**
 - Prices must be finite and non-negative.
+- NFO and BFO do not support [disclosed quantity](https://support.zerodha.com/category/trading-and-markets/general-kite/others-kite/articles/what-is-disclosed-quantity-feature-and-how-to-use-it). Omit `--disclosed-quantity` or set it to `0` on these exchanges.
 - `--quantity` must be a positive integer.
 - `LIMIT` and `SL` orders need a positive `--price`. `SL` and `SL-M` orders need a positive `--trigger-price`.
 - An `SL` order's `--trigger-price` cannot be higher than its `--price` on a `BUY`, or lower than it on a `SELL`, because Kite rejects it. The TUI order ticket refuses the same orders, including an open order modified into `SL`.

@@ -2884,6 +2884,10 @@ fn order_dry_runs_refuse_flags_that_contradict_each_other() {
             "error: --trigger-price must be greater than 0 for SL and SL-M orders\n",
         ),
         (
+            vec!["--disclosed-quantity", "2"],
+            "error: --disclosed-quantity cannot be more than the order quantity\n",
+        ),
+        (
             vec!["--validity-ttl", "5"],
             "error: --validity-ttl requires --validity TTL\n",
         ),

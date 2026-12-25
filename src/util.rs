@@ -156,6 +156,7 @@ fn flag(field: OrderField) -> &'static str {
         OrderField::Trigger => "--trigger-price",
         OrderField::Protection => "--market-protection 0",
         OrderField::Legs => "--iceberg-legs",
+        OrderField::Disclosed => "--disclosed-quantity",
     }
 }
 
@@ -700,6 +701,33 @@ mod tests {
     }
 
     #[test]
+    fn a_disclosed_quantity_past_the_order_quantity_is_refused() {
+        let validate = |disclosed: &str| {
+            let input = format!(
+                "kite orders place --exchange NSE --tradingsymbol INFY \
+                 --transaction-type BUY --product CNC --quantity 100 \
+                 --order-type LIMIT --price 1500 --disclosed-quantity {disclosed}"
+            );
+            let Some(Commands::Orders {
+                command: OrdersCommands::Place(args),
+            }) = Cli::try_parse_from(input.split_whitespace())
+                .unwrap()
+                .command
+            else {
+                panic!("expected orders place")
+            };
+            validate_order_place(&args).map_err(|error| error.to_string())
+        };
+        assert_eq!(
+            validate("101"),
+            Err("--disclosed-quantity cannot be more than the order quantity".to_string())
+        );
+        for disclosed in ["0", "10", "100"] {
+            assert_eq!(validate(disclosed), Ok(()), "{disclosed}");
+        }
+    }
+
+    #[test]
     fn order_changes_kite_cannot_accept_are_refused() {
         for (extra, message) in [
             ("--price 0", Some("--price must be greater than 0")),
@@ -727,6 +755,12 @@ mod tests {
                 "--order-type LIMIT --price 100 --market-protection 0",
                 Some("--market-protection 0 needs --order-type MARKET"),
             ),
+            (
+                "--quantity 10 --disclosed-quantity 11",
+                Some("--disclosed-quantity cannot be more than the order quantity"),
+            ),
+            ("--quantity 10 --disclosed-quantity 10", None),
+            ("--disclosed-quantity 500", None),
             ("--quantity 2 --price 1490", None),
             ("--order-type MARKET --price 0 --market-protection=-1", None),
             ("--order-type MARKET --market-protection 0", None),

@@ -1610,6 +1610,7 @@ fn ticket_issue(issue: &OrderIssue) -> TicketIssue {
         OrderField::Trigger => (TicketField::Trigger, "trigger price"),
         OrderField::Protection => (TicketField::OrderType, "no market protection"),
         OrderField::Legs => (TicketField::Legs, "iceberg legs"),
+        OrderField::Disclosed => (TicketField::Quantity, "disclosed quantity"),
     };
     FormIssue::at(field, issue.message(name))
 }

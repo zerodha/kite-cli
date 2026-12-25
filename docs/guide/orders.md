@@ -121,6 +121,7 @@ Required flags: `--exchange`, `--tradingsymbol`, `--transaction-type`, `--order-
 **Parameter validation rules:**
 - Prices must be finite and non-negative.
 - `--quantity` must be a positive integer.
+- `--disclosed-quantity` cannot be more than `--quantity`. On `orders modify` it is checked only when `--quantity` is passed too.
 - `LIMIT` and `SL` orders need a positive `--price`. `SL` and `SL-M` orders need a positive `--trigger-price`.
 - An `SL` order's `--trigger-price` cannot be higher than its `--price` on a `BUY`, or lower than it on a `SELL`, because Kite rejects it. The TUI order ticket refuses the same orders, including an open order modified into `SL`.
 - Iceberg legs (`--iceberg-legs`) must be between `2` and `50`. `--variety iceberg` needs `--iceberg-legs`, and the iceberg flags need `--variety iceberg`. Without `--iceberg-quantity`, the CLI sends what Kite web does: the quantity split across the legs, rounded up to whole lots of the instrument.

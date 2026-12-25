@@ -98,6 +98,7 @@ try {
         if ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) {
             throw "Refusing to replace a reparse point: $targetPath"
         }
+        if ($existing.PSIsContainer) { throw "Install target is a directory: $targetPath" }
     }
     $stagedPath = Join-Path $InstallDir ('.kite-install-' + [guid]::NewGuid() + '.exe')
     Copy-Item -LiteralPath $extractedBinary -Destination $stagedPath

@@ -381,26 +381,38 @@ impl TicketState {
             && orders::may_omit_protection(exchange, variety, self.order_type)
     }
 
+    /// The products to choose from. An existing order or GTT keeps its own.
+    pub fn product_choices(&self) -> &'static [&'static str] {
+        if self.modify.is_some() || matches!(self.kind, TicketKind::Gtt { modify: Some(_) }) {
+            &[]
+        } else if self.is_gtt() {
+            allowed_gtt_products(&self.exchange)
+        } else {
+            allowed_products(&self.exchange)
+        }
+    }
+
     pub fn visible_fields(&self) -> Vec<TicketField> {
         use TicketField as F;
         if self.is_auction() {
             return vec![F::Quantity, F::Price];
         }
         if self.is_gtt() {
-            let mut fields = if self.gtt_oco {
-                vec![
-                    F::Side,
-                    F::GttType,
-                    F::Quantity,
-                    F::Price,
-                    F::Trigger,
-                    F::TargetQuantity,
-                    F::TargetPrice,
-                    F::TargetTrigger,
-                ]
-            } else {
-                vec![F::Quantity, F::Side, F::GttType, F::Price, F::Trigger]
-            };
+            let mut fields = Vec::new();
+            if !self.gtt_oco {
+                fields.push(F::Quantity);
+            }
+            fields.extend([F::Side, F::GttType]);
+            if self.product_choices().len() > 1 {
+                fields.push(F::Product);
+            }
+            if self.gtt_oco {
+                fields.push(F::Quantity);
+            }
+            fields.extend([F::Price, F::Trigger]);
+            if self.gtt_oco {
+                fields.extend([F::TargetQuantity, F::TargetPrice, F::TargetTrigger]);
+            }
             if self.side == Side::Sell {
                 fields.push(F::Trailing);
                 if self.gtt_trailing {
@@ -571,14 +583,10 @@ impl TicketState {
     }
 
     fn select_product(&mut self, intent: ControlIntent) {
-        if self.modify.is_some() {
+        let allowed = self.product_choices();
+        if allowed.is_empty() {
             return;
         }
-        let allowed = if self.is_gtt() {
-            allowed_gtt_products(&self.exchange)
-        } else {
-            allowed_products(&self.exchange)
-        };
         match intent {
             ControlIntent::Focus => {}
             ControlIntent::Option(index) => {
@@ -1202,12 +1210,8 @@ fn resolve_product(state: &TicketState) -> Result<&'static str, TicketIssue> {
         return Ok("MIS");
     }
     let product = PRODUCTS[state.product];
-    let allowed = if state.is_gtt() {
-        allowed_gtt_products(&state.exchange)
-    } else {
-        allowed_products(&state.exchange)
-    };
-    if !allowed.contains(&product) {
+    let allowed = state.product_choices();
+    if !allowed.is_empty() && !allowed.contains(&product) {
         return Err(FormIssue::at(
             TicketField::Product,
             format!("{product} is not a valid product for {}", state.exchange),

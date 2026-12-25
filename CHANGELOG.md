@@ -44,7 +44,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Mouse wheel scrolling in the `Ctrl-K` command palette no longer stalls when a section header or separator line moves under the cursor.
 - A watchlist change is refused when Kite sends a list or instrument without an ID, and an ID with unusual characters can no longer lead the request to another Kite API route.
 - `kite portfolio convert` now rejects zero and negative quantities before preparing a conversion request.
-- `kite auth login` no longer suggests running `kite auth login` again when Kite refuses the API key.
 - `kite orders place` and `kite orders modify` refuse a `--disclosed-quantity` larger than `--quantity` before preparing a request. The dry run showed such an order as ready to send.
 - A saved instrument table (`instruments.bin`) with wrong contents is rebuilt from `instruments.json`. It could crash the command.
 - Live 1h candles on NSE, BSE, NFO and BFO charts start at 09:15, 10:15 and so on, as Kite's do. They started on the hour, so the candle open when the chart loaded ended early, and every later one was 15 minutes off until the chart was loaded again.
@@ -54,6 +53,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite orders place` and the TUI order ticket refuse an SL order whose trigger is past its price, higher on a BUY or lower on a SELL, before sending it. Kite rejected these, and the dry run and the review had shown them as valid.
 - `kite orders modify` requires `--validity-ttl` with `--validity TTL` and refuses it without, as `kite orders place` does. The dry run used to show either as ready to send.
 - The installers refuse to install when `kite` (`kite.exe` on Windows) in the install directory is itself a directory. They used to put the program inside it and report success.
+- `kite auth login` no longer suggests running `kite auth login` again when Kite refuses the API key.
 - The TUI header shows `F&O open` from 15:30 to 15:45 on weekdays, while NFO and BFO still trade. It showed `closed`.
 - The TUI header shows `closed` on NSE and BSE trading holidays until the end of 2027. It showed `pre-open`, `open` and `F&O open`, as on any weekday.
 - The TUI's Holdings and Positions panes sort a row last when it shows no value for the sorted P&L or `CHG%`. A holding marked `N/A` could be first in the default order.

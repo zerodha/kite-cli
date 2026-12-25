@@ -110,26 +110,27 @@ fn omitted_protection() -> OrderIssue {
     )
 }
 
-/// The market can be shown at most the whole order. A change that leaves the
-/// quantity out is not checked, as the open order's quantity is unknown.
-fn check_disclosed(params: &OrderParams) -> Result<(), OrderIssue> {
-    if params
-        .disclosed_quantity
-        .zip(params.quantity)
-        .is_some_and(|(disclosed, quantity)| disclosed > quantity)
-    {
-        return Err(OrderIssue::new(
-            OrderField::Disclosed,
-            "{field} cannot be more than the order quantity",
-        ));
-    }
-    Ok(())
+/// Kite offers no disclosed quantity on equity derivatives, and the market can
+/// be shown at most the whole order. A change that leaves the quantity out is
+/// not checked against it, as the open order's quantity is unknown.
+fn check_disclosed(exchange: Option<Exchange>, params: &OrderParams) -> Result<(), OrderIssue> {
+    let Some(disclosed) = params.disclosed_quantity.filter(|quantity| *quantity > 0) else {
+        return Ok(());
+    };
+    let rule = if matches!(exchange, Some(Exchange::Nfo | Exchange::Bfo)) {
+        "{field} is not supported on NFO or BFO"
+    } else if params.quantity.is_some_and(|quantity| disclosed > quantity) {
+        "{field} cannot be more than the order quantity"
+    } else {
+        return Ok(());
+    };
+    Err(OrderIssue::new(OrderField::Disclosed, rule))
 }
 
 /// # Errors
 /// Returns the first rule a new order breaks.
 pub fn check_place(variety: Variety, params: &OrderParams) -> Result<(), OrderIssue> {
-    check_disclosed(params)?;
+    check_disclosed(params.exchange, params)?;
     let Some(order_type) = params.order_type else {
         return Ok(());
     };
@@ -188,7 +189,7 @@ pub fn check_modify(
     params: &OrderParams,
     existing: Option<Existing>,
 ) -> Result<(), OrderIssue> {
-    check_disclosed(params)?;
+    check_disclosed(existing.map(|order| order.exchange), params)?;
     let order_type = params.order_type;
     let broken = |value: Option<f64>, needed: fn(OrderType) -> bool| {
         let required = existing.is_some() && order_type.is_some_and(needed);
@@ -284,6 +285,23 @@ mod tests {
                 format!("Order {unit} should be greater than Iceberg legs")
             );
         }
+    }
+
+    #[test]
+    fn a_change_to_an_open_derivative_order_cannot_disclose_a_quantity() {
+        let params = OrderParams::new().disclosed_quantity(25);
+        let check = |exchange| {
+            let existing = Existing {
+                exchange,
+                order_type: OrderType::Limit,
+                transaction_type: TransactionType::Buy,
+            };
+            check_modify(Variety::Regular, &params, Some(existing))
+                .err()
+                .map(|issue| issue.field)
+        };
+        assert_eq!(check(Exchange::Nfo), Some(OrderField::Disclosed));
+        assert_eq!(check(Exchange::Nse), None);
     }
 
     #[test]

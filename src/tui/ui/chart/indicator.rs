@@ -237,6 +237,7 @@ mod indicator_tests {
             ratatui::layout::Rect::new(0, 0, 60, h),
             ChartRequest {
                 token: 111,
+                exchange: "NSE",
                 candles: Some(candles),
                 cursor,
                 hover: None,

@@ -2440,6 +2440,48 @@ fn a_dropped_write_reports_unknown_outcome_without_retrying() {
 }
 
 #[test]
+fn an_unauthorised_sell_says_how_to_authorise_and_json_keeps_kites_message() {
+    const MESSAGE: &str = "10 shares need to be authorised at CDSL (your demat depository) to \
+        sell. Authorise shares and place a fresh sell order. \
+        [Learn more](https://zrd.sh/cdsl-tpin)";
+    let setup = Setup::new();
+    let mock = setup.server.mock(|when, then| {
+        when.method(POST).path("/orders/amo");
+        then.status(428).json_body(
+            json!({"status": "error", "error_type": "InputException", "message": MESSAGE}),
+        );
+    });
+    let args = "orders place --variety amo --exchange NSE --tradingsymbol INFY \
+        --transaction-type SELL --order-type LIMIT --quantity 10 --product CNC --price 1500 \
+        --confirm"
+        .split_whitespace()
+        .collect::<Vec<_>>();
+    let result = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+    assert_eq!(result.status.code(), Some(1));
+    assert_eq!(result.stdout, b"");
+    assert_eq!(
+        String::from_utf8(result.stderr).unwrap(),
+        "error: 10 shares need to be authorised at CDSL (your demat depository) to sell. \
+         Authorise shares and place a fresh sell order. Learn more: https://zrd.sh/cdsl-tpin \
+         (InputException, HTTP 428)\n\
+         hint: run `kite tui` and press `a` on Holdings to authorise them, then place the order again\n"
+    );
+    let result = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
+    assert_eq!(result.status.code(), Some(1));
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+        json!({
+            "ok": false,
+            "error": {
+                "message": format!("kite API error InputException (HTTP 428): {MESSAGE}"),
+                "type": "InputException",
+            },
+        })
+    );
+    mock.assert_calls(2);
+}
+
+#[test]
 fn a_failed_write_is_unknown_unless_kite_answered_below_500() {
     const UNKNOWN: &str = "the write outcome is unknown; check the account state with \
         `kite orders list`, `kite gtt list`, `kite alerts list`, `kite watchlist list`, or \
@@ -2882,6 +2924,21 @@ fn order_dry_runs_refuse_flags_that_contradict_each_other() {
                 "-1",
             ],
             "error: --trigger-price must be greater than 0 for SL and SL-M orders\n",
+        ),
+        (
+            vec![
+                "--exchange",
+                "NFO",
+                "--tradingsymbol",
+                "NIFTY26NOVFUT",
+                "--product",
+                "NRML",
+                "--quantity",
+                "300",
+                "--disclosed-quantity",
+                "75",
+            ],
+            "error: --disclosed-quantity is not supported on NFO or BFO\n",
         ),
         (
             vec!["--disclosed-quantity", "2"],

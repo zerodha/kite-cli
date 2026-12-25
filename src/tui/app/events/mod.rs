@@ -2,6 +2,7 @@ mod results;
 mod websocket;
 
 use super::charts::now_epoch;
+use super::notifications::ToastSource;
 use super::{App, Book, Modal, ToastLevel};
 use crate::instruments::last_publication_cutoff;
 use crate::tui::bids;
@@ -9,9 +10,31 @@ use crate::tui::candles::SeriesKey;
 use crate::tui::data::{self, DataEvent, OrderReply};
 use crate::tui::event::AppEvent;
 use crate::tui::workspace::PaneId;
+use crossterm::event::{MouseEvent, MouseEventKind};
 
 impl App {
     pub fn on_event(&mut self, event: AppEvent) {
+        self.toast_source = match &event {
+            AppEvent::Data(event) if event.is_write_result() => {
+                self.writes_in_flight = self.writes_in_flight.saturating_sub(1);
+                ToastSource::WriteResult
+            }
+            AppEvent::Data(_) | AppEvent::Ws(_) | AppEvent::Timer | AppEvent::Session(_) => {
+                ToastSource::Background
+            }
+            _ => ToastSource::Input,
+        };
+        if matches!(
+            event,
+            AppEvent::Key(_)
+                | AppEvent::Paste(_)
+                | AppEvent::Mouse(MouseEvent {
+                    kind: MouseEventKind::Down(_),
+                    ..
+                })
+        ) {
+            self.release_seen_failure();
+        }
         match event {
             AppEvent::Key(key) => self.on_key(key),
             AppEvent::Paste(text) => self.on_paste(&text),
@@ -35,6 +58,7 @@ impl App {
             AppEvent::Data(event) => self.on_data(event),
             AppEvent::Session(change) => self.session_change = Some(change),
         }
+        self.toast_source = ToastSource::Input;
     }
 
     /// Whether a new instrument list was published since this last returned true.
@@ -334,6 +358,7 @@ impl App {
                 "modified",
                 result.map(|order_id| OrderReply {
                     order_id,
+                    switched_to_amo: false,
                     slice_problems: None,
                 }),
             ),

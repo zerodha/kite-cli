@@ -241,7 +241,12 @@ fn row_content(item: &ExecItem) -> Vec<Span<'static>> {
             }
             text.push_str(&instrument.label());
             if let Some(price) = price {
-                write!(text, " @ {}", format::price(*price)).expect("writing to a String");
+                write!(
+                    text,
+                    " @ {}",
+                    format::exchange_price(*price, &instrument.exchange)
+                )
+                .expect("writing to a String");
             }
             vec![
                 Span::styled(

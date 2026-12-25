@@ -43,7 +43,7 @@ impl App {
                 self.sample_prices(now_epoch());
                 self.tick_candles();
                 self.recenter_chain();
-                if self.instrument_reload.take_due(now_epoch()) {
+                if self.instrument_reload.start_if_due(now_epoch()) {
                     data::spawn_load_instruments(self.uuid.clone(), self.events_tx.clone());
                 }
             }
@@ -493,6 +493,7 @@ mod tests {
 
         app.uuid = "invalid\n".into();
         app.instrument_reload = InstrumentReload::started(86_400);
+        app.instrument_reload.finished(true, 86_400);
 
         app.on_event(AppEvent::Timer);
         let event = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())

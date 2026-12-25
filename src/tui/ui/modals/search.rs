@@ -66,7 +66,18 @@ pub(super) fn draw_search(frame: &mut Frame, state: &SearchState, app: &App) {
     }
     if state.results.is_empty() {
         frame.render_widget(
-            Paragraph::new(Span::styled("no matches", format::dim())),
+            Paragraph::new(Span::styled(
+                app.instruments_error.as_ref().map_or_else(
+                    || "no matches".to_string(),
+                    |error| {
+                        format!(
+                            "no matches in the previous list. Today's did not load: {error}. Retrying; Ctrl-R retries now"
+                        )
+                    },
+                ),
+                format::dim(),
+            ))
+            .wrap(Wrap { trim: true }),
             results_area,
         );
         return;

@@ -60,15 +60,15 @@ impl App {
             .then(|| format!("{}:{}", instrument.exchange, instrument.name))
     }
 
-    /// Why the instrument list has no details for a contract. A failed load comes first:
-    /// the previous day's list, still in use, lacks the contracts listed since.
+    /// Why the instrument list has no details for a contract. The state of today's load
+    /// comes first: the previous day's list, still in use, lacks the contracts listed since.
     pub(in crate::tui::app) fn instrument_missing_reason(&self) -> &'static str {
-        if self.instruments_error.is_some() {
-            "today's instrument list did not load. Retrying; Ctrl-R retries now"
-        } else if self.instruments.is_none() {
+        if self.instrument_reload.is_loading() {
             "the instrument list is still loading. Try again shortly"
+        } else if self.instruments_error.is_some() {
+            "today's instrument list did not load. Retrying; Ctrl-R retries now"
         } else {
-            "this instrument is not in the instrument list"
+            "the instrument list has none for this contract"
         }
     }
 
@@ -565,7 +565,7 @@ mod tests {
             assert!(app.order_specs(9999).is_none());
             app.toasts().back().unwrap().text.clone()
         };
-        assert!(refusal(&mut app).contains("not in the instrument list"));
+        assert!(refusal(&mut app).contains("has none for this contract"));
 
         app.on_data(DataEvent::Instruments(Err("master download failed".into())));
         let text = refusal(&mut app);
@@ -575,7 +575,7 @@ mod tests {
         );
 
         app.on_data(cds_master());
-        assert!(refusal(&mut app).contains("not in the instrument list"));
+        assert!(refusal(&mut app).contains("has none for this contract"));
     }
 
     #[test]

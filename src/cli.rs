@@ -709,7 +709,7 @@ pub struct OrderModifyArgs {
     #[arg(long, ignore_case = true, value_parser = clap::builder::PossibleValuesParser::new(VALIDITIES).map(|value| value.to_ascii_uppercase()))]
     pub validity: Option<String>,
     /// New TTL validity in minutes. Used only when --validity TTL.
-    #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
+    #[arg(long, value_parser = clap::value_parser!(i64).range(1..), required_if_eq("validity", "TTL"))]
     pub validity_ttl: Option<i64>,
     /// Required when --order-type is MARKET or SL-M. Use -1 for automatic protection, 1-100 percent, or 0 for a closing-auction MARKET order.
     #[arg(long, value_parser = clap::value_parser!(i64).range(-1..=100), allow_hyphen_values = true, required_if_eq_any([("order_type", "MARKET"), ("order_type", "SL-M")]))]
@@ -1173,6 +1173,28 @@ mod tests {
             assert!(error.to_string().contains(missing), "{extra}");
         }
         assert!(parse_place("--quantity 75 --order-type MARKET --market-protection -1").is_ok());
+    }
+
+    #[test]
+    fn order_modify_ttl_validity_requires_validity_ttl() {
+        use clap::Parser;
+        for validity in ["TTL", "ttl"] {
+            let modify = format!("kite orders modify --order-id 1 --validity {validity}");
+            let error = Cli::try_parse_from(modify.split_whitespace()).unwrap_err();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::MissingRequiredArgument,
+                "{modify}"
+            );
+            assert!(error.to_string().contains("--validity-ttl"), "{modify}");
+        }
+        assert!(
+            Cli::try_parse_from(
+                "kite orders modify --order-id 1 --validity TTL --validity-ttl 5"
+                    .split_whitespace()
+            )
+            .is_ok()
+        );
     }
 
     #[test]

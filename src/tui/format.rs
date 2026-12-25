@@ -359,12 +359,33 @@ pub fn weekday_ist(unix_secs: u64) -> u64 {
     (days + 4) % 7
 }
 
+/// Weekdays on which NSE and BSE are closed, for cash and F&O (NSE circulars
+/// CMTR/78111 and FAOP/78112 for 2027). Kite does not publish them, so add the
+/// next year's when NSE does, each December. Weekdays not listed count as
+/// trading days.
+const EQUITY_HOLIDAYS: &[(u64, u64, u64)] = &[
+    (2026, 12, 25),
+    (2027, 1, 26),
+    (2027, 3, 10),
+    (2027, 3, 22),
+    (2027, 3, 26),
+    (2027, 4, 14),
+    (2027, 4, 15),
+    (2027, 4, 19),
+    (2027, 5, 17),
+    (2027, 6, 16),
+    (2027, 10, 29),
+];
+
+/// Where NSE and BSE are in their day, with `F&O open` while only derivatives
+/// trade. For display: whether a tick counts is up to [`exchange_session_open`],
+/// which ignores holidays, so a wrong date here cannot stop a chart.
 pub fn market_phase(unix_secs: u64) -> &'static str {
     const PRE_OPEN: u64 = 9 * 3600; // 09:00:00
     const OPEN: u64 = 9 * 3600 + 15 * 60; // 09:15:00
     const CLOSE: u64 = 15 * 3600 + 30 * 60; // 15:30:00
     let dow = weekday_ist(unix_secs);
-    if dow == 0 || dow == 6 {
+    if dow == 0 || dow == 6 || EQUITY_HOLIDAYS.contains(&date_ist(unix_secs)) {
         return "closed";
     }
     let sod = (unix_secs + 19_800) % 86_400;
@@ -372,6 +393,8 @@ pub fn market_phase(unix_secs: u64) -> &'static str {
         "pre-open"
     } else if (OPEN..CLOSE).contains(&sod) {
         "open"
+    } else if exchange_session_open("NFO", unix_secs) {
+        "F&O open"
     } else {
         "closed"
     }
@@ -1053,8 +1076,18 @@ mod tests {
         assert_eq!(market_phase(ist(2026, 7, 7, 9, 14, 59)), "pre-open");
         assert_eq!(market_phase(ist(2026, 7, 7, 9, 15, 0)), "open");
         assert_eq!(market_phase(ist(2026, 7, 7, 15, 29, 59)), "open");
-        assert_eq!(market_phase(ist(2026, 7, 7, 15, 30, 0)), "closed");
+        assert_eq!(market_phase(ist(2026, 7, 7, 15, 30, 0)), "F&O open");
+        assert_eq!(market_phase(ist(2026, 7, 7, 15, 45, 0)), "closed");
         assert_eq!(market_phase(ist(2026, 7, 11, 12, 0, 0)), "closed");
+    }
+
+    #[test]
+    fn nse_and_bse_stay_closed_all_day_on_a_holiday() {
+        for (hour, minute, usual) in [(9, 5, "pre-open"), (12, 0, "open"), (15, 40, "F&O open")] {
+            let phase = |day| market_phase(ist(2026, 12, day, hour, minute, 0));
+            assert_eq!(phase(24), usual);
+            assert_eq!(phase(25), "closed");
+        }
     }
 
     #[test]

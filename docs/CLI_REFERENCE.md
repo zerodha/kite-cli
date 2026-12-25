@@ -53,6 +53,9 @@ Global options:
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
+
 Quick start:
   kite doctor
   kite auth login
@@ -85,6 +88,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite options`
@@ -104,6 +108,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite options chain`
@@ -125,6 +130,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite doctor`
@@ -147,6 +153,9 @@ Global options:
 
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
 
 Examples:
   kite doctor
@@ -178,6 +187,9 @@ Global options:
 
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
 
 Examples:
   kite upgrade --check
@@ -212,6 +224,9 @@ Global options:
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
+
 Examples:
   kite config path
   kite config show
@@ -231,6 +246,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite config show`
@@ -247,6 +263,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite auth`
@@ -272,6 +289,9 @@ Global options:
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
+
 Examples:
   kite auth login
   kite auth login AB1234
@@ -296,6 +316,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite auth logout`
@@ -311,6 +332,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite user`
@@ -331,6 +353,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite user profile`
@@ -346,6 +369,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite user margins`
@@ -362,6 +386,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite orders`
@@ -386,6 +411,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite orders list`
@@ -403,6 +429,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite orders get`
@@ -421,6 +448,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite orders trades`
@@ -437,6 +465,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite orders place`
@@ -530,6 +559,9 @@ Global options:
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
+
 Examples:
   kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY --order-type MARKET --quantity 1 --product CNC --validity DAY --market-protection -1
   kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY --order-type LIMIT --quantity 1 --product CNC --price 1500 --validity DAY
@@ -598,6 +630,9 @@ Global options:
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
+
 Example:
   kite orders modify --order-id 151220000000000 --quantity 2 --price 1500
 
@@ -637,6 +672,9 @@ Global options:
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
+
 Example:
   kite orders cancel --order-id 151220000000000
 
@@ -664,6 +702,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite portfolio summary`
@@ -679,6 +718,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite portfolio holdings`
@@ -695,6 +735,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite portfolio positions`
@@ -724,6 +765,9 @@ Global options:
 
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite portfolio auctions`
@@ -739,6 +783,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite portfolio convert`
@@ -790,6 +835,9 @@ Global options:
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
+
 Example:
   kite portfolio convert --exchange NSE --tradingsymbol INFY --transaction-type BUY --position-type day --quantity 1 --old-product MIS --new-product CNC
 
@@ -819,6 +867,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite market instruments`
@@ -836,6 +885,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite market cache`
@@ -858,6 +908,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite market cache path`
@@ -873,6 +924,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite market cache info`
@@ -888,6 +940,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite market cache refresh`
@@ -903,6 +956,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite market cache clear`
@@ -918,6 +972,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite market search`
@@ -938,6 +993,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite market resolve`
@@ -958,6 +1014,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite market quote`
@@ -977,6 +1034,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite market ohlc`
@@ -996,6 +1054,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite market ltp`
@@ -1015,6 +1074,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite quotes`
@@ -1036,6 +1096,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite quotes ltp`
@@ -1055,6 +1116,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite quotes ohlc`
@@ -1074,6 +1136,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite quotes full`
@@ -1093,6 +1156,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite historical`
@@ -1112,6 +1176,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite historical candles`
@@ -1140,6 +1205,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite margins`
@@ -1161,6 +1227,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite margins orders`
@@ -1180,6 +1247,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite margins basket`
@@ -1200,6 +1268,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite margins charges`
@@ -1218,6 +1287,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite gtt`
@@ -1241,6 +1311,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite gtt list`
@@ -1256,6 +1327,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite gtt get`
@@ -1274,6 +1346,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite gtt place`
@@ -1320,6 +1393,9 @@ Global options:
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
+
 Example:
   kite gtt place --type single --condition-json '{"exchange":"NSE","tradingsymbol":"INFY","trigger_values":[702.0],"last_price":798.0}' --orders-json '[{"exchange":"NSE","tradingsymbol":"INFY","transaction_type":"BUY","quantity":1,"order_type":"LIMIT","product":"CNC","price":702.5}]'
 
@@ -1348,6 +1424,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite gtt delete`
@@ -1366,6 +1443,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite alerts`
@@ -1397,6 +1475,9 @@ Global options:
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
+
 Examples:
   kite alerts list --status enabled
   kite alerts get UUID
@@ -1425,6 +1506,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite alerts get`
@@ -1443,6 +1525,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite alerts history`
@@ -1461,6 +1544,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite alerts create`
@@ -1513,6 +1597,9 @@ Global options:
 
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
 
 Example:
   kite alerts create --name 'INFY target' --lhs NSE:INFY --operator '>=' --value 1500
@@ -1575,6 +1662,9 @@ Global options:
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
+      --demo
+          Serve built-in demo data instead of Kite: no account, no live prices, no writes
+
 Example:
   kite alerts modify UUID --value 1600
 
@@ -1599,6 +1689,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite alerts enable`
@@ -1619,6 +1710,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite alerts disable`
@@ -1639,6 +1731,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite mf`
@@ -1663,6 +1756,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite mf orders`
@@ -1678,6 +1772,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite mf order`
@@ -1696,6 +1791,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite mf sips`
@@ -1711,6 +1807,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite mf holdings`
@@ -1726,6 +1823,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite mf instruments`
@@ -1743,6 +1841,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite mf search`
@@ -1762,6 +1861,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite stream`
@@ -1782,6 +1882,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite stream ticks`
@@ -1811,6 +1912,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite stream tui`
@@ -1828,6 +1930,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite watchlist`
@@ -1853,6 +1956,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite watchlist list`
@@ -1868,6 +1972,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite watchlist show`
@@ -1886,6 +1991,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite watchlist create`
@@ -1906,6 +2012,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite watchlist rename`
@@ -1927,6 +2034,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite watchlist delete`
@@ -1947,6 +2055,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite watchlist add`
@@ -1968,6 +2077,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite watchlist remove`
@@ -1989,6 +2099,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite tui`
@@ -2006,6 +2117,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 ### `kite request`
@@ -2028,6 +2140,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite request get`
@@ -2047,6 +2160,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite request post`
@@ -2071,6 +2185,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite request put`
@@ -2095,6 +2210,7 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```
 
 #### `kite request delete`
@@ -2116,4 +2232,5 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+      --demo           Serve built-in demo data instead of Kite: no account, no live prices, no writes
 ```

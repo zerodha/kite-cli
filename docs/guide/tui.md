@@ -297,7 +297,7 @@ Pressing `b` (buy) or `s` (sell) on an instrument row opens the order ticket mod
 - **Market protection.** New MARKET and SL-M orders use automatic protection. Select **CAS** on a regular NSE or BSE MARKET ticket to omit protection during the closing auction. [Closing auction API rules](https://kite.trade/forum/discussion/16440/closing-auction-session-cas-revised-timings-and-api-changes)
 - **Modify mode:** Pressing `m` on an open order opens the ticket with only `Qty`, `Type`, `Price`, and `Trigger` editable. `Product` and `Validity` are shown dimmed and read-only because Kite does not permit changing them on an open order. Changing the type to `MARKET` or `SL-M` adds automatic market protection, with the same **CAS** choice as a new order. An order that keeps its type keeps the protection it has.
 - **Review and confirmation:** Pressing `Enter` on the ticket **never sends the order immediately**. It opens a review screen displaying the exact order parameters alongside a live margin and brokerage/charges preview fetched from Kite. Press `y` (or `Enter` on the confirm button) to transmit the order, or `Esc` to return to the ticket.
-- **Result feedback:** When Kite accepts the order, the TUI displays the new order ID in the message bar. If Kite rejects the request, the TUI displays Kite's rejection reason.
+- **Result feedback:** When Kite accepts the order, the TUI displays the new order ID in the message bar. If Kite rejects the request, the TUI displays Kite's rejection reason. When Kite answers that a `regular` order must be an after-market order, the TUI sends it again as AMO and says `order placed as AMO`.
 
 ---
 

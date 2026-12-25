@@ -274,7 +274,7 @@ fn quote_detail(
     doc.line(vec![
         Cell::from(format!("{symbol} ")).tone(Tone::Bold),
         price(&value["last_price"]).tone(Tone::Bold),
-        delta.map_or_else(|| "–".into(), render::change),
+        delta.map_or_else(|| "–".into(), |value| render::price_change(value, exchange)),
         delta
             .zip(close)
             .filter(|(_, close)| *close > 0.0)
@@ -411,6 +411,29 @@ fn quote_depth(value: &serde_json::Value, exchange: &str, doc: &mut render::Doc)
 #[cfg(test)]
 mod tests {
     use super::qualify_search;
+
+    #[test]
+    fn currency_quote_changes_keep_exchange_precision() {
+        use super::{QuoteKind, quote_view};
+        use crate::app::render::{Doc, Term};
+
+        for (symbol, kind, last, expected) in [
+            ("CDS:USDINR", QuoteKind::Full, 83.0025, "+0.0025"),
+            ("BCD:USDINR", QuoteKind::Ohlc, 82.9975, "-0.0025"),
+            ("NSE:INFY", QuoteKind::Full, 82.75, "-0.25"),
+        ] {
+            let value = serde_json::json!({
+                (symbol): {"last_price": last, "ohlc": {"close": 83.0}}
+            });
+            let mut doc = Doc::default();
+            quote_view(&value, &[symbol.to_owned()], &kind, &mut doc);
+            let mut out = Vec::new();
+            doc.write(&mut out, Term::default(), &mut Vec::new(), Term::default())
+                .unwrap();
+            let text = String::from_utf8(out).unwrap();
+            assert_eq!(text.split_whitespace().nth(2), Some(expected), "{text}");
+        }
+    }
 
     #[test]
     fn exchange_filter_is_applied_before_search_ranking() {

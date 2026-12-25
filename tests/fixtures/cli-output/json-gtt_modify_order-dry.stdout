@@ -1,8 +1,8 @@
 {
   "body": {
     "form": {
-      "condition": "{}",
-      "orders": "[]",
+      "condition": "{\"trigger_values\":[100]}",
+      "orders": "[{}]",
       "type": "single"
     }
   },

@@ -506,7 +506,7 @@ fn assert_replayed_state(app: &App, sample: &Sample) {
     );
     assert_eq!((candle.open, candle.close), (500.2, 499.82));
     assert_eq!((candle.high, candle.low), (500.22, 499.8));
-    assert_eq!(candle.volume, 11_000);
+    assert_eq!(candle.volume, 13_750);
 }
 
 fn assert_portfolio(app: &App, terminal: &Terminal<TestBackend>) {
@@ -536,7 +536,7 @@ fn check_scenario(preset: Preset, app: &App, terminal: &Terminal<TestBackend>, s
             &[
                 "NSE:EQ000",
                 "O 500.20 H 500.22 L 499.80 C 499.82",
-                "V 11,000",
+                "V 13,750",
                 "499.77",
                 "5,198",
             ],

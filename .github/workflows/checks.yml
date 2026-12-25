@@ -1,58 +1,71 @@
-name: CI
-
+name: Checks
 on:
-  pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  checks:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          submodules: recursive
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Install Rust from rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
-      - name: Test release tooling and source checks
-        run: scripts/test-release-tools.sh
-  native-platforms:
+  time:
     strategy:
       fail-fast: false
-      matrix:
-        os: [windows-2025, macos-15]
+      matrix: {os: [ubuntu-24.04, macos-15, windows-2025]}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          submodules: recursive
-          persist-credentials: false
-      - name: Install Rust from rust-toolchain.toml
-        run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo check --workspace --all-targets --locked
-      - run: "cargo test --lib tui:: --locked"
-      - run: "cargo test --lib app::runtime:: --locked"
-      - run: cargo test --test cli_output --locked
+        with: {submodules: recursive, persist-credentials: false, fetch-depth: 0}
+      - run: rustup toolchain install && cargo fetch --locked
+      - name: measure
+        shell: bash
+        run: |
+          git config user.name x; git config user.email x@example.invalid
+          git branch -f main0 origin/main; git branch -f purge0 HEAD~1
+          git checkout -q -b both0 HEAD~1 && git merge -q origin/test/faster-linux-tests -m both
+          for v in main0 purge0 both0; do git checkout -qf $v; git submodule update -q
+            export CARGO_TARGET_DIR=$RUNNER_TEMP/t-$v CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+            s=$(date +%s); cargo test --workspace --locked --no-run >/dev/null 2>&1; echo "RES ${{ runner.os }} $v build $(($(date +%s)-s))s"; done
+          for i in $(seq 1 10); do for v in main0 purge0 both0; do git checkout -qf $v; export CARGO_TARGET_DIR=$RUNNER_TEMP/t-$v; touch -c src/lib.rs
+            cargo test --workspace --locked --no-run >/dev/null 2>&1
+            s=$(date +%s%N 2>/dev/null); [[ "$s" == *N ]] && s=$(python3 -c 'import time;print(time.time_ns())')
+            cargo test --workspace --locked >out.txt 2>&1; rc=$?
+            e=$(date +%s%N); [[ "$e" == *N ]] && e=$(python3 -c 'import time;print(time.time_ns())')
+            echo "RES ${{ runner.os }} $v run $i $(( (e-s)/1000000 ))ms rc=$rc passed=$(grep -E '^test result' out.txt | sed -E 's/.* ([0-9]+) passed.*/\1/' | paste -sd+ - | bc 2>/dev/null)"; [ $i -gt 3 ] && [ $v = main0 ] && true; done; done
+  coverage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with: {submodules: recursive, persist-credentials: false, fetch-depth: 0}
+      - run: rustup toolchain install && rustup component add llvm-tools
+      - name: coverage
+        run: |
+          B=$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin
+          for v in main purge; do git checkout -qf $([ $v = main ] && echo origin/main || echo HEAD~1); [ $v = purge ] || true
+            export CARGO_TARGET_DIR=$RUNNER_TEMP/c-$v RUSTFLAGS=-Cinstrument-coverage LLVM_PROFILE_FILE=$RUNNER_TEMP/p-$v/%p-%m.profraw
+            cargo test --workspace --locked 2>&1 | tee o.txt | grep '^test result'
+            $B/llvm-profdata merge -sparse $RUNNER_TEMP/p-$v/*.profraw -o $v.profdata
+            objs=$(cargo test --workspace --locked --no-run --message-format=json 2>/dev/null | python3 -c "import sys,json;print(' '.join('-object '+d['executable'] for d in map(json.loads,sys.stdin) if d.get('executable')))")
+            $B/llvm-cov export -format=lcov -instr-profile $v.profdata $objs --ignore-filename-regex='(/.cargo/|/rustc/|tests/)' > /tmp/$v.lcov
+            mkdir -p /tmp/s-$v; cp -r src /tmp/s-$v/; [ $v = main ] && git checkout -qf ${{ github.sha }}; done
+          python3 - <<'P'
+          import re,collections,os
+          def load(v):
+              d=collections.defaultdict(dict);f=None
+              for l in open(f'/tmp/{v}.lcov'):
+                  if l.startswith('SF:'): f=l.strip().split('/src/',1)[1]
+                  elif l.startswith('DA:'):
+                      n,c=l[3:].strip().split(',')[:2]; d[f][int(n)]=max(d[f].get(int(n),0),int(c))
+              return d
+          a,b=load('main'),load('purge'); lost=tot=cov=covb=0
+          for f in sorted(a):
+              L=open(f'/tmp/s-main/src/{f}').read().split('\n'); M=open(f'/tmp/s-purge/src/{f}').read().split('\n')
+              import difflib
+              m={}
+              for i,j,n in difflib.SequenceMatcher(None,L,M,autojunk=False).get_matching_blocks():
+                  for k in range(n): m[i+k+1]=j+k+1
+              cut=next((i for i,l in enumerate(L) if re.match(r'#\[cfg\(test\)\]',l) and i+1<len(L) and re.match(r'(pub\S* )?mod \w+ \{',L[i+1])),len(L))
+              if re.search(r'tests|fixtures|test_support|regressions|perf\.rs',f): continue
+              for n,c in a[f].items():
+                  if n>cut: continue
+                  tot+=1; cov+=c>0
+                  c2=b[f].get(m.get(n,-1),0); covb+=c2>0
+                  if c and not c2: lost+=1; print('RES LOST',f,n,L[n-1].strip()[:90])
+          print('RES product lines',tot,'covered main',cov,'covered purge',covb,'lost',lost)
+          P

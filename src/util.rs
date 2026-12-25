@@ -163,14 +163,19 @@ pub(crate) fn order_error(issue: &OrderIssue) -> anyhow::Error {
     anyhow::Error::msg(issue.message(flag(issue.field)))
 }
 
+fn check_validity_ttl(validity: Option<&str>, ttl: Option<i64>) -> Result<()> {
+    if ttl.is_some() && validity != Some("TTL") {
+        bail!("--validity-ttl requires --validity TTL");
+    }
+    Ok(())
+}
+
 /// Checks that depend on more than one flag, which clap cannot express.
 ///
 /// # Errors
 /// Returns an error if the flags describe an order Kite cannot accept as written.
 pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
-    if args.validity_ttl.is_some() && args.validity.as_deref() != Some("TTL") {
-        bail!("--validity-ttl requires --validity TTL");
-    }
+    check_validity_ttl(args.validity.as_deref(), args.validity_ttl)?;
     if args.variety != "iceberg" && (args.iceberg_legs.is_some() || args.iceberg_quantity.is_some())
     {
         bail!("--iceberg-legs and --iceberg-quantity require --variety iceberg");
@@ -182,6 +187,7 @@ pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
 /// # Errors
 /// Returns an error if the flags describe a change Kite cannot accept as written.
 pub fn validate_order_modify(args: &OrderModifyArgs) -> Result<()> {
+    check_validity_ttl(args.validity.as_deref(), args.validity_ttl)?;
     if args.market_protection == Some(0)
         && !matches!(args.order_type.as_deref(), Some("MARKET" | "SL-M"))
     {
@@ -725,6 +731,20 @@ mod tests {
             ("--order-type MARKET --price 0 --market-protection=-1", None),
             ("--order-type MARKET --market-protection 0", None),
             ("--order-type LIMIT --price 99 --trigger-price 0", None),
+            (
+                "--validity-ttl 5",
+                Some("--validity-ttl requires --validity TTL"),
+            ),
+            (
+                "--validity DAY --validity-ttl 5",
+                Some("--validity-ttl requires --validity TTL"),
+            ),
+            (
+                "--validity IOC --validity-ttl 5",
+                Some("--validity-ttl requires --validity TTL"),
+            ),
+            ("--validity TTL --validity-ttl 5", None),
+            ("--validity ttl --validity-ttl 5", None),
         ] {
             let args = "kite orders modify --order-id 1"
                 .split_whitespace()

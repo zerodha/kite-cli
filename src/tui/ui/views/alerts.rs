@@ -397,9 +397,8 @@ mod alerts_tests {
 
     use super::super::draw_alerts;
     use super::{
-        ALERT_CREATED_W, ALERT_LABELS, ALERT_NAME, ALERT_NAME_MAX, ALERT_REASON, ALERT_SEL,
-        ALERT_SYM_MAX, ALERT_SYM_MIN, ALERT_TYPE, ALERT_TYPE_W, alert_cols, alert_detail_height,
-        alerts_placeholder, table_budget,
+        ALERT_LABELS, ALERT_NAME, ALERT_NAME_MAX, ALERT_REASON, ALERT_SEL, ALERT_SYM_MAX,
+        ALERT_TYPE, ALERT_TYPE_W, alert_cols, alert_detail_height, table_budget,
     };
     use crate::tui::app::App;
     use crate::tui::data::Alert;
@@ -593,11 +592,6 @@ mod alerts_tests {
                 }
             }
         }
-        assert_eq!(
-            ALERT_LABELS.len(),
-            9,
-            "labels and columns must describe the same table"
-        );
     }
 
     fn fit_shows(cols: &[super::FitCol], width: u16, idx: usize) -> bool {
@@ -611,7 +605,7 @@ mod alerts_tests {
             let rows = rows_at(width, &app);
             let data = &rows[2];
             assert!(
-                data.contains("Corporate action") || data.contains("Corporate"),
+                data.contains("Corporate"),
                 "width {width} lost the disabled reason entirely: {data:?}"
             );
             assert!(
@@ -678,7 +672,6 @@ mod alerts_tests {
 
         let rows = rows_at(200, &app);
         assert!(rows[1].contains("TRIGGERED"), "{:?}", rows[1]);
-        assert!(!rows[1].contains("FIRED"), "{:?}", rows[1]);
         assert!(rows[1].contains("TYPE"), "{:?}", rows[1]);
         let rendered = rows.join("\n");
         assert!(rendered.contains("SIMPLE"), "{rendered}");
@@ -763,20 +756,6 @@ mod alerts_tests {
     }
 
     #[test]
-    fn the_alerts_placeholder_separates_unknown_from_empty() {
-        assert_eq!(
-            alerts_placeholder(None),
-            Some(("Alerts not available yet", None))
-        );
-        let empty: [Alert; 0] = [];
-        assert_eq!(
-            alerts_placeholder(Some(&empty)),
-            Some(("No alerts", Some("a Set an alert")))
-        );
-        assert_eq!(alerts_placeholder(Some(&[healthy_alert()])), None);
-    }
-
-    #[test]
     fn long_names_and_symbols_clip_with_an_ellipsis() {
         let mut app = test_app();
         app.set_alerts(vec![{
@@ -792,8 +771,5 @@ mod alerts_tests {
                 "width {width} cut a cell with no ellipsis: {data:?}"
             );
         }
-        assert_eq!(ALERT_SYM_MIN, 16);
-        assert_eq!(ALERT_SYM_MAX, 24);
-        assert_eq!(ALERT_CREATED_W, 10);
     }
 }

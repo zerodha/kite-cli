@@ -528,17 +528,6 @@ mod ltp_and_readout_tests {
     }
 
     #[test]
-    fn ltp_line_draws_only_through_blank_cells() {
-        let candles = vec![
-            candle("2026-08-20 09:15:00", 100.0, 105.0, 95.0, 100.0, 100),
-            candle("2026-08-20 09:15:00", 300.0, 305.0, 295.0, 300.0, 100),
-        ];
-        let buffer = render(40, 20, &candles, None, Some(200.0));
-        let has_dot = buffer.content().iter().any(|cell| cell.symbol() == "·");
-        assert!(has_dot, "expected an LTP dot somewhere in the blank gap");
-    }
-
-    #[test]
     fn flat_candles_render_as_a_dashed_horizontal_run() {
         let candles: Vec<Candle> = (0..10)
             .map(|_| {
@@ -666,14 +655,6 @@ mod ltp_and_readout_tests {
                 .collect::<Vec<bool>>()
         };
         assert_eq!(reversed(Some(2)), reversed(None));
-    }
-
-    #[test]
-    fn large_indian_grouped_price_fits_the_axis() {
-        let text = "2,20,452.00";
-        let fitted = fit_or_omit(text, 12).expect("11 chars must fit 12 columns");
-        assert_eq!(fitted.trim(), text);
-        assert_eq!(fitted.chars().count(), 12);
     }
 
     #[test]

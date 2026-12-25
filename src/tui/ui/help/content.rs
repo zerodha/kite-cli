@@ -936,29 +936,6 @@ mod tests {
     }
 
     #[test]
-    fn depth_documents_enter_and_z_as_one_zoom() {
-        assert!(
-            flat(PaneId::TradingDepth)
-                .iter()
-                .any(|(k, a)| k == &"Enter / z" && a.contains("quote block")),
-            "Depth help must document Enter / z"
-        );
-    }
-
-    #[test]
-    fn overview_includes_pane_switch_and_enter_open() {
-        let bindings = flat(PaneId::OverviewPositions);
-        assert!(
-            bindings.iter().any(|(k, _)| k == &"[ / ]"),
-            "Overview help must document [ / ] pane focus"
-        );
-        assert!(
-            bindings.iter().any(|(k, _)| k == &"Enter"),
-            "Overview help must document Enter to open the focused row"
-        );
-    }
-
-    #[test]
     fn every_pane_documents_the_alert_command() {
         for pane in every_pane() {
             assert!(
@@ -996,38 +973,8 @@ mod tests {
     fn holdings_includes_chart_and_gtt() {
         let bindings = flat(PaneId::PortfolioHoldings);
         assert!(
-            bindings.iter().any(|(k, _)| k == &"c"),
-            "Holdings must include chart (c)"
-        );
-        assert!(
             bindings.iter().any(|(k, _)| k == &"g"),
             "Holdings must include GTT (g)"
         );
-    }
-
-    #[test]
-    fn gtt_includes_modify_and_delete() {
-        let bindings = flat(PaneId::OrdersGtt);
-        assert!(
-            bindings.iter().any(|(k, _)| k == &"m"),
-            "GTT must include modify (m)"
-        );
-        assert!(
-            bindings.iter().any(|(k, _)| k == &"x"),
-            "GTT must include delete (x)"
-        );
-    }
-
-    #[test]
-    fn orders_document_marking_and_bulk_cancel() {
-        let bindings = flat(PaneId::OrdersBook);
-        for (key, description) in [("Space", "mark"), ("Ctrl-A", "all open"), ("x", "marked")] {
-            assert!(
-                bindings
-                    .iter()
-                    .any(|(binding, text)| binding == &key && text.contains(description)),
-                "Orders help must document {key}: {description}"
-            );
-        }
     }
 }

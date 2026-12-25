@@ -766,7 +766,7 @@ pub struct PositionConvertArgs {
     #[arg(long, ignore_case = true, value_parser = clap::builder::PossibleValuesParser::new(["day", "overnight"]).map(|value| value.to_ascii_lowercase()))]
     pub position_type: String,
     /// Quantity to convert.
-    #[arg(long)]
+    #[arg(long, value_parser = parse_order_quantity)]
     pub quantity: i64,
     #[arg(long, ignore_case = true, value_parser = clap::builder::PossibleValuesParser::new(PRODUCTS).map(|value| value.to_ascii_uppercase()))]
     pub old_product: String,
@@ -1047,6 +1047,29 @@ impl From<StreamMode> for kiteconnect::ticker::Mode {
 mod tests {
     use super::Cli;
     use clap::CommandFactory;
+
+    #[test]
+    fn position_conversion_requires_a_positive_quantity() {
+        use clap::Parser;
+
+        let parse = |quantity| {
+            let args = format!(
+                "kite portfolio convert --exchange NSE --tradingsymbol INFY \
+                 --transaction-type SELL --position-type overnight --quantity={quantity} \
+                 --old-product MIS --new-product CNC"
+            );
+            Cli::try_parse_from(args.split_whitespace())
+        };
+        assert!(parse(1).is_ok());
+        for quantity in [0, -1] {
+            let error = parse(quantity).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("quantity must be a positive integer")
+            );
+        }
+    }
 
     #[test]
     fn clap_command_tree_is_valid() {

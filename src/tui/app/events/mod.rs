@@ -9,9 +9,21 @@ use crate::tui::candles::SeriesKey;
 use crate::tui::data::{self, DataEvent, OrderReply};
 use crate::tui::event::AppEvent;
 use crate::tui::workspace::PaneId;
+use crossterm::event::{MouseEvent, MouseEventKind};
 
 impl App {
     pub fn on_event(&mut self, event: AppEvent) {
+        if matches!(
+            event,
+            AppEvent::Key(_)
+                | AppEvent::Paste(_)
+                | AppEvent::Mouse(MouseEvent {
+                    kind: MouseEventKind::Down(_),
+                    ..
+                })
+        ) {
+            self.release_seen_failure();
+        }
         match event {
             AppEvent::Key(key) => self.on_key(key),
             AppEvent::Paste(text) => self.on_paste(&text),
@@ -230,7 +242,7 @@ impl App {
                 } else {
                     ToastLevel::Error
                 };
-                self.toast(level, result.summary("GTT", "GTTs", "deleted"));
+                self.toast_result(level, result.summary("GTT", "GTTs", "deleted"));
                 data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
             }
             DataEvent::MarginPreview { seq, result } => {
@@ -252,11 +264,14 @@ impl App {
                 self.pending_action = false;
                 match result {
                     Ok(trigger_id) => {
-                        self.toast(ToastLevel::Success, format!("GTT deleted: {trigger_id}"));
+                        self.toast_result(
+                            ToastLevel::Success,
+                            format!("GTT deleted: {trigger_id}"),
+                        );
                         data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
                     }
                     Err(err) => {
-                        self.toast(
+                        self.toast_result(
                             ToastLevel::Error,
                             format!("GTT deletion request failed: {err}"),
                         );

@@ -13,19 +13,19 @@ impl App {
                 order_id,
                 slice_problems: None,
             }) => {
-                self.toast(ToastLevel::Success, format!("order {verb}: {order_id}"));
+                self.toast_result(ToastLevel::Success, format!("order {verb}: {order_id}"));
             }
             Ok(OrderReply {
                 order_id,
                 slice_problems: Some(problems),
             }) => {
-                self.toast(
+                self.toast_result(
                     ToastLevel::Error,
                     format!("order {verb}: {order_id}, {problems}"),
                 );
             }
             Err(err) => {
-                self.toast(
+                self.toast_result(
                     ToastLevel::Error,
                     format!("order {verb} request failed: {err}"),
                 );

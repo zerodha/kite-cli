@@ -16,8 +16,8 @@ impl App {
             .load(std::sync::atomic::Ordering::SeqCst);
         self.alerts_applied = self.alerts_applied.max(data::AlertListSequence(issued));
         match result {
-            Ok(label) => self.toast(ToastLevel::Success, format!("alert {verb}: {label}")),
-            Err(err) => self.toast(
+            Ok(label) => self.toast_result(ToastLevel::Success, format!("alert {verb}: {label}")),
+            Err(err) => self.toast_result(
                 ToastLevel::Error,
                 format!("alert {verb} request failed: {err}"),
             ),
@@ -37,9 +37,9 @@ impl App {
         match result {
             Ok(count) => {
                 let noun = if count == 1 { "alert" } else { "alerts" };
-                self.toast(ToastLevel::Success, format!("{count} {noun} deleted"));
+                self.toast_result(ToastLevel::Success, format!("{count} {noun} deleted"));
             }
-            Err(err) => self.toast(
+            Err(err) => self.toast_result(
                 ToastLevel::Error,
                 format!("alert deletion request failed: {err}"),
             ),

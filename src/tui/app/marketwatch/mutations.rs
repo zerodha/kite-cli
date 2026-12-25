@@ -207,6 +207,7 @@ impl App {
             Origin::Queued => {}
         }
         self.watch.begin(mutation.clone());
+        self.begin_write();
         marketwatch::spawn_mutation(client, self.events_tx.clone(), mutation);
     }
 

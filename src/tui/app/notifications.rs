@@ -20,6 +20,8 @@ pub struct Toast {
     pub unix: u64,
     pub level: ToastLevel,
     pub text: String,
+    /// Says what became of a change to the account, and was not taken yet.
+    result: bool,
 }
 
 impl App {
@@ -30,10 +32,21 @@ impl App {
             unix,
             level,
             text: text.into(),
+            result: self.reporting_write,
         });
         if self.toasts.len() > EVENT_LOG_CAP {
             self.toasts.pop_front();
         }
+    }
+
+    /// Takes the results of account changes that have not had their full time on
+    /// screen, so that ending the session does not hide them.
+    pub fn take_unread_results(&mut self) -> Vec<(ToastLevel, String)> {
+        let unread = self.toasts.iter_mut().filter_map(|toast| {
+            let result = std::mem::take(&mut toast.result);
+            (result && toast.at.elapsed() < TOAST_TTL).then(|| (toast.level, toast.text.clone()))
+        });
+        unread.collect()
     }
 
     pub fn toasts(&self) -> &VecDeque<Toast> {
@@ -47,6 +60,7 @@ impl App {
             unix,
             level,
             text: text.to_string(),
+            result: false,
         });
     }
 

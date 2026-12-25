@@ -237,6 +237,29 @@ pub enum DataEvent {
     UpdateAvailable(crate::tui::update::Notice),
 }
 
+impl DataEvent {
+    /// Whether this says what became of a change the user made to the account.
+    pub fn is_write_result(&self) -> bool {
+        matches!(
+            self,
+            Self::OrderPlaced(_)
+                | Self::OrderModified(_)
+                | Self::OrdersCancelled(_)
+                | Self::PositionConverted(_)
+                | Self::GttPlaced(_)
+                | Self::GttModified(_)
+                | Self::GttDeleted(_)
+                | Self::GttsDeleted(_)
+                | Self::AlertStatusSet { .. }
+                | Self::AlertCreated { .. }
+                | Self::AlertModified { .. }
+                | Self::AlertDeleted(_)
+                | Self::AlertsDeleted(_)
+                | Self::Marketwatch(marketwatch::Event::Mutation { .. })
+        )
+    }
+}
+
 pub(crate) fn api_err(err: impl Into<anyhow::Error>) -> String {
     let err = err.into();
     let err = match err.downcast_ref::<kiteconnect::Error>() {

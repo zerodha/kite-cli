@@ -106,6 +106,16 @@ fn a_missing_or_empty_settings_file_is_created() {
 }
 
 #[test]
+fn movers_preset_round_trips_and_can_be_cleared() {
+    let path = scratch("movers-preset");
+    let read = || from_json(&std::fs::read_to_string(&path).unwrap());
+    super::save_movers_preset(&path, Some("most_active")).unwrap();
+    assert_eq!(read().movers_preset.as_deref(), Some("most_active"));
+    super::save_movers_preset(&path, None).unwrap();
+    assert_eq!(read().movers_preset, None);
+}
+
+#[test]
 fn settings_writers_update_only_the_explicit_file() {
     let path = scratch("explicit-writers");
     std::fs::write(&path, r#"{"unknown":{"keep":7}}"#).unwrap();

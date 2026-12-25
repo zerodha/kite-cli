@@ -377,22 +377,34 @@ pub fn market_phase(unix_secs: u64) -> &'static str {
     }
 }
 
+/// When the exchange's regular session opens, in seconds after midnight IST.
+pub fn exchange_open(exchange: &str) -> Option<u64> {
+    match exchange {
+        "NSE" | "BSE" | "NFO" | "BFO" => Some(9 * 3600 + 15 * 60),
+        "CDS" | "BCD" | "MCX" | "NCO" => Some(9 * 3600),
+        _ => None,
+    }
+}
+
 pub fn exchange_session_open(exchange: &str, unix_secs: u64) -> bool {
     let dow = weekday_ist(unix_secs);
     if dow == 0 || dow == 6 {
         return false;
     }
+    let Some(open) = exchange_open(exchange) else {
+        return false;
+    };
     let sod = (unix_secs + 19_800) % 86_400;
-    let (open, close) = match exchange {
-        "NSE" | "BSE" => (9 * 3600 + 15 * 60, 15 * 3600 + 30 * 60),
+    let close = match exchange {
+        "NSE" | "BSE" => 15 * 3600 + 30 * 60,
         // Equity derivatives trade until 15:45, past the cash close (SEBI
         // circular of 15 Oct 2026).
-        "NFO" | "BFO" => (9 * 3600 + 15 * 60, 15 * 3600 + 45 * 60),
-        "CDS" | "BCD" => (9 * 3600, 17 * 3600),
+        "NFO" | "BFO" => 15 * 3600 + 45 * 60,
+        "CDS" | "BCD" => 17 * 3600,
         // Commodities close at 23:30 while the US observes daylight saving
         // time and at 23:55 otherwise.
-        "MCX" | "NCO" if us_daylight_saving(unix_secs) => (9 * 3600, 23 * 3600 + 30 * 60),
-        "MCX" | "NCO" => (9 * 3600, 23 * 3600 + 55 * 60),
+        "MCX" | "NCO" if us_daylight_saving(unix_secs) => 23 * 3600 + 30 * 60,
+        "MCX" | "NCO" => 23 * 3600 + 55 * 60,
         _ => return false,
     };
     (open..close).contains(&sod)

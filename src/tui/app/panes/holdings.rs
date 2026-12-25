@@ -488,6 +488,27 @@ mod tests {
         assert_eq!(sells(&mut app), ("H3".into(), "1".into(), "CNC"));
     }
 
+    #[test]
+    fn bse_gtt_from_filtered_holdings_uses_the_mtf_quantity_and_product() {
+        let mut app = holdings_app();
+        let row = &mut app.holdings.as_mut().unwrap()[0];
+        row.exchange = "BSE".into();
+        row.mtf = Some(mtf(50));
+        app.instruments = Some(std::sync::Arc::new(
+            crate::tui::instruments::InstrumentStore::new(vec![master_inst(
+                "BSE", "BSE", "H0", 100,
+            )]),
+        ));
+
+        app.on_key(char_key('u'));
+        app.on_key(char_key('g'));
+        let Some(Modal::Ticket(ticket)) = app.modals.last() else {
+            panic!("expected a GTT ticket");
+        };
+        assert_eq!(ticket.qty, "50");
+        assert_eq!(crate::tui::app::PRODUCTS[ticket.product], "MTF");
+    }
+
     #[tokio::test]
     async fn opening_a_holding_from_overview_clears_the_mtf_filter() {
         let mut app = holdings_app();

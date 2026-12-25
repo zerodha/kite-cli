@@ -22,6 +22,7 @@ fn ticket() -> TicketState {
         qty: "10".to_string(),
         price: "1523.40".to_string(),
         trigger: String::new(),
+        gtt_price_is_default: false,
         gtt_oco: false,
         gtt_trailing: false,
         trailing_points: String::new(),
@@ -926,7 +927,14 @@ fn gtt_fields_track_oco_and_trailing() {
     state.side = Side::Buy;
     assert_eq!(
         state.visible_fields(),
-        [F::Quantity, F::Side, F::GttType, F::Price, F::Trigger]
+        [
+            F::Quantity,
+            F::Side,
+            F::GttType,
+            F::Product,
+            F::Price,
+            F::Trigger
+        ]
     );
     state.side = Side::Sell;
     assert_eq!(
@@ -935,6 +943,7 @@ fn gtt_fields_track_oco_and_trailing() {
             F::Quantity,
             F::Side,
             F::GttType,
+            F::Product,
             F::Price,
             F::Trigger,
             F::Trailing
@@ -948,6 +957,7 @@ fn gtt_fields_track_oco_and_trailing() {
         [
             F::Side,
             F::GttType,
+            F::Product,
             F::Quantity,
             F::Price,
             F::Trigger,
@@ -957,6 +967,15 @@ fn gtt_fields_track_oco_and_trailing() {
             F::Trailing,
             F::TrailPoints
         ]
+    );
+    state.exchange = "NFO".into();
+    assert!(!state.visible_fields().contains(&F::Product), "NRML only");
+    state.exchange = "BSE".into();
+    assert!(state.visible_fields().contains(&F::Product));
+    state.kind = TicketKind::Gtt { modify: Some(1) };
+    assert!(
+        !state.visible_fields().contains(&F::Product),
+        "an existing GTT keeps its product"
     );
 }
 

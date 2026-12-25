@@ -540,6 +540,7 @@ pub struct Settings {
     pub chart_interval: Option<String>,
     pub chart_volume: Option<bool>,
     pub chart_indicator: Option<String>,
+    pub movers_preset: Option<String>,
     pub movers_universe: Option<String>,
     pub positions_grouping: Option<String>,
     pub poll_secs: PollConfig,
@@ -809,6 +810,10 @@ pub fn save_theme_preset(path: &Path, name: &str) -> Result<(), String> {
         writes.push((&["saved_custom_theme"][..], document["theme"].clone()));
     }
     save_deep_settings_at(path, writes)
+}
+
+pub fn save_movers_preset(path: &Path, key: Option<&str>) -> Result<(), String> {
+    save_deep_settings_at(path, vec![(&["movers_preset"], serde_json::json!(key))])
 }
 
 pub fn save_movers_universe(path: &Path, universe: MoversUniverse) -> Result<(), String> {

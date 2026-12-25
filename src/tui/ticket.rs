@@ -268,6 +268,8 @@ pub struct TicketState {
     pub qty: String,
     pub price: String,
     pub trigger: String,
+    /// Only an untouched suggestion follows the stop loss when switching to OCO.
+    pub gtt_price_is_default: bool,
     pub gtt_oco: bool,
     pub gtt_trailing: bool,
     pub trailing_points: String,
@@ -379,26 +381,38 @@ impl TicketState {
             && orders::may_omit_protection(exchange, variety, self.order_type)
     }
 
+    /// The products to choose from. An existing order or GTT keeps its own.
+    pub fn product_choices(&self) -> &'static [&'static str] {
+        if self.modify.is_some() || matches!(self.kind, TicketKind::Gtt { modify: Some(_) }) {
+            &[]
+        } else if self.is_gtt() {
+            allowed_gtt_products(&self.exchange)
+        } else {
+            allowed_products(&self.exchange)
+        }
+    }
+
     pub fn visible_fields(&self) -> Vec<TicketField> {
         use TicketField as F;
         if self.is_auction() {
             return vec![F::Quantity, F::Price];
         }
         if self.is_gtt() {
-            let mut fields = if self.gtt_oco {
-                vec![
-                    F::Side,
-                    F::GttType,
-                    F::Quantity,
-                    F::Price,
-                    F::Trigger,
-                    F::TargetQuantity,
-                    F::TargetPrice,
-                    F::TargetTrigger,
-                ]
-            } else {
-                vec![F::Quantity, F::Side, F::GttType, F::Price, F::Trigger]
-            };
+            let mut fields = Vec::new();
+            if !self.gtt_oco {
+                fields.push(F::Quantity);
+            }
+            fields.extend([F::Side, F::GttType]);
+            if self.product_choices().len() > 1 {
+                fields.push(F::Product);
+            }
+            if self.gtt_oco {
+                fields.push(F::Quantity);
+            }
+            fields.extend([F::Price, F::Trigger]);
+            if self.gtt_oco {
+                fields.extend([F::TargetQuantity, F::TargetPrice, F::TargetTrigger]);
+            }
             if self.side == Side::Sell {
                 fields.push(F::Trailing);
                 if self.gtt_trailing {
@@ -569,14 +583,10 @@ impl TicketState {
     }
 
     fn select_product(&mut self, intent: ControlIntent) {
-        if self.modify.is_some() {
+        let allowed = self.product_choices();
+        if allowed.is_empty() {
             return;
         }
-        let allowed = if self.is_gtt() {
-            allowed_gtt_products(&self.exchange)
-        } else {
-            allowed_products(&self.exchange)
-        };
         match intent {
             ControlIntent::Focus => {}
             ControlIntent::Option(index) => {
@@ -617,6 +627,7 @@ impl TicketState {
         if self.gtt_oco && side != self.side {
             std::mem::swap(&mut self.trigger, &mut self.trigger2);
             std::mem::swap(&mut self.price, &mut self.price2);
+            self.gtt_price_is_default = false;
             std::mem::swap(&mut self.qty, &mut self.qty2);
         }
         self.side = side;
@@ -652,8 +663,9 @@ impl TicketState {
             self.trigger = stoploss;
         }
         self.trigger2 = target;
-        if self.price.parse::<f64>().ok() == tick_price(ltp, self.tick_size).parse::<f64>().ok() {
-            self.price = self.trigger.clone();
+        if self.gtt_price_is_default {
+            self.price.clone_from(&self.trigger);
+            self.gtt_price_is_default = false;
         }
         if self.price2.trim().is_empty() {
             self.price2 = self.trigger2.clone();
@@ -664,7 +676,6 @@ impl TicketState {
         match field {
             TicketField::Quantity => Some(&mut self.qty),
             TicketField::TargetQuantity => Some(&mut self.qty2),
-            TicketField::Price => Some(&mut self.price),
             TicketField::Trigger => Some(&mut self.trigger),
             TicketField::TargetPrice => Some(&mut self.price2),
             TicketField::TargetTrigger => Some(&mut self.trigger2),
@@ -676,6 +687,13 @@ impl TicketState {
 
     pub fn edit(&mut self, field: TicketField, code: KeyCode) {
         match field {
+            TicketField::Price => {
+                let len = self.price.len();
+                edit_numeric(&mut self.price, code);
+                if self.price.len() != len {
+                    self.gtt_price_is_default = false;
+                }
+            }
             TicketField::Quantity => edit_quantity(&mut self.qty, code),
             TicketField::TargetQuantity => edit_quantity(&mut self.qty2, code),
             TicketField::Legs => edit_legs(&mut self.iceberg_legs, code),
@@ -692,6 +710,10 @@ impl TicketState {
         let tick = self.tick_size;
         let lot = self.lot_size;
         match field {
+            TicketField::Price => {
+                self.price = step_price(&self.price, tick, dir, ltp);
+                self.gtt_price_is_default = false;
+            }
             TicketField::Quantity => self.qty = step_qty(&self.qty, lot, dir),
             TicketField::TargetQuantity => self.qty2 = step_qty(&self.qty2, lot, dir),
             TicketField::Legs => self.iceberg_legs = step_legs(&self.iceberg_legs, dir),
@@ -1189,12 +1211,8 @@ fn resolve_product(state: &TicketState) -> Result<&'static str, TicketIssue> {
         return Ok("MIS");
     }
     let product = PRODUCTS[state.product];
-    let allowed = if state.is_gtt() {
-        allowed_gtt_products(&state.exchange)
-    } else {
-        allowed_products(&state.exchange)
-    };
-    if !allowed.contains(&product) {
+    let allowed = state.product_choices();
+    if !allowed.is_empty() && !allowed.contains(&product) {
         return Err(FormIssue::at(
             TicketField::Product,
             format!("{product} is not a valid product for {}", state.exchange),

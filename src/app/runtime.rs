@@ -10,8 +10,8 @@ use std::fs::{self, OpenOptions};
 use std::future::Future;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
@@ -71,7 +71,14 @@ pub struct Runtime {
     pub json: bool,
     config: Option<PathBuf>,
     app_uuid: OnceLock<String>,
+    /// The REST client. Its clones share one connection pool, so the calls of
+    /// a command reuse a connection instead of opening one each. Clones of the
+    /// runtime share it too.
+    kite: Arc<Mutex<Option<BuiltClient>>>,
 }
+
+/// A REST client, with the API root, API key and app UUID it was built for.
+type BuiltClient = ((String, String, String), KiteConnect);
 
 #[derive(Clone)]
 pub struct ResolvedCredentials {
@@ -133,6 +140,7 @@ impl Runtime {
             json: cli.json,
             config: cli.config.clone(),
             app_uuid: OnceLock::new(),
+            kite: Arc::default(),
         }
     }
 
@@ -257,12 +265,23 @@ impl Runtime {
         let root = creds.api_root()?;
         let api_key = creds.api_key()?;
         let access_token = creds.access_token.as_deref().ok_or(MissingSession)?;
-        Ok(KiteConnect::builder(api_key)
-            .access_token(kiteconnect::AccessToken::new(access_token)?)
-            .base_url(root)
-            .user_agent(user_agent())
-            .header("X-Kite-App-UUID", self.app_uuid()?)
-            .build()?)
+        let access_token = kiteconnect::AccessToken::new(access_token)?;
+        let built_for = (root.to_owned(), api_key.to_owned(), self.app_uuid()?);
+        let mut kite = self.kite.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut client = match kite.as_ref() {
+            Some((key, client)) if *key == built_for => client.clone(),
+            _ => {
+                let client = KiteConnect::builder(api_key)
+                    .base_url(root)
+                    .user_agent(user_agent())
+                    .header("X-Kite-App-UUID", built_for.2.as_str())
+                    .build()?;
+                *kite = Some((built_for, client.clone()));
+                client
+            }
+        };
+        client.set_access_token(access_token);
+        Ok(client)
     }
 
     /// # Errors
@@ -411,8 +430,8 @@ impl Drop for TestEnv {
 #[cfg(test)]
 mod tests {
     use super::{
-        CONFIG_TMP_ATTEMPTS, ConfigFile, OnceLock, ResolvedCredentials, Runtime, SESSION_FIELDS,
-        TestEnv, config_tmp_path, replace_private_file, resolve_config_value,
+        Arc, CONFIG_TMP_ATTEMPTS, ConfigFile, OnceLock, ResolvedCredentials, Runtime,
+        SESSION_FIELDS, TestEnv, config_tmp_path, replace_private_file, resolve_config_value,
     };
     use crate::app_api::trusted::Session;
     use kiteconnect::Request;
@@ -426,6 +445,7 @@ mod tests {
             json: false,
             config: Some(path),
             app_uuid: OnceLock::new(),
+            kite: Arc::default(),
         };
         let err = rt.load_config().unwrap_err();
         assert_eq!(
@@ -493,6 +513,7 @@ mod tests {
             json: false,
             config: Some(path.clone()),
             app_uuid: OnceLock::new(),
+            kite: Arc::default(),
         };
         let cfg = ConfigFile {
             user_id: Some("AB1234".to_string()),
@@ -529,6 +550,7 @@ mod tests {
             json: false,
             config: Some(path.clone()),
             app_uuid: OnceLock::new(),
+            kite: Arc::default(),
         };
         let (_, exists, old) = rt.load_config().unwrap();
         assert!(exists);
@@ -596,6 +618,7 @@ mod tests {
             json: false,
             config: Some(dir.0.join("config.json")),
             app_uuid: OnceLock::new(),
+            kite: Arc::default(),
         };
         rt.save_config(&ConfigFile {
             api_key: Some("test-key".into()),
@@ -616,6 +639,109 @@ mod tests {
         mock.assert_async().await;
     }
 
+    #[tokio::test]
+    async fn the_calls_of_one_command_share_a_connection() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let _env = TestEnv::clear().await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        let connections = Arc::new(AtomicU64::new(0));
+        let accepted = Arc::clone(&connections);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                accepted.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let body = r#"{"status":"success","data":{"user_id":"AB1234"}}"#;
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let mut request = [0; 4096];
+                    while socket.read(&mut request).await.is_ok_and(|read| read > 0) {
+                        if socket.write_all(reply.as_bytes()).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+        let dir = TestDir::new("runtime-shared-connection");
+        let rt = Runtime {
+            json: false,
+            config: Some(dir.0.join("config.json")),
+            app_uuid: OnceLock::new(),
+            kite: Arc::default(),
+        };
+        rt.save_config(&ConfigFile {
+            api_key: Some("test-key".into()),
+            access_token: Some("TOKEN".into()),
+            api_root: Some(root),
+            ..Default::default()
+        })
+        .unwrap();
+
+        for _ in 0..3 {
+            rt.client()
+                .unwrap()
+                .call(Request::get("/user/profile"))
+                .raw()
+                .await
+                .unwrap();
+        }
+        assert_eq!(connections.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_reused_client_follows_the_saved_token_and_root() {
+        fn profile<'a>(server: &'a httpmock::MockServer, token: &str) -> httpmock::Mock<'a> {
+            server.mock(|when, then| {
+                when.method(httpmock::Method::GET)
+                    .path("/user/profile")
+                    .header("authorization", format!("token test-key:{token}"));
+                then.status(200)
+                    .json_body(serde_json::json!({"status":"success","data":{"user_id":"AB1234"}}));
+            })
+        }
+        let _env = TestEnv::clear().await;
+        let first_server = httpmock::MockServer::start_async().await;
+        let second_server = httpmock::MockServer::start_async().await;
+        let first = profile(&first_server, "FIRST");
+        let renewed = profile(&first_server, "SECOND");
+        let moved = profile(&second_server, "SECOND");
+        let dir = TestDir::new("runtime-client-follows-config");
+        let rt = Runtime {
+            json: false,
+            config: Some(dir.0.join("config.json")),
+            app_uuid: OnceLock::new(),
+            kite: Arc::default(),
+        };
+        for (token, root) in [
+            ("FIRST", first_server.base_url()),
+            ("SECOND", first_server.base_url()),
+            ("SECOND", second_server.base_url()),
+        ] {
+            rt.save_config(&ConfigFile {
+                api_key: Some("test-key".into()),
+                access_token: Some(token.into()),
+                api_root: Some(root),
+                ..Default::default()
+            })
+            .unwrap();
+            rt.client()
+                .unwrap()
+                .call(Request::get("/user/profile"))
+                .raw()
+                .await
+                .unwrap();
+        }
+
+        first.assert();
+        renewed.assert();
+        moved.assert();
+    }
+
     #[test]
     fn app_uuid_is_stable_without_writing_config_and_login_persists_it() {
         let dir = TestDir::new("app-uuid");
@@ -624,6 +750,7 @@ mod tests {
             json: false,
             config: Some(path.clone()),
             app_uuid: OnceLock::new(),
+            kite: Arc::default(),
         };
         let first = rt.app_uuid().unwrap();
         assert!(uuid::Uuid::parse_str(&first).is_ok());
@@ -650,6 +777,7 @@ mod tests {
             json: false,
             config: Some(dir.0.join("config.json")),
             app_uuid: OnceLock::new(),
+            kite: Arc::default(),
         };
         let session = Session {
             user_id: "AB1234".into(),
@@ -697,6 +825,7 @@ mod tests {
             json: false,
             config: Some(dir.0.join("config.json")),
             app_uuid: OnceLock::new(),
+            kite: Arc::default(),
         };
         rt.save_config(&ConfigFile {
             api_root: Some(server.base_url()),
@@ -971,6 +1100,7 @@ mod tests {
             json: false,
             config: Some(path.clone()),
             app_uuid: OnceLock::new(),
+            kite: Arc::default(),
         };
 
         let err = rt.save_config(&ConfigFile::default()).unwrap_err();
@@ -997,6 +1127,7 @@ mod tests {
                         json: false,
                         config: Some(path),
                         app_uuid: OnceLock::new(),
+                        kite: Arc::default(),
                     };
                     for _ in 0..8 {
                         let cfg = ConfigFile {

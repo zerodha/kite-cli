@@ -1,3 +1,4 @@
+use crate::app_api::screener::ScreenerPreset;
 use crate::tui::bids;
 use crate::tui::event::AppEvent;
 use crate::tui::instruments::{self, InstrumentStore};
@@ -33,7 +34,8 @@ pub use kiteconnect::{
     Positions as PositionsData,
 };
 pub use movers::{
-    MOVERS_ROWS, MoverPresets, Movers, MoversUniverse, ScreenerRow, spawn_refresh_movers,
+    MOVERS_ROWS, Movers, MoversQuery, MoversUniverse, ScreenerRow, spawn_load_screener_presets,
+    spawn_refresh_movers,
 };
 
 pub fn fund_display_name(name: &str) -> &str {
@@ -181,10 +183,8 @@ pub enum DataEvent {
         request: AlertRequestId,
         result: Result<Vec<AlertTrigger>, String>,
     },
-    Movers {
-        universe: MoversUniverse,
-        result: Result<Box<Movers>, String>,
-    },
+    ScreenerPresets(Result<Vec<ScreenerPreset>, String>),
+    Movers(Result<Box<Movers>, String>),
     Instruments(Result<Arc<InstrumentStore>, String>),
     OrderPlaced(Result<OrderReply, String>),
     OrderModified(Result<String, String>),

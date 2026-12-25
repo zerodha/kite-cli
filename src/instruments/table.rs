@@ -252,7 +252,44 @@ impl Table {
             return None;
         }
         let text = String::from_utf8(bytes.split_off(columns)).ok()?;
-        Some(Self { bytes, text, rows })
+        let table = Self { bytes, text, rows };
+        table.is_sound(strings).then_some(table)
+    }
+
+    /// Whether every string ID, row number and date can be looked up. The
+    /// checksum only shows that the file is the one that was written.
+    fn is_sound(&self, strings: usize) -> bool {
+        let offsets_at = self.offsets_at();
+        let offset = |id: usize| u32_at(&self.bytes, offsets_at + id * 4) as usize;
+        let every =
+            |col, sound: &dyn Fn(u32) -> bool| (0..self.rows).all(|row| sound(self.get(col, row)));
+        let is_text = |id: u32| (id as usize) < strings;
+        let token = |row| self.get(Col::Token, self.get(Col::ByToken, row) as usize);
+
+        offset(0) == 0
+            && offset(strings) == self.text.len()
+            && (0..strings)
+                .all(|id| offset(id) <= offset(id + 1) && self.text.is_char_boundary(offset(id)))
+            && [
+                Col::Symbol,
+                Col::Name,
+                Col::Exchange,
+                Col::Segment,
+                Col::Kind,
+                Col::SymbolKey,
+                Col::NameKey,
+            ]
+            .into_iter()
+            .all(|col| every(col, &is_text))
+            && [Col::Expiry, Col::Suffix]
+                .into_iter()
+                .all(|col| every(col, &|id| id == NONE || is_text(id)))
+            && every(Col::ByToken, &|row| (row as usize) < self.rows)
+            && (1..self.rows).all(|row| token(row - 1) <= token(row))
+            && every(Col::MonthDay, &|packed| {
+                let (month, day) = (packed / 100, packed % 100);
+                packed == 0 || ((1..=12).contains(&month) && (1..=31).contains(&day))
+            })
     }
 
     /// Write the table for `source` to `file`.
@@ -358,6 +395,19 @@ impl Table {
             max_order_quantity: number(Col::MaxOrder, MAX_ORDER),
         }
     }
+}
+
+#[cfg(test)]
+pub(super) fn test_offsets(rows: usize) -> (usize, usize) {
+    let col_base = HEADER + rows * WIDE_COLS * 8;
+    let offsets_at = col_base + rows * COLS * 4;
+    (col_base, offsets_at)
+}
+
+#[cfg(test)]
+pub(super) fn test_recompute_checksum(bytes: &mut [u8]) {
+    let sum = checksum(bytes);
+    bytes[CHECKSUM_AT..HEADER].copy_from_slice(&sum.to_le_bytes());
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> u32 {

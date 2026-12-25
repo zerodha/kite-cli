@@ -47,6 +47,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite orders place` and `kite orders modify` refuse a `--disclosed-quantity` larger than `--quantity` before preparing a request. The dry run showed such an order as ready to send.
 - A saved instrument table (`instruments.bin`) with wrong contents is rebuilt from `instruments.json`. It could crash the command.
 - Live 1h candles on NSE, BSE, NFO and BFO charts start at 09:15, 10:15 and so on, as Kite's do. They started on the hour, so the candle open when the chart loaded ended early, and every later one was 15 minutes off until the chart was loaded again.
+- The volume of the current candle in a TUI chart grows as trades arrive. A candle kept the volume it was loaded with until the next one opened, all day on a daily chart, and each new candle left out the trade that opened it.
 - Zooming the Overview's Indices pane shows its rows. It was empty.
 - `kite historical candles` shows CDS and BCD prices to four decimals, as quotes do. It rounded them to two, so `83.1225` was shown as `83.12`.
 - `kite orders place` and the TUI order ticket refuse an SL order whose trigger is past its price, higher on a BUY or lower on a SELL, before sending it. Kite rejected these, and the dry run and the review had shown them as valid.

@@ -3,13 +3,13 @@ use crate::app_api::screener::{self as screener_api, MoverPreset, ScreenerPreset
 use crate::tui::event::AppEvent;
 use crate::tui::format;
 use kiteconnect::KiteConnect;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct ScreenerRow {
     pub tradingsymbol: String,
     pub last_price: f64,
@@ -96,6 +96,7 @@ async fn fetch_screener_rows(
     client: &KiteConnect,
     preset: &MoverPreset,
     tags: &[String],
+    rows: usize,
 ) -> Result<Vec<ScreenerRow>, String> {
     let query = ScreenerQuery {
         query: preset.query.clone(),
@@ -108,7 +109,7 @@ async fn fetch_screener_rows(
     let value = screener_api::instruments(client, &query)
         .await
         .map_err(api_err)?;
-    screener_rows(&value, market_open(now_unix()))
+    parse_rows(&value, market_open(now_unix()), rows).map(Option::unwrap_or_default)
 }
 
 fn now_unix() -> u64 {
@@ -123,6 +124,8 @@ fn market_open(now: u64) -> bool {
 
 /// Outside market hours the screener answers without a `results` array, so
 /// that reads as an empty market. During the session it is still a bad payload.
+/// [`fetch_screener_rows`] reads rows the same way, up to its own limit.
+#[cfg(test)]
 fn screener_rows(value: &Value, market_open: bool) -> Result<Vec<ScreenerRow>, String> {
     parse_rows(value, market_open, MOVERS_ROWS).map(Option::unwrap_or_default)
 }
@@ -190,13 +193,37 @@ async fn fetch_movers(
         .map(|tag| vec![tag.to_string()])
         .unwrap_or_default();
     let (gainers, losers) = tokio::join!(
-        fetch_screener_rows(client, gainers, &tags),
-        fetch_screener_rows(client, losers, &tags),
+        fetch_screener_rows(client, gainers, &tags, MOVERS_ROWS),
+        fetch_screener_rows(client, losers, &tags, MOVERS_ROWS),
     );
     Ok(Movers::Pair {
         gainers: gainers?,
         losers: losers?,
     })
+}
+
+/// The top `rows` gainers and losers in `universe`, at most
+/// [`screener_api::DEFAULT_PER_PAGE`] a side, ranked by Kite's gainers and
+/// losers presets or the built-in ones when the preset list is unavailable.
+///
+/// # Errors
+/// Returns an error if either ranking fails or its payload is malformed.
+pub async fn fetch_gainers_and_losers(
+    client: &KiteConnect,
+    universe: MoversUniverse,
+    rows: usize,
+) -> Result<(Vec<ScreenerRow>, Vec<ScreenerRow>), String> {
+    let presets = fetch_screener_presets(client).await.unwrap_or_default();
+    let (gainers, losers) = screener_api::mover_presets(&presets);
+    let tags: Vec<String> = universe
+        .tag()
+        .map(|tag| vec![tag.to_string()])
+        .unwrap_or_default();
+    let (gainers, losers) = tokio::join!(
+        fetch_screener_rows(client, &gainers, &tags, rows),
+        fetch_screener_rows(client, &losers, &tags, rows),
+    );
+    Ok((gainers?, losers?))
 }
 
 pub fn spawn_load_screener_presets(

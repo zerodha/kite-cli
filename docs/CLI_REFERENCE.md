@@ -811,6 +811,7 @@ Commands:
   quote        Full market quotes; limit: 500 instruments
   ohlc         OHLC + LTP quotes; limit: 1000 instruments
   ltp          LTP quotes; limit: 1000 instruments
+  movers       Top NSE gainers and losers by day change, as on the TUI Overview
   help         Print this message or the help of the given subcommand(s)
 
 Options:
@@ -1015,6 +1016,48 @@ Options:
 Global options:
       --json           Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
       --config <PATH>  Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+#### `kite market movers`
+
+```text
+Top NSE gainers and losers by day change, as on the TUI Overview
+
+Usage: kite market movers [OPTIONS]
+
+Options:
+      --universe <UNIVERSE>
+          Index universe to rank. `all` is unfiltered and includes suspended or untraded stocks with extreme moves on zero volume
+
+          Possible values:
+          - nifty50
+          - nifty100
+          - nifty500
+          - fno:      Nifty F&O stocks
+          - all
+
+          [default: nifty50]
+
+      --gainers
+          Show only gainers
+
+      --losers
+          Show only losers
+
+      --limit <LIMIT>
+          Rows per side, 1 to 25
+
+          [default: 10]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Global options:
+      --json
+          Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+
+      --config <PATH>
+          Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 ```
 
 ### `kite quotes`

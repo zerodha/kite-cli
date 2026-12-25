@@ -329,6 +329,8 @@ pub enum MarketCommands {
     Ohlc(QuoteArgs),
     /// LTP quotes; limit: 1000 instruments.
     Ltp(QuoteArgs),
+    /// Top NSE gainers and losers by day change, as on the TUI Overview.
+    Movers(MoversArgs),
 }
 
 #[derive(Subcommand, Debug)]
@@ -809,6 +811,34 @@ pub struct InstrumentResolveArgs {
     /// Maximum matches to return. Use 0 for all.
     #[arg(long, default_value_t = 20)]
     pub limit: usize,
+}
+
+#[derive(Args, Debug)]
+pub struct MoversArgs {
+    /// Index universe to rank. `all` is unfiltered and includes suspended or
+    /// untraded stocks with extreme moves on zero volume.
+    #[arg(long, value_enum, default_value_t = MoversUniverseArg::Nifty50)]
+    pub universe: MoversUniverseArg,
+    /// Show only gainers.
+    #[arg(long, conflicts_with = "losers")]
+    pub gainers: bool,
+    /// Show only losers.
+    #[arg(long)]
+    pub losers: bool,
+    /// Rows per side, 1 to 25.
+    #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u8).range(1..=25))]
+    pub limit: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum MoversUniverseArg {
+    Nifty50,
+    Nifty100,
+    Nifty500,
+    /// Nifty F&O stocks.
+    #[value(alias = "nifty-fno")]
+    Fno,
+    All,
 }
 
 #[derive(Args, Debug, Clone)]

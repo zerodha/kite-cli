@@ -1,8 +1,12 @@
 use crate::app::output::Output;
-use crate::app::render;
+use crate::app::render::{self, Col, Doc, Table};
 use crate::app::runtime::Runtime;
-use crate::cli::{InstrumentDumpArgs, MarketCacheCommands, MarketCommands, QuoteArgs};
+use crate::cli::{
+    InstrumentDumpArgs, MarketCacheCommands, MarketCommands, MoversArgs, MoversUniverseArg,
+    QuoteArgs,
+};
 use crate::instruments;
+use crate::tui::data::{MoversUniverse, ScreenerRow, fetch_gainers_and_losers};
 use crate::util::quote_instruments;
 use anyhow::{Context, Result};
 use serde_json::json;
@@ -67,6 +71,76 @@ pub async fn handle(rt: &Runtime, command: MarketCommands) -> Result<Output> {
         MarketCommands::Quote(args) => quote(rt, QuoteKind::Full, args).await,
         MarketCommands::Ohlc(args) => quote(rt, QuoteKind::Ohlc, args).await,
         MarketCommands::Ltp(args) => quote(rt, QuoteKind::Ltp, args).await,
+        MarketCommands::Movers(args) => movers(rt, &args).await,
+    }
+}
+
+fn movers_universe(arg: MoversUniverseArg) -> MoversUniverse {
+    match arg {
+        MoversUniverseArg::Nifty50 => MoversUniverse::Nifty50,
+        MoversUniverseArg::Nifty100 => MoversUniverse::Nifty100,
+        MoversUniverseArg::Nifty500 => MoversUniverse::Nifty500,
+        MoversUniverseArg::Fno => MoversUniverse::NiftyFno,
+        MoversUniverseArg::All => MoversUniverse::All,
+    }
+}
+
+async fn movers(rt: &Runtime, args: &MoversArgs) -> Result<Output> {
+    let universe = movers_universe(args.universe);
+    let client = rt.client()?;
+    let (gainers, losers) = fetch_gainers_and_losers(&client, universe, usize::from(args.limit))
+        .await
+        .map_err(anyhow::Error::msg)?;
+    let mut value = json!({ "universe": universe.label() });
+    if !args.losers {
+        value["gainers"] = serde_json::to_value(&gainers)?;
+    }
+    if !args.gainers {
+        value["losers"] = serde_json::to_value(&losers)?;
+    }
+    Ok(Output::view(value, movers_view))
+}
+
+fn movers_view(value: &serde_json::Value, doc: &mut Doc) {
+    let universe = render::s(value, "universe");
+    let mut first = true;
+    for (key, title) in [("gainers", "Top gainers"), ("losers", "Top losers")] {
+        let Some(rows) = value.get(key) else {
+            continue;
+        };
+        if !first {
+            doc.blank();
+        }
+        first = false;
+        doc.title(&format!("{title} · {universe}"));
+        let rows: Vec<ScreenerRow> = serde_json::from_value(rows.clone()).unwrap_or_default();
+        if rows.is_empty() {
+            doc.empty(&format!("No {key} right now."));
+            continue;
+        }
+        let mut table = Table::new(vec![
+            Col::text("SYMBOL"),
+            Col::decimal("LTP"),
+            Col::decimal("CHG %"),
+            Col::number("VOLUME").drop(1),
+        ]);
+        for row in rows {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "screener volume is a whole share count sent as a float"
+            )]
+            let volume = row.volume.round() as i64;
+            table.row(vec![
+                row.tradingsymbol.as_str().into(),
+                render::price(row.last_price, "NSE"),
+                render::change_pct(row.change_percent),
+                render::qty(volume),
+            ]);
+        }
+        doc.table(table);
+    }
+    if universe == MoversUniverse::All.label() {
+        doc.hint("`all` includes suspended or untraded stocks; pass --universe nifty500 for liquid names.");
     }
 }
 

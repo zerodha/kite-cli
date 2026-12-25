@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - See your watchlist groups in the TUI. A watchlist with more than one group shows each group's name above its instruments, as Kite web does.
 - Show open interest in lots in the TUI option chain with `o`. The choice is saved in `tui.json`.
 - Delete several GTTs or alerts at once in the TUI, as Kite web does. Mark rows with `Space`, or all of them with `Ctrl-A`, then press `x` on GTT or `d` on Alerts to review and delete the batch.
+- See the top NSE gainers and losers from the command line with `kite market movers`, as on the TUI Overview. Pick a universe with `--universe` (`nifty50`, `nifty100`, `nifty500`, `fno` or `all`), one side with `--gainers` or `--losers`, and up to 25 rows a side with `--limit`.
 
 ### Changed
 

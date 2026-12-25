@@ -35,8 +35,8 @@ pub use kiteconnect::{
     Positions as PositionsData,
 };
 pub use movers::{
-    MOVERS_ROWS, Movers, MoversQuery, MoversUniverse, ScreenerRow, spawn_load_screener_presets,
-    spawn_refresh_movers,
+    MOVERS_ROWS, Movers, MoversQuery, MoversUniverse, ScreenerRow, fetch_gainers_and_losers,
+    spawn_load_screener_presets, spawn_refresh_movers,
 };
 
 pub fn fund_display_name(name: &str) -> &str {

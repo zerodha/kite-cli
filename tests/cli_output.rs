@@ -3290,3 +3290,86 @@ fn watchlist_writes_that_would_go_wrong_are_refused() {
         assert!(error.contains(reason), "{args:?}: {error}");
     }
 }
+
+#[test]
+fn market_movers_rank_both_sides_of_a_universe_and_trim_to_the_limit() {
+    let setup = Setup::new();
+    let row = |symbol: &str, price: f64, change: f64, volume: u64| {
+        json!({"tradingsymbol": symbol, "last_price": price,
+               "change_percent": change, "volume": volume, "sector": "IT"})
+    };
+    let screener = |rows: Value| json!({"status": "success", "data": {"results": rows}});
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/screener/presets");
+        then.status(503);
+    });
+    let gainers = setup.server.mock(|when, then| {
+        when.method(POST)
+            .path("/screener/instruments")
+            .form_urlencoded_tuple("order", "desc")
+            .form_urlencoded_tuple("query", "change_percent>0")
+            .form_urlencoded_tuple("tags", "Nifty 500");
+        then.status(200).json_body(screener(json!([
+            row("INFY", 1523.4, 3.21, 1_234_567),
+            row("TCS", 4012.0, 2.5, 98_000),
+            row("WIPRO", 301.15, 1.1, 50),
+        ])));
+    });
+    let losers = setup.server.mock(|when, then| {
+        when.method(POST)
+            .path("/screener/instruments")
+            .form_urlencoded_tuple("order", "asc")
+            .form_urlencoded_tuple("query", "change_percent<0")
+            .form_urlencoded_tuple("tags", "Nifty 500");
+        then.status(200).json_body(screener(json!([
+            row("HDFCBANK", 1650.0, -2.75, 2_000_000),
+            row("ITC", 410.5, -1.2, 300_000),
+        ])));
+    });
+    let binary = Path::new(env!("CARGO_BIN_EXE_kite"));
+
+    let human = setup.run(
+        binary,
+        &["market", "movers", "--universe", "nifty500", "--limit", "2"],
+        false,
+    );
+    assert_eq!(human.status.code(), Some(0), "{human:?}");
+    let text = String::from_utf8(human.stdout).unwrap();
+    assert!(text.contains("Top gainers · Nifty 500"), "{text}");
+    assert!(text.contains("Top losers · Nifty 500"), "{text}");
+    assert!(text.contains("+3.21%") && text.contains("-2.75%"), "{text}");
+    assert!(text.contains("12,34,567"), "{text}");
+    assert!(
+        !text.contains("WIPRO"),
+        "--limit 2 keeps two rows a side: {text}"
+    );
+    gainers.assert();
+    losers.assert();
+
+    let wire = setup.run(
+        binary,
+        &["market", "movers", "--universe", "nifty500", "--losers"],
+        true,
+    );
+    assert_eq!(wire.status.code(), Some(0));
+    let value: Value = serde_json::from_slice(&wire.stdout).unwrap();
+    assert_eq!(value["universe"], "Nifty 500");
+    assert!(value.get("gainers").is_none(), "{value}");
+    assert_eq!(value["losers"][0]["tradingsymbol"], "HDFCBANK");
+    assert_eq!(value["losers"][1]["change_percent"], -1.2);
+}
+
+#[test]
+fn market_movers_reject_a_limit_past_one_page_and_both_sides_alone() {
+    let setup = Setup::new();
+    let binary = Path::new(env!("CARGO_BIN_EXE_kite"));
+    for args in [
+        &["market", "movers", "--limit", "26"][..],
+        &["market", "movers", "--limit", "0"],
+        &["market", "movers", "--gainers", "--losers"],
+        &["market", "movers", "--universe", "sensex"],
+    ] {
+        let output = setup.run(binary, args, false);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+    }
+}

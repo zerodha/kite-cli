@@ -52,6 +52,7 @@ Sessions expire every day. A failed `doctor` usually means the user must run `ki
 | Full quote with depth | `kite --json market quote NSE:INFY` |
 | Find an instrument | `kite --json market search "infosys" [--exchange NSE] [--limit 5]` |
 | Instrument token and metadata | `kite --json market resolve NSE:INFY` |
+| Top NSE gainers and losers | `kite --json market movers [--universe nifty50\|nifty100\|nifty500\|fno\|all] [--gainers\|--losers] [--limit 10]` |
 | Historical candles | `kite --json historical candles --instrument-token 408065 --interval day --from "2026-01-01 00:00:00" --to "2026-03-31 23:59:59"` |
 | GTT triggers | `kite --json gtt list` |
 | Price alerts | `kite --json alerts list` |

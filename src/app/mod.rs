@@ -1,3 +1,4 @@
+pub mod demo;
 pub mod errors;
 pub mod http;
 pub mod logout;

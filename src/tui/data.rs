@@ -253,7 +253,7 @@ pub(crate) fn api_write_err(err: kiteconnect::Error) -> String {
     if crate::app::errors::write_outcome_unknown(&err) {
         let detail = crate::app::errors::format_error(&anyhow::Error::new(err));
         format!(
-            "outcome unknown; check the affected order, GTT, alert or position before retrying: {detail}"
+            "outcome unknown; check the affected order, GTT, alert, position or watchlist before retrying: {detail}"
         )
     } else {
         api_err(err)
@@ -2010,7 +2010,7 @@ mod tests {
         let api = |kind, status, message| Error::Api(ApiError::new(kind, message, status, None));
         assert_eq!(
             api_write_err(api(ErrorKind::Network, 503, "Couldn't reach the OMS.")),
-            "outcome unknown; check the affected order, GTT, alert or position before retrying: \
+            "outcome unknown; check the affected order, GTT, alert, position or watchlist before retrying: \
              kite API error NetworkException (HTTP 503): Couldn't reach the OMS."
         );
         assert_eq!(

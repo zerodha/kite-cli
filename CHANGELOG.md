@@ -33,7 +33,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- The volume of the current candle in a TUI chart grows as trades arrive. A candle kept the volume it was loaded with until the next one opened, all day on a daily chart, and each new candle left out the trade that opened it.
 - `market quote`, `market ohlc` and `stream ticks` show price changes on CDS and BCD with four decimal places. A move of `+0.0025` used to appear as `0.00`.
 - A new order, GTT or basket order in the TUI opens only when the instrument's exact tick and lot sizes are known. Before the instrument list loaded, a ticket used a tick of 0.05, a lot of 1 and no freeze limit, and kept them after the list arrived.
 - A TUI left open loads the new instrument list when it is published at 07:00 IST. It reloaded at midnight instead, so it kept the previous day's list, without that morning's new contracts, until the next midnight.
@@ -46,6 +45,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite portfolio convert` now rejects zero and negative quantities before preparing a conversion request.
 - A saved instrument table (`instruments.bin`) with wrong contents is rebuilt from `instruments.json`. It could crash the command.
 - Live 1h candles on NSE, BSE, NFO and BFO charts start at 09:15, 10:15 and so on, as Kite's do. They started on the hour, so the candle open when the chart loaded ended early, and every later one was 15 minutes off until the chart was loaded again.
+- The volume of the current candle in a TUI chart grows as trades arrive. A candle kept the volume it was loaded with until the next one opened, all day on a daily chart, and each new candle left out the trade that opened it.
 - Zooming the Overview's Indices pane shows its rows. It was empty.
 - `kite orders place` and the TUI order ticket refuse an SL order whose trigger is past its price, higher on a BUY or lower on a SELL, before sending it. Kite rejected these, and the dry run and the review had shown them as valid.
 - The installers refuse to install when `kite` (`kite.exe` on Windows) in the install directory is itself a directory. They used to put the program inside it and report success.

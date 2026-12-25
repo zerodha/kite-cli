@@ -257,18 +257,10 @@ pub(crate) fn api_err(err: impl Into<anyhow::Error>) -> String {
 }
 
 pub(crate) fn api_write_err(err: kiteconnect::Error) -> String {
-    if matches!(
-        err,
-        kiteconnect::Error::Transport(_)
-            | kiteconnect::Error::Decode { .. }
-            | kiteconnect::Error::Http {
-                status: 500..=599,
-                ..
-            }
-    ) {
+    if crate::app::errors::write_outcome_unknown(&err) {
         let detail = crate::app::errors::format_error(&anyhow::Error::new(err));
         format!(
-            "outcome unknown; check the affected order, GTT, alert or position before retrying: {detail}"
+            "outcome unknown; check the affected order, GTT, alert, position or watchlist before retrying: {detail}"
         )
     } else {
         api_err(err)
@@ -867,8 +859,8 @@ mod tests {
     use super::test_models::{alerts_get_fixture, alerts_history_fixture, gtt_params};
     use super::{
         Alert, AlertTrigger, Arc, AtomicU64, DataEvent, Duration, KiteConnect, MfHolding,
-        PollIntervals, api_err, fund_display_name, mf_totals, place_with_amo_fallback,
-        spawn_pollers,
+        PollIntervals, api_err, api_write_err, fund_display_name, mf_totals,
+        place_with_amo_fallback, spawn_pollers,
     };
     use crate::tui::event::AppEvent;
     use httpmock::Method::{DELETE, GET, POST, PUT};
@@ -2019,6 +2011,21 @@ mod tests {
         assert!(err.to_string().contains("request failed"));
         regular.assert_calls(1);
         amo.assert_calls(0);
+    }
+
+    #[test]
+    fn a_kite_5xx_leaves_a_write_unknown_and_a_4xx_rejects_it() {
+        use kiteconnect::error::ErrorKind;
+        let api = |kind, status, message| Error::Api(ApiError::new(kind, message, status, None));
+        assert_eq!(
+            api_write_err(api(ErrorKind::Network, 503, "Couldn't reach the OMS.")),
+            "outcome unknown; check the affected order, GTT, alert, position or watchlist before retrying: \
+             kite API error NetworkException (HTTP 503): Couldn't reach the OMS."
+        );
+        assert_eq!(
+            api_write_err(api(ErrorKind::Network, 429, "Too many requests")),
+            "kite API error NetworkException (HTTP 429): Too many requests"
+        );
     }
 
     #[tokio::test]

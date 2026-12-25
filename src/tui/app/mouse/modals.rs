@@ -85,8 +85,9 @@ impl App {
 mod tests {
     use super::super::super::modals::confirm::tests::long_review;
     use super::super::super::test_support::{
-        H, W, char_key, click, edit_ticket, holding, master_inst, open_ticket_state, region_of,
-        render, sample_order, screen, scroll, test_app, ticket_app, ticket_option, ticket_row,
+        H, W, char_key, click, edit_ticket, holding, listed_app, master_inst, open_ticket_state,
+        region_of, render, sample_order, screen, scroll, test_app, text_at, ticket_app,
+        ticket_option, ticket_row,
     };
     use super::super::super::{
         AlertFormFocus, App, KeyCode, KeyEvent, KeyModifiers, Modal, Side, TicketField, ui,
@@ -97,7 +98,7 @@ mod tests {
 
     #[test]
     fn ticket_field_click_focuses_it_and_leaves_a_disabled_one_alone() {
-        let mut app = test_app();
+        let mut app = listed_app();
         app.open_ticket(Side::Buy, "NSE".into(), "INFY".into(), 1, 0, None);
         render(&app, W, H);
         let validity = ticket_row(&app, TicketField::Validity);
@@ -132,6 +133,24 @@ mod tests {
             assert_eq!(state.order_type, OrderType::SlM, "offset {offset}");
             assert_eq!(state.focused(), TicketField::OrderType);
         }
+    }
+
+    #[test]
+    fn clicking_the_arrows_of_a_carousel_steps_its_value() {
+        let mut app = ticket_app();
+        let Some(Modal::Ticket(state)) = app.modals.last_mut() else {
+            panic!("expected a ticket");
+        };
+        state.validity = 2; // TTL
+        state.validity_ttl = 4; // ten minutes
+        render(&app, W, H);
+        let row = ticket_row(&app, TicketField::TtlMinutes).rect.y;
+        let start = text_at(&app, W, H, row, "[< 10 >]");
+
+        click(&mut app, W, H, start + 6, row);
+        assert_eq!(open_ticket_state(&app).validity_ttl, 5, "`>`");
+        click(&mut app, W, H, start + 1, row);
+        assert_eq!(open_ticket_state(&app).validity_ttl, 4, "`<`");
     }
 
     #[test]
@@ -204,7 +223,7 @@ mod tests {
 
     #[test]
     fn the_wheel_scrolls_a_form_body_without_touching_a_value() {
-        let mut app = test_app();
+        let mut app = listed_app();
         app.open_gtt_ticket(
             Side::Sell,
             "NSE".to_string(),
@@ -231,7 +250,7 @@ mod tests {
 
     #[test]
     fn a_wheel_notch_over_a_value_scrolls_the_body_and_leaves_it_alone() {
-        let mut app = test_app();
+        let mut app = listed_app();
         app.open_gtt_ticket(
             Side::Sell,
             "NSE".to_string(),
@@ -289,7 +308,7 @@ mod tests {
 
     #[test]
     fn a_click_inside_a_modal_that_misses_its_targets_is_swallowed() {
-        let mut app = test_app();
+        let mut app = listed_app();
         app.set_pane(PaneId::PortfolioHoldings);
         app.holdings = Some(
             (0u32..5)

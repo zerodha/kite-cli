@@ -160,9 +160,13 @@ impl App {
                 return;
             }
             if !self.holdings_authorisation_available() {
-                let message = match self.profile.as_ref() {
-                    None => "account authorisation status is still loading".to_string(),
-                    Some(_) => "CDSL authorisation is not required for this account".to_string(),
+                let message = if self.profile.is_some() {
+                    "CDSL authorisation is not required for this account"
+                } else if std::mem::take(&mut self.profile_failed) {
+                    data::spawn_refresh_profile(self.client.clone(), self.events_tx.clone());
+                    "account authorisation status did not load; asking Kite again"
+                } else {
+                    "account authorisation status is still loading"
                 };
                 self.toast(ToastLevel::Info, message);
                 return;
@@ -296,11 +300,12 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        H, W, char_key, holding, holdings_app, ltp_tick, master_inst, press_at, region_of, render,
-        test_app,
+        H, W, char_key, holding, holdings_app, ltp_tick, master_inst, mock_app, press_at,
+        region_of, render, test_app,
     };
-    use super::super::super::{HoldingsSort, Modal, ui};
+    use super::super::super::{App, HoldingsSort, Modal, ui};
     use super::{holdings_order, overview_holdings_order};
+    use crate::tui::data::DataEvent;
     use crate::tui::workspace::PaneId;
     use kiteconnect::ticker::TickerEvent;
 
@@ -414,6 +419,46 @@ mod tests {
         });
         app.on_key(char_key('a'));
         assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
+    }
+
+    #[tokio::test]
+    async fn the_authorise_key_asks_again_for_a_profile_that_failed_to_load() {
+        let server = httpmock::MockServer::start_async().await;
+        let full_profile = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET)
+                    .path("/user/profile/full");
+                then.status(200)
+                    .body(include_str!("../../../../mock_responses/full_profile.json"));
+            })
+            .await;
+        let (mut app, mut events) = mock_app(&server);
+        app.set_pane(PaneId::PortfolioHoldings);
+        let toast = |app: &App| app.visible_toast().expect("a message").text.clone();
+
+        app.on_key(char_key('a'));
+        assert_eq!(
+            toast(&app),
+            "account authorisation status is still loading",
+            "the read made at start is not back yet"
+        );
+
+        app.on_data(DataEvent::Profile(Err("lost connection to Kite".into())));
+        app.on_key(char_key('a'));
+        assert_eq!(
+            toast(&app),
+            "account authorisation status did not load; asking Kite again"
+        );
+        app.on_key(char_key('a'));
+        assert_eq!(toast(&app), "account authorisation status is still loading");
+
+        let event = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
+            .await
+            .expect("the profile is read again")
+            .expect("the channel stays open");
+        app.on_event(event);
+        assert!(app.profile.is_some());
+        full_profile.assert_calls_async(1).await;
     }
 
     #[test]

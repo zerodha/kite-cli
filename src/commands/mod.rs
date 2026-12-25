@@ -15,6 +15,7 @@ pub(crate) mod upgrade;
 mod user;
 mod watchlist;
 
+use crate::app::errors::{OutcomeUnknown, write_outcome_unknown};
 use crate::app::output::Output;
 use crate::app::runtime::Runtime;
 use crate::cli::{Cli, Commands, ConfirmArgs, LegacyQuotesCommands, StreamMode, TuiArgs};
@@ -137,12 +138,12 @@ fn find_instrument<'a>(store: &'a InstrumentStore, requested: &str) -> Result<&'
         .with_context(|| format!("instrument not found: {requested}"))
 }
 
-pub(super) fn write_error(error: anyhow::Error, check: &str) -> anyhow::Error {
-    if matches!(
-        error.downcast_ref::<kiteconnect::Error>(),
-        Some(kiteconnect::Error::Transport(_))
-    ) {
-        error.context(format!("the write outcome is unknown; {check}"))
+pub(super) fn write_error(error: anyhow::Error, check: &'static str) -> anyhow::Error {
+    if error
+        .downcast_ref::<kiteconnect::Error>()
+        .is_some_and(write_outcome_unknown)
+    {
+        error.context(OutcomeUnknown { check })
     } else {
         error
     }

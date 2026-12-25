@@ -19,7 +19,7 @@ use crate::app::output::Output;
 use crate::app::runtime::Runtime;
 use crate::cli::{Cli, Commands, ConfirmArgs, LegacyQuotesCommands, StreamMode, TuiArgs};
 use crate::instruments::{Instrument, InstrumentStore};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use kiteconnect::{Call, KiteConnect};
 use std::io::{self, IsTerminal};
 
@@ -27,6 +27,11 @@ use std::io::{self, IsTerminal};
 /// Returns an error if command validation, configuration, or execution fails.
 pub async fn run(cli: Cli) -> Result<Output> {
     let rt = Runtime::from_cli(&cli);
+    if rt.is_demo() {
+        eprintln!(
+            "DEMO MODE: every value comes from sample data in this binary; no Kite account is used and no order can be sent."
+        );
+    }
 
     let Some(command) = cli.command else {
         if rt.json || !io::stdin().is_terminal() {
@@ -98,6 +103,9 @@ async fn send_unless_dry_run<T>(
     action: &str,
     headline: impl Into<String>,
 ) -> Result<Output> {
+    if rt.is_demo() && !confirm.is_dry_run() {
+        bail!("demo mode is read-only; nothing was sent. Drop --confirm to see the request.");
+    }
     let headline = headline.into();
     let call = build(KiteConnect::builder("dry-run").build()?);
     let request =
@@ -152,6 +160,64 @@ pub(super) fn write_error(error: anyhow::Error, check: &str) -> anyhow::Error {
 mod tests {
     use super::*;
     use clap::Parser;
+
+    /// Demo mode must never look like a live write, even with --confirm.
+    #[tokio::test]
+    async fn demo_mode_refuses_a_confirmed_write() {
+        let cli = Cli::parse_from([
+            "kite",
+            "--demo",
+            "orders",
+            "place",
+            "--exchange",
+            "NSE",
+            "--tradingsymbol",
+            "INFY",
+            "--transaction-type",
+            "BUY",
+            "--order-type",
+            "MARKET",
+            "--quantity",
+            "1",
+            "--product",
+            "CNC",
+            "--market-protection",
+            "-1",
+            "--confirm",
+        ]);
+        let Err(error) = run(cli).await else {
+            panic!("demo mode accepted a confirmed write");
+        };
+        assert!(
+            error.to_string().contains("demo mode is read-only"),
+            "{error}"
+        );
+    }
+
+    /// Demo mode answers from the server it starts, so it needs no config file
+    /// and must not create one.
+    #[tokio::test]
+    async fn demo_mode_reads_no_config() {
+        let dir = std::env::temp_dir().join(format!("kite-demo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.json");
+        let cli = Cli::parse_from([
+            "kite",
+            "--demo",
+            "--json",
+            "--config",
+            path.to_str().unwrap(),
+            "portfolio",
+            "holdings",
+        ]);
+        let Output::View(value, _) = run(cli).await.unwrap() else {
+            panic!("expected JSON");
+        };
+        assert_eq!(value.as_array().unwrap().len(), 2);
+        assert_eq!(value[0]["tradingsymbol"], "INFY");
+        assert!(!path.exists(), "demo mode wrote a config file");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[tokio::test]
     async fn every_dry_run_write_ignores_invalid_config() {

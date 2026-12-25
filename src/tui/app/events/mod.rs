@@ -164,6 +164,7 @@ impl App {
                 self.gtts = Some(gtts);
                 self.gtts_gen += 1;
                 self.reconcile_book(Book::Gtt);
+                self.link_gtts();
             }
 
             DataEvent::Alerts {
@@ -299,6 +300,7 @@ impl App {
                 );
                 self.instruments = Some(store);
                 self.regroup_positions();
+                self.link_gtts();
                 self.rebuild_chain(PaneId::DerivativesChain);
 
                 if matches!(self.modals.last(), Some(Modal::Palette(_)))

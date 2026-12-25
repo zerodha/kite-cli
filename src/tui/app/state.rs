@@ -105,6 +105,7 @@ impl App {
             mf_holdings: None,
             orders: None,
             gtts: None,
+            gtt_tokens: HashMap::new(),
             margin_available: None,
             update_available: None,
             funds: None,

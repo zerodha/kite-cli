@@ -285,6 +285,8 @@ pub struct App {
     pub mf_holdings: Option<Vec<MfHolding>>,
     pub orders: Option<Vec<Order>>,
     pub gtts: Option<Vec<Gtt>>,
+    /// The instrument token of each GTT whose symbol is in the instrument list, by GTT ID.
+    gtt_tokens: HashMap<i64, u32>,
     pub margin_available: Option<f64>,
     pub update_available: Option<crate::app::release::Version>,
 

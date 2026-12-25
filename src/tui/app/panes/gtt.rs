@@ -749,6 +749,49 @@ mod tests {
     }
 
     #[test]
+    fn bse_gtt_modify_preserves_mtf_on_every_leg() {
+        for (kind, count) in [("single", 1), ("two-leg", 2)] {
+            let mut app = test_app();
+            app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+                "BSE", "BSE", "INFY", 1001,
+            )])));
+            let mut trigger = oco_with_uneven_legs();
+            trigger.trigger_type = kind.into();
+            trigger.condition.exchange = "BSE".into();
+            trigger.condition.trigger_values.truncate(count);
+            trigger.orders.truncate(count);
+            for order in &mut trigger.orders {
+                order.product = "MTF".into();
+            }
+
+            app.open_gtt_modify(&trigger);
+            let Some(Modal::Ticket(state)) = app.modals.last_mut() else {
+                panic!("expected modify ticket");
+            };
+            assert_eq!(crate::tui::app::PRODUCTS[state.product], "MTF");
+            state.trigger = "1010".into();
+
+            app.on_ws(TickerEvent::Connected);
+            app.on_ws(TickerEvent::Ticks(vec![ltp_tick(1001, 1100.0)]));
+            app.press(KeyCode::Enter);
+            let text = screen(&app, W, H);
+            assert!(text.contains("Product  MTF"), "{text}");
+            let Some(Modal::Confirm(confirm)) = app.modals.last() else {
+                panic!("expected GTT review");
+            };
+            assert!(matches!(confirm.action, PendingAction::ModifyGtt { .. }));
+            let (wire_kind, condition, orders) = gtt_wire_form(&confirm.action);
+            assert_eq!(wire_kind, kind);
+            assert_eq!(condition["trigger_values"][0], 1010.0);
+            let legs = orders.as_array().unwrap();
+            assert_eq!(legs.len(), count);
+            for leg in legs {
+                assert_eq!(leg["product"], "MTF");
+            }
+        }
+    }
+
+    #[test]
     fn oco_modify_keeps_each_legs_quantity() {
         let mut app = test_app();
         app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(

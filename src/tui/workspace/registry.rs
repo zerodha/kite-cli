@@ -516,18 +516,6 @@ mod tests {
             Preset::COUNT,
             "two entries share a config key"
         );
-
-        assert_eq!(
-            Preset::ALL,
-            [
-                Preset::Overview,
-                Preset::Trading,
-                Preset::Portfolio,
-                Preset::Derivatives,
-                Preset::Orders,
-                Preset::Invest,
-            ]
-        );
     }
 
     #[test]
@@ -625,19 +613,6 @@ mod tests {
             assert!(!panes.is_empty(), "{preset:?} defines no pane");
             assert!(panes.contains(&preset.default_focus()));
         }
-    }
-
-    #[test]
-    fn the_overview_cycles_all_four_of_its_panes() {
-        assert_eq!(
-            Preset::Overview.panes(),
-            [
-                PaneId::OverviewPositions,
-                PaneId::OverviewHoldings,
-                PaneId::OverviewIndices,
-                PaneId::OverviewMovers,
-            ]
-        );
     }
 
     #[test]

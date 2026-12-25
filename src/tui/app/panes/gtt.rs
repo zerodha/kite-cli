@@ -882,10 +882,6 @@ mod tests {
 
     #[test]
     fn simplification_regression_exact_gtt_symbol_survives_normalized_aliases() {
-        use crate::tui::app::test_support::master_inst;
-        use crate::tui::instruments::InstrumentStore;
-        use std::sync::Arc;
-
         let mut app = crate::tui::app::test_support::test_app();
         let mut rows = (0..11)
             .map(|token| master_inst("NSE", "NSE", "NIFTY50", token))

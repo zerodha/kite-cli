@@ -506,6 +506,7 @@ mod tests {
     #[tokio::test]
     async fn queued_enters_cannot_send_an_order_whose_review_was_never_drawn() {
         let (mut app, mut terminal, events_tx, mut events_rx, _) = session("confirm");
+        app.list_contracts_for_test(&[("NSE", "INFY", 1)]);
         app.open_ticket(Side::Buy, "NSE".into(), "INFY".into(), 1, 0, None);
         let Some(Modal::Ticket(ticket)) = app.modals.last_mut() else {
             panic!("a ticket opens");

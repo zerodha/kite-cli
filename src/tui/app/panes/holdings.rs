@@ -75,11 +75,12 @@ pub fn holdings_order(
                 reason = "display sorting uses the same approximate quantity as the rendered value"
             )]
             let qty = crate::tui::data::holding_total_quantity(h) as f64;
+            let has_pnl = crate::tui::data::holding_has_pnl(h, Some(ltp));
             match mode {
-                HoldingsSort::PnlAbs => crate::tui::data::holding_live_pnl(h, Some(ltp)),
+                HoldingsSort::PnlAbs if has_pnl => crate::tui::data::holding_live_pnl(h, Some(ltp)),
                 HoldingsSort::Value => ltp * qty,
 
-                HoldingsSort::ChgPct if h.average_price > 0.0 => {
+                HoldingsSort::ChgPct if has_pnl && qty != 0.0 && h.average_price > 0.0 => {
                     (ltp - h.average_price) / h.average_price * 100.0
                 }
                 HoldingsSort::DayPct if h.close_price > 0.0 => {
@@ -378,6 +379,46 @@ mod tests {
         assert_eq!(
             holdings_order(&hs, no_live, HoldingsSort::ChgPct),
             vec![1, 0]
+        );
+    }
+
+    #[test]
+    fn a_holding_whose_pnl_is_not_shown_sorts_last() {
+        let mut flagged = holding("FLAGGED", 1, 100.0, 200.0, 100.0, 10);
+        flagged.discrepancy = true;
+        let hs = [
+            flagged,
+            holding("UNPRICED", 2, 100.0, 0.0, 100.0, 10),
+            holding("LOSS", 3, 100.0, 95.0, 100.0, 10),
+            holding("GAIN", 4, 100.0, 105.0, 100.0, 10),
+        ];
+        for mode in [HoldingsSort::ChgPct, HoldingsSort::PnlAbs] {
+            assert_eq!(
+                holdings_order(&hs, no_live, mode),
+                vec![3, 2, 0, 1],
+                "{mode:?}"
+            );
+        }
+        assert_eq!(
+            holdings_order(&hs, no_live, HoldingsSort::Value),
+            vec![0, 3, 2, 1],
+            "the table still shows a flagged holding's value"
+        );
+    }
+
+    #[test]
+    fn a_holding_without_quantity_has_a_pnl_but_no_chg_pct() {
+        let hs = [
+            holding("EMPTY", 1, 100.0, 200.0, 100.0, 0),
+            holding("LOSS", 2, 100.0, 95.0, 100.0, 10),
+        ];
+        assert_eq!(
+            holdings_order(&hs, no_live, HoldingsSort::ChgPct),
+            vec![1, 0]
+        );
+        assert_eq!(
+            holdings_order(&hs, no_live, HoldingsSort::PnlAbs),
+            vec![0, 1]
         );
     }
 

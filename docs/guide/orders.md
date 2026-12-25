@@ -121,10 +121,11 @@ Required flags: `--exchange`, `--tradingsymbol`, `--transaction-type`, `--order-
 **Parameter validation rules:**
 - Prices must be finite and non-negative.
 - `--quantity` must be a positive integer.
+- `--disclosed-quantity` cannot be more than `--quantity`. On `orders modify` it is checked only when `--quantity` is passed too.
 - `LIMIT` and `SL` orders need a positive `--price`. `SL` and `SL-M` orders need a positive `--trigger-price`.
 - An `SL` order's `--trigger-price` cannot be higher than its `--price` on a `BUY`, or lower than it on a `SELL`, because Kite rejects it. The TUI order ticket refuses the same orders, including an open order modified into `SL`.
 - Iceberg legs (`--iceberg-legs`) must be between `2` and `50`. `--variety iceberg` needs `--iceberg-legs`, and the iceberg flags need `--variety iceberg`. Without `--iceberg-quantity`, the CLI sends what Kite web does: the quantity split across the legs, rounded up to whole lots of the instrument.
-- `--validity TTL` needs `--validity-ttl`, and `--validity-ttl` needs `--validity TTL`.
+- `--validity TTL` needs `--validity-ttl`, and `--validity-ttl` needs `--validity TTL`, on `orders modify` too.
 - `--variety auction` needs `--auction-number`.
 - For `MARKET` and `SL-M` orders, use `--market-protection -1` for automatic protection or specify `1` to `100` percent. [Market protection](https://kite.trade/docs/connect/v3/orders/#market-protection)
 - For a regular NSE or BSE `MARKET` order in the closing auction, use `--market-protection 0` to omit protection. Kite checks the instrument and order entry window. [Closing auction API rules](https://kite.trade/forum/discussion/16440/closing-auction-session-cas-revised-timings-and-api-changes)
@@ -240,6 +241,7 @@ With `--confirm`:
 ```
 
 - **`--type`** — Supports `single` (default for `gtt place`), `two-leg`, `trailing-single`, or `trailing-two-leg`.
+- **Legs** — `single` and `trailing-single` need one value in `trigger_values` and one order. `two-leg` and `trailing-two-leg` need two of each.
 - **Trailing GTTs** — Require `--trailing-points <points>`, unless `trailing_points` is already present in the condition JSON.
 - **Modifying a GTT (`kite gtt modify --trigger-id <id>`)** — Accepts the same condition and order flags as `gtt place`. When `--type` is omitted, `gtt modify` reads the existing GTT from Kite (including during a dry run, which therefore requires a session) to preserve its stored trigger type. Pass `--type` to change the trigger type explicitly.
 - **Deleting a GTT (`kite gtt delete --trigger-id <id>`)** — Deletes the trigger (dry run unless `--confirm` is passed).

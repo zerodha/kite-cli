@@ -133,7 +133,10 @@ fn draw_header(
                 .and_then(|token| app.tick(token))
                 .and_then(ticks::change);
             let style = change.map(format::change_style).unwrap_or_default();
-            spans.push(Span::styled(format::price(spot), style));
+            spans.push(Span::styled(
+                format::exchange_price(spot, &chain.exchange),
+                style,
+            ));
             spans.push(Span::styled(" spot", format::dim()));
         }
         None => spans.push(Span::styled(", spot", format::dim())),
@@ -337,7 +340,9 @@ fn chain_rows(
     fit: &columns::ColumnFit,
 ) -> Vec<Row<'static>> {
     let dash = || ".".to_string();
-    let fmt_price = |value: Option<f64>| value.map_or_else(dash, format::price);
+    let fmt_price = |value: Option<f64>| {
+        value.map_or_else(dash, |price| format::exchange_price(price, &chain.exchange))
+    };
     let fmt_oi = |value: Option<u64>, leg: Option<&OptionLeg>| {
         value
             .filter(|oi| *oi > 0)

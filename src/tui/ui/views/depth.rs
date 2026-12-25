@@ -107,13 +107,17 @@ fn whole_or_marker(text: &str, width: usize) -> &str {
     }
 }
 
-fn price_width(prices: &[kiteconnect::ticker::DepthEntry], circuit: Option<f64>) -> usize {
+fn price_width(
+    prices: &[kiteconnect::ticker::DepthEntry],
+    circuit: Option<f64>,
+    exchange: &str,
+) -> usize {
     prices
         .iter()
         .take(5)
         .map(|entry| entry.price)
         .chain(circuit)
-        .map(|price| format::price(price).chars().count())
+        .map(|price| format::exchange_price(price, exchange).chars().count())
         .fold(DEPTH_PRICE_W, usize::max)
 }
 
@@ -186,6 +190,7 @@ pub(super) fn draw_depth(
     depth: &kiteconnect::ticker::MarketDepth,
     tick: &Tick,
     circuit: Option<(f64, f64)>,
+    exchange: &str,
 ) {
     let bid_style = Style::default().fg(format::up());
     let ask_style = Style::default().fg(format::down());
@@ -203,7 +208,8 @@ pub(super) fn draw_depth(
         .buy_quantity
         .zip(tick.sell_quantity)
         .map(|(buy, sell)| (format::compact_qty(buy), format::compact_qty(sell)));
-    let circuit_text = circuit.map(|(lower, upper)| (format::price(lower), format::price(upper)));
+    let price = |value: f64| format::exchange_price(value, exchange);
+    let circuit_text = circuit.map(|(lower, upper)| (price(lower), price(upper)));
     let labelled = circuit_text.as_ref().map_or([0, 0], |(lower, upper)| {
         [
             lower_circuit_label(lower).chars().count(),
@@ -214,8 +220,8 @@ pub(super) fn draw_depth(
         area.width,
         [
             qty_width(&depth.buy, totals.as_ref().map(|(buy, _)| buy.as_str())),
-            price_width(&depth.buy, circuit.map(|(lower, _)| lower)),
-            price_width(&depth.sell, circuit.map(|(_, upper)| upper)),
+            price_width(&depth.buy, circuit.map(|(lower, _)| lower), exchange),
+            price_width(&depth.sell, circuit.map(|(_, upper)| upper), exchange),
             qty_width(&depth.sell, totals.as_ref().map(|(_, sell)| sell.as_str())),
         ],
         labelled,
@@ -245,11 +251,11 @@ pub(super) fn draw_depth(
             Span::styled(depth_bar(bid_qty, max_qty, DEPTH_BAR_W, false), bid_style),
             Span::raw(fit.bid_qty_cell(&bid_qty_text)),
             Span::styled(
-                fit.bid_cell(&bid.map(|e| format::price(e.price)).unwrap_or_default()),
+                fit.bid_cell(&bid.map(|e| price(e.price)).unwrap_or_default()),
                 bid_style,
             ),
             Span::styled(
-                fit.ask_cell(&ask.map(|e| format::price(e.price)).unwrap_or_default()),
+                fit.ask_cell(&ask.map(|e| price(e.price)).unwrap_or_default()),
                 ask_style,
             ),
             Span::raw(fit.ask_qty_cell(&ask_qty_text)),
@@ -367,7 +373,7 @@ mod depth_render_tests {
 
         let mut terminal = Terminal::new(TestBackend::new(42, 8)).unwrap();
         terminal
-            .draw(|frame| draw_depth(frame, Rect::new(0, 0, 42, 8), &depth, &tick, None))
+            .draw(|frame| draw_depth(frame, Rect::new(0, 0, 42, 8), &depth, &tick, None, "NSE"))
             .unwrap();
         let buffer = terminal.backend().buffer().clone();
 
@@ -400,7 +406,7 @@ mod depth_render_tests {
         depth.sell = vec![depth_entry(10, ask, 1)];
         let mut terminal = Terminal::new(TestBackend::new(width, 8)).unwrap();
         terminal
-            .draw(|frame| draw_depth(frame, frame.area(), &depth, &Tick::default(), None))
+            .draw(|frame| draw_depth(frame, frame.area(), &depth, &Tick::default(), None, "NSE"))
             .unwrap();
         let buffer = terminal.backend().buffer();
         (0..width).map(|x| buffer[(x, 1)].symbol()).collect()
@@ -429,7 +435,7 @@ mod depth_render_tests {
     fn ladder_rows(depth: &MarketDepth, tick: &Tick, width: u16) -> Vec<String> {
         let mut terminal = Terminal::new(TestBackend::new(width, 8)).unwrap();
         terminal
-            .draw(|frame| draw_depth(frame, frame.area(), depth, tick, None))
+            .draw(|frame| draw_depth(frame, frame.area(), depth, tick, None, "NSE"))
             .unwrap();
         let buffer = terminal.backend().buffer();
         (0..8)
@@ -501,7 +507,7 @@ mod depth_render_tests {
 
         let mut terminal = Terminal::new(TestBackend::new(42, 8)).unwrap();
         terminal
-            .draw(|frame| draw_depth(frame, Rect::new(0, 0, 42, 8), &depth, &tick, None))
+            .draw(|frame| draw_depth(frame, Rect::new(0, 0, 42, 8), &depth, &tick, None, "NSE"))
             .unwrap();
         let buffer = terminal.backend().buffer().clone();
 
@@ -524,7 +530,16 @@ mod depth_render_tests {
         tick.sell_quantity = Some(2_000);
         let mut terminal = Terminal::new(TestBackend::new(width, 9)).unwrap();
         terminal
-            .draw(|frame| draw_depth(frame, frame.area(), &depth, &tick, Some((135.0, 165.0))))
+            .draw(|frame| {
+                draw_depth(
+                    frame,
+                    frame.area(),
+                    &depth,
+                    &tick,
+                    Some((135.0, 165.0)),
+                    "NSE",
+                );
+            })
             .unwrap();
         let buffer = terminal.backend().buffer();
         (0..width).map(|x| buffer[(x, 8)].symbol()).collect()
@@ -570,6 +585,7 @@ mod depth_render_tests {
                     &depth,
                     &tick,
                     Some((113_436.0, 138_644.0)),
+                    "NSE",
                 );
             })
             .unwrap();

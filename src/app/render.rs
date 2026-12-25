@@ -587,11 +587,7 @@ pub(crate) fn field(value: &Value, key: &str) -> Cell {
     scalar(&value[key]).into()
 }
 pub(crate) fn price(value: f64, exchange: &str) -> Cell {
-    if matches!(exchange, "CDS" | "BCD") {
-        fixed_decimal(value, 4, false)
-    } else {
-        format::price(value).into()
-    }
+    format::exchange_price(value, exchange).into()
 }
 fn fixed_decimal(value: f64, precision: usize, trim: bool) -> Cell {
     let fixed = format!("{:.precision$}", value.abs());

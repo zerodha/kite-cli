@@ -92,7 +92,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        H, W, char_key, char_key_code, edit_ticket, holding, ltp_tick, master_inst,
+        H, W, char_key, char_key_code, edit_ticket, holding, listed_app, ltp_tick, master_inst,
         open_and_review, open_ticket_state, position, render, sample_order, set_non_default_fields,
         test_app,
     };
@@ -109,7 +109,7 @@ mod tests {
 
     #[tokio::test]
     async fn ticket_prefs_written_only_on_confirm_not_on_esc() {
-        let mut app = test_app();
+        let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, set_non_default_fields);
         app.on_key(char_key_code(KeyCode::Esc));
         assert!(
@@ -127,7 +127,7 @@ mod tests {
 
     #[tokio::test]
     async fn ticket_prefs_written_on_enter_confirm_too() {
-        let mut app = test_app();
+        let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, set_non_default_fields);
         app.on_key(char_key_code(KeyCode::Enter));
         assert!(app.ticket_prefs.contains_key(&segment_class("NSE")));
@@ -135,7 +135,7 @@ mod tests {
 
     #[tokio::test]
     async fn ticket_prefs_restore_on_next_fresh_ticket_same_segment() {
-        let mut app = test_app();
+        let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, set_non_default_fields);
         app.on_key(char_key_code(KeyCode::Char('y')));
 
@@ -257,7 +257,7 @@ mod tests {
 
     #[tokio::test]
     async fn ticket_prefs_equity_does_not_leak_to_fno() {
-        let mut app = test_app();
+        let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, set_non_default_fields);
         app.on_key(char_key_code(KeyCode::Char('y')));
 
@@ -480,7 +480,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_holding_sells_as_cnc_after_an_mis_order() {
-        let mut app = test_app();
+        let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, set_non_default_fields);
         app.on_key(char_key('y'));
         app.pending_action = false;
@@ -497,13 +497,14 @@ mod tests {
         let mut app = strikes_app();
         buy_from_chain(&mut app, 0);
         send_ticket(&mut app, mis_market);
+        app.list_contracts_for_test(&[("NSE", "INFY", 5)]);
         app.open_ticket(Side::Buy, "NSE".into(), "INFY".into(), 5, 0, None);
         assert_eq!(fields(&app), ("INFY", "CNC", OrderType::Limit, "1"));
     }
 
     #[tokio::test]
     async fn ticket_prefs_explicit_product_wins_over_remembered() {
-        let mut app = test_app();
+        let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, set_non_default_fields);
         app.on_key(char_key_code(KeyCode::Char('y')));
 
@@ -528,7 +529,7 @@ mod tests {
 
     #[tokio::test]
     async fn ticket_prefs_modify_ticket_ignores_remembered_prefs() {
-        let mut app = test_app();
+        let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, set_non_default_fields);
         app.on_key(char_key_code(KeyCode::Char('y')));
 
@@ -555,7 +556,7 @@ mod tests {
 
     #[test]
     fn ticket_prefs_confirm_state_none_for_modify_and_gtt() {
-        let mut app = test_app();
+        let mut app = listed_app();
         app.open_ticket(Side::Buy, "NSE".to_string(), "INFY".to_string(), 1, 0, None);
         edit_ticket(&mut app, |state| {
             state.order_type = OrderType::Market;
@@ -600,7 +601,7 @@ mod tests {
 
     #[test]
     fn variety_selection_uses_automatic_amo_and_preserves_product() {
-        let mut app = test_app();
+        let mut app = listed_app();
         app.open_ticket(
             Side::Buy,
             "NSE".to_string(),

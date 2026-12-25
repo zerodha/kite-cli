@@ -686,7 +686,7 @@ fn carousel_spans(value: &str, focused: bool) -> (Vec<Span<'static>>, Vec<(u16, 
         Span::styled(">", chevron),
         Span::styled("]", frame_style),
     ];
-    let next = 2 + u16::try_from(format::display_width(value)).unwrap_or(u16::MAX) + 1;
+    let next = 2 + u16::try_from(format::display_width(value)).unwrap_or(u16::MAX) + 2;
     (
         spans,
         vec![(1, ControlIntent::Previous), (next, ControlIntent::Next)],

@@ -168,7 +168,7 @@ The default workspace at session start. It is strictly read-only.
 
 - **Chart:** Renders historical and live candlesticks for the selected watchlist row. See [Chart](#chart).
 - **Depth:** Renders the 5-level bid and ask ladder (price, quantity, order count) along with lower circuit (`LC`) and upper circuit (`UC`) limits beneath the bid and ask totals.
-- **Full-screen Depth & Quote:** Pressing `Enter` or `z` on Depth expands it to fill the workspace and adds a quote summary above the ladder: OHLC values plus visual range bars for circuit limits and the day's high-low range (plus the 52-week range once the `1D` chart interval has been loaded for that instrument). Press `Enter` or `z` again to restore the split layout.
+- **Full-screen Depth & Quote:** Pressing `Enter` or `z` on Depth expands it to fill the workspace and adds a quote summary above the ladder: OHLC values plus visual range bars for circuit limits and the day's high-low range (plus the 52-week range, `52wk`, once the `1D` chart interval has been loaded for that instrument; an instrument with a shorter history shows the weeks it covers, such as `23wk`). Press `Enter` or `z` again to restore the split layout.
 
 **Open orders** shows your open and pending orders: timestamp, symbol, side, order type, product, quantity (`filled/total`), price, trigger price, and status (colour-coded by status). Orders are listed newest first. An order leaves the pane when it completes, is cancelled, or is rejected; press `5` for the Orders workspace, which lists all of today's orders.
 
@@ -371,7 +371,7 @@ The **Trading** workspace includes a dedicated **Chart** pane, and **Option Chai
 To chart an instrument that is not in a watchlist, press `/` on the Trading **Chart** pane, or run `Ctrl-K` → **Chart any instrument…** from anywhere, and pick it from the search. The Trading chart shows it until you move the watch cursor, which makes the chart follow the watchlist again.
 
 - **Expand (`C`):** Toggles whether the chart fills the entire workspace or shares the split layout with its sibling panes.
-- **Interval (`i`):** Cycles the candle interval across `1m`, `5m`, `15m`, `1h`, and `1D` (with lookback windows of 7, 30, 90, 180, and 250 days, respectively).
+- **Interval (`i`):** Cycles the candle interval across `1m`, `5m`, `15m`, `1h`, and `1D` (with lookback windows of 7, 30, 90, 180, and 365 days, respectively).
 - **Volume (`v`):** Shows or hides the volume histogram subplot beneath the candles.
 - **Inspect candles (`h`/`l`):** Steps backward or forward one candle at a time, displaying that bar's timestamp, `O`, `H`, `L`, `C`, and volume in the chart header.
 - **Candle size:** Bodies are drawn to an eighth of a row, so a small move and a large one look different. A terminal cell cannot hold both a block and a wick, which can leave a small gap between them.

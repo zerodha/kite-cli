@@ -64,7 +64,7 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 
 - **Header:** Displays one tab per workspace followed by a status strip:
   - **WebSocket state:** `● live`, `◌ connecting`, `◌ reconnecting`, `○ offline`, or `○ auth expired`.
-  - **Session indicators:** Session uptime, IST clock, market phase (`pre-open`, `open`, `F&O open` from 15:30 to 15:45, when NSE and BSE have closed but NFO and BFO still trade, or `closed`), and available equity margin.
+  - **Session indicators:** Session uptime, IST clock, market phase (`pre-open`, `open`, `F&O open` from 15:30 to 15:45, when NSE and BSE have closed but NFO and BFO still trade, or `closed`, also on NSE and BSE trading holidays), and available equity margin.
   - **Update notice:** `update vX.Y.Z` when a newer `kite` release exists (see [Update notice](#update-notice)).
   - **Responsive truncation:** When the terminal width is narrow, the status strip drops the clock and market phase first, then available funds, and then uptime. Workspace tabs drop their number keys first, then the `kite` mark, without truncating workspace names—all tabs fit at 80 columns. Below 80 columns, the header keeps the active tab and as many adjacent tabs as fit, displaying `‹` or `›` on sides with hidden tabs.
 - **Main area:** Displays the panes of the active workspace.

@@ -58,17 +58,17 @@ impl App {
         let client = self.client.clone();
         let tx = self.events_tx.clone();
         let request = self.next_alert_request();
-        let write = if let Some(uuid) = &state.uuid {
-            data::spawn_modify_alert(client, tx, request, uuid.clone(), label, params)
+        if let Some(uuid) = &state.uuid {
+            data::spawn_modify_alert(client, tx, request, uuid.clone(), label, params);
         } else {
             if !self.duplicate_is_allowed(state, level) {
                 return Err(FormIssue::general(
                     "this alert already exists on your account",
                 ));
             }
-            data::spawn_create_alert(client, tx, request, label, params)
-        };
-        self.track_write(write);
+            data::spawn_create_alert(client, tx, request, label, params);
+        }
+        self.begin_write();
         Ok(request)
     }
 
@@ -179,7 +179,7 @@ mod tests {
             );
             form.uuid = uuid;
             assert!(app.submit_alert(&form, 110.0).is_ok());
-            assert!(!app.writes_finished(), "{:?}", form.uuid);
+            assert!(app.has_writes_in_flight(), "{:?}", form.uuid);
         }
     }
 

@@ -469,7 +469,7 @@ pub fn spawn_create_alert(
     request: AlertRequestId,
     label: String,
     params: AlertParams,
-) -> JoinHandle<()> {
+) {
     tokio::spawn(async move {
         let result = client
             .create_alert(params)
@@ -478,7 +478,7 @@ pub fn spawn_create_alert(
             .map_err(api_write_err)
             .map(|_| label);
         send(&tx, DataEvent::AlertCreated { request, result }).await;
-    })
+    });
 }
 
 pub fn spawn_modify_alert(
@@ -488,7 +488,7 @@ pub fn spawn_modify_alert(
     uuid: String,
     label: String,
     params: AlertParams,
-) -> JoinHandle<()> {
+) {
     tokio::spawn(async move {
         let result = client
             .modify_alert(&uuid, params)
@@ -504,7 +504,7 @@ pub fn spawn_modify_alert(
             },
         )
         .await;
-    })
+    });
 }
 
 pub fn alert_status_request(uuid: &str, status: AlertStatus, alert_type: AlertType) -> Request {
@@ -522,7 +522,7 @@ pub fn spawn_set_alert_status(
     status: AlertStatus,
     alert_type: AlertType,
     confirmed: bool,
-) -> JoinHandle<()> {
+) {
     tokio::spawn(async move {
         let result = client
             .call(alert_status_request(&uuid, status, alert_type))
@@ -540,7 +540,7 @@ pub fn spawn_set_alert_status(
             },
         )
         .await;
-    })
+    });
 }
 
 pub fn spawn_delete_alert(
@@ -548,22 +548,18 @@ pub fn spawn_delete_alert(
     tx: mpsc::Sender<AppEvent>,
     uuid: String,
     label: String,
-) -> JoinHandle<()> {
+) {
     tokio::spawn(async move {
         let result = match client.delete_alerts(&[&uuid]) {
             Ok(call) => call.raw().await.map_err(api_write_err).map(|_| label),
             Err(err) => Err(api_write_err(err)),
         };
         send(&tx, DataEvent::AlertDeleted(result)).await;
-    })
+    });
 }
 
 /// Kite deletes every alert named in one request.
-pub fn spawn_delete_alerts(
-    client: KiteConnect,
-    tx: mpsc::Sender<AppEvent>,
-    uuids: Vec<String>,
-) -> JoinHandle<()> {
+pub fn spawn_delete_alerts(client: KiteConnect, tx: mpsc::Sender<AppEvent>, uuids: Vec<String>) {
     tokio::spawn(async move {
         let uuids: Vec<&str> = uuids.iter().map(String::as_str).collect();
         let result = match client.delete_alerts(&uuids) {
@@ -571,7 +567,7 @@ pub fn spawn_delete_alerts(
             Err(err) => Err(api_write_err(err)),
         };
         send(&tx, DataEvent::AlertsDeleted(result)).await;
-    })
+    });
 }
 
 pub fn spawn_margin_preview(
@@ -617,11 +613,7 @@ pub fn spawn_order_history(
     });
 }
 
-pub fn spawn_place_gtt(
-    client: KiteConnect,
-    tx: mpsc::Sender<AppEvent>,
-    params: GttParams,
-) -> JoinHandle<()> {
+pub fn spawn_place_gtt(client: KiteConnect, tx: mpsc::Sender<AppEvent>, params: GttParams) {
     tokio::spawn(async move {
         let result = client
             .place_gtt(params)
@@ -632,7 +624,7 @@ pub fn spawn_place_gtt(
                 response_id(&value, "trigger_id").unwrap_or_else(|| "unknown".to_string())
             });
         send(&tx, DataEvent::GttPlaced(result)).await;
-    })
+    });
 }
 
 pub fn spawn_modify_gtt(
@@ -640,7 +632,7 @@ pub fn spawn_modify_gtt(
     tx: mpsc::Sender<AppEvent>,
     trigger_id: i64,
     params: GttParams,
-) -> JoinHandle<()> {
+) {
     tokio::spawn(async move {
         let result = client
             .modify_gtt(trigger_id, params)
@@ -651,14 +643,10 @@ pub fn spawn_modify_gtt(
                 response_id(&value, "trigger_id").unwrap_or_else(|| trigger_id.to_string())
             });
         send(&tx, DataEvent::GttModified(result)).await;
-    })
+    });
 }
 
-pub fn spawn_delete_gtt(
-    client: KiteConnect,
-    tx: mpsc::Sender<AppEvent>,
-    trigger_id: i64,
-) -> JoinHandle<()> {
+pub fn spawn_delete_gtt(client: KiteConnect, tx: mpsc::Sender<AppEvent>, trigger_id: i64) {
     tokio::spawn(async move {
         let result = client
             .delete_gtt(trigger_id)
@@ -669,22 +657,18 @@ pub fn spawn_delete_gtt(
                 response_id(&value, "trigger_id").unwrap_or_else(|| trigger_id.to_string())
             });
         send(&tx, DataEvent::GttDeleted(result)).await;
-    })
+    });
 }
 
 /// Kite deletes one GTT per request.
-pub fn spawn_delete_gtts(
-    client: KiteConnect,
-    tx: mpsc::Sender<AppEvent>,
-    trigger_ids: Vec<i64>,
-) -> JoinHandle<()> {
+pub fn spawn_delete_gtts(client: KiteConnect, tx: mpsc::Sender<AppEvent>, trigger_ids: Vec<i64>) {
     tokio::spawn(async move {
         let deletes = trigger_ids
             .into_iter()
             .map(|trigger_id| (trigger_id, client.delete_gtt(trigger_id).raw()));
         let result = BatchResult::of(deletes).await;
         send(&tx, DataEvent::GttsDeleted(result)).await;
-    })
+    });
 }
 
 pub fn spawn_load_instruments(app_uuid: String, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
@@ -797,7 +781,7 @@ pub fn spawn_place_order(
     tx: mpsc::Sender<AppEvent>,
     variety: Variety,
     params: OrderParams,
-) -> JoinHandle<()> {
+) {
     tokio::spawn(async move {
         let result = place_with_amo_fallback(&client, variety, params)
             .await
@@ -808,7 +792,7 @@ pub fn spawn_place_order(
                 slice_problems: crate::app::render::slice_problems(&value),
             });
         send(&tx, DataEvent::OrderPlaced(result)).await;
-    })
+    });
 }
 
 /// `OrderParams` has no field for the parent of a cover order's second leg.
@@ -840,7 +824,7 @@ pub fn spawn_modify_order(
     order_id: String,
     parent_order_id: Option<String>,
     params: OrderParams,
-) -> JoinHandle<()> {
+) {
     tokio::spawn(async move {
         let request = modify_request(&client, variety, &order_id, parent_order_id, params);
         let result = client
@@ -850,14 +834,14 @@ pub fn spawn_modify_order(
             .map_err(api_write_err)
             .map(|value| response_id(&value, "order_id").unwrap_or(order_id));
         send(&tx, DataEvent::OrderModified(result)).await;
-    })
+    });
 }
 
 pub fn spawn_convert_position(
     client: KiteConnect,
     tx: mpsc::Sender<AppEvent>,
     form: Vec<(String, String)>,
-) -> JoinHandle<()> {
+) {
     tokio::spawn(async move {
         let result = client
             .call(Request::put("/portfolio/positions").form(form))
@@ -866,14 +850,14 @@ pub fn spawn_convert_position(
             .map_err(api_write_err)
             .map(|_| ());
         send(&tx, DataEvent::PositionConverted(result)).await;
-    })
+    });
 }
 
 pub fn spawn_cancel_orders(
     client: KiteConnect,
     tx: mpsc::Sender<AppEvent>,
     targets: Vec<CancelOrderTarget>,
-) -> JoinHandle<()> {
+) {
     tokio::spawn(async move {
         let cancels = targets.into_iter().map(|target| {
             let CancelOrderTarget {
@@ -887,7 +871,7 @@ pub fn spawn_cancel_orders(
         });
         let result = BatchResult::of(cancels).await;
         send(&tx, DataEvent::OrdersCancelled(result)).await;
-    })
+    });
 }
 
 #[cfg(test)]

@@ -207,8 +207,8 @@ impl App {
             Origin::Queued => {}
         }
         self.watch.begin(mutation.clone());
-        let write = marketwatch::spawn_mutation(client, self.events_tx.clone(), mutation);
-        self.track_write(write);
+        self.begin_write();
+        marketwatch::spawn_mutation(client, self.events_tx.clone(), mutation);
     }
 
     pub(in crate::tui::app) fn cycle_watchlist(&mut self, delta: isize) {

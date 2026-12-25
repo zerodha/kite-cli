@@ -43,7 +43,6 @@ use crossterm::terminal::{
 use kiteconnect::KiteConnect;
 use ratatui::Terminal;
 use std::io::{self, IsTerminal, Write};
-use std::time::Duration;
 use tokio::sync::mpsc;
 
 enum SessionExit {
@@ -212,35 +211,33 @@ async fn finish_writes(
     results: &mut Vec<(ToastLevel, String)>,
     stop: impl Future<Output = ()>,
 ) -> bool {
-    if !app.writes_finished() {
-        let _ = writeln!(
-            out,
-            "kite: waiting for Kite to answer your last change; press Ctrl-C to stop waiting"
-        );
-    }
+    let settle = |app: &mut App, event: AppEvent| {
+        if matches!(&event, AppEvent::Data(data) if data.is_write_result()) {
+            app.on_event(event);
+        }
+    };
+    let mut announced = false;
     tokio::pin!(stop);
     loop {
-        // Read this before the events: a task sends its result, then finishes.
-        let finished = app.writes_finished();
         while let Ok(event) = events.try_recv() {
-            let AppEvent::Data(event) = event else {
-                continue;
-            };
-            if !event.is_write_result() {
-                continue;
-            }
-            app.on_event(AppEvent::Data(event));
+            settle(app, event);
         }
         for (level, text) in app.take_unread_results() {
             let _ = writeln!(out, "kite: {text}");
             results.push((level, text));
         }
-        // A result can send the next change, as a queued reorder does.
-        if finished && app.writes_finished() {
+        if !app.has_writes_in_flight() {
             return false;
         }
+        if !announced {
+            announced = true;
+            let _ = writeln!(
+                out,
+                "kite: waiting for Kite to answer your last change; press Ctrl-C to stop waiting"
+            );
+        }
         tokio::select! {
-            () = tokio::time::sleep(Duration::from_millis(20)) => {}
+            Some(event) = events.recv() => settle(app, event),
             () = &mut stop => {
                 let _ = writeln!(
                     out,
@@ -680,6 +677,7 @@ mod tests {
         for event in [
             DataEvent::OrderPlaced(Ok(OrderReply {
                 order_id: "151220000000000".into(),
+                switched_to_amo: false,
                 slice_problems: None,
             })),
             DataEvent::Orders(Err("offline".into())),

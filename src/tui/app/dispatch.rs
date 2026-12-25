@@ -3,7 +3,6 @@ use super::{App, ToastLevel};
 use crate::tui::data;
 use crate::tui::marketwatch::Mutation;
 use crate::tui::ticket::{ConfirmEffect, PendingAction};
-use tokio::task::JoinHandle;
 
 impl App {
     pub(in crate::tui::app) fn trading_disabled(&mut self) -> bool {
@@ -27,14 +26,14 @@ impl App {
         false
     }
 
-    pub(in crate::tui::app) fn track_write(&mut self, write: JoinHandle<()>) {
-        self.writes.retain(|write| !write.is_finished());
-        self.writes.push(write);
+    /// Counts a change sent to the account until its result arrives, so that the
+    /// session can wait for it.
+    pub(in crate::tui::app) fn begin_write(&mut self) {
+        self.writes_in_flight += 1;
     }
 
-    /// Whether every change sent to Kite has its result in the event channel.
-    pub fn writes_finished(&self) -> bool {
-        self.writes.iter().all(JoinHandle::is_finished)
+    pub fn has_writes_in_flight(&self) -> bool {
+        self.writes_in_flight > 0
     }
 
     pub(in crate::tui::app) fn dispatch(
@@ -46,6 +45,14 @@ impl App {
                 return Err(action);
             }
             self.pending_action = true;
+            // `send_mutation` counts a watchlist change, and an authorisation
+            // changes nothing until it is finished in the browser.
+            if !matches!(
+                action,
+                PendingAction::DeleteWatchlist { .. } | PendingAction::AuthoriseHoldings
+            ) {
+                self.begin_write();
+            }
         }
         let client = self.client.clone();
         let tx = self.events_tx.clone();
@@ -57,9 +64,7 @@ impl App {
                 alert_type,
             } => {
                 self.alert_status_pending.insert(uuid.clone());
-                self.track_write(data::spawn_set_alert_status(
-                    client, tx, uuid, label, status, alert_type, true,
-                ));
+                data::spawn_set_alert_status(client, tx, uuid, label, status, alert_type, true);
             }
             PendingAction::Logout => self.should_logout = true,
             PendingAction::DiscardAlertDraft => {
@@ -75,10 +80,10 @@ impl App {
                 marketwatch::Origin::Command,
             ),
             PendingAction::Place { variety, params } => {
-                self.track_write(data::spawn_place_order(client, tx, variety, *params));
+                data::spawn_place_order(client, tx, variety, *params);
             }
             PendingAction::ConvertPosition { form } => {
-                self.track_write(data::spawn_convert_position(client, tx, form));
+                data::spawn_convert_position(client, tx, form);
             }
             PendingAction::AuthoriseHoldings => {
                 data::spawn_authorise_holdings(client, tx);
@@ -88,35 +93,24 @@ impl App {
                 order_id,
                 parent_order_id,
                 params,
-            } => self.track_write(data::spawn_modify_order(
-                client,
-                tx,
-                variety,
-                order_id,
-                parent_order_id,
-                *params,
-            )),
+            } => data::spawn_modify_order(client, tx, variety, order_id, parent_order_id, *params),
             PendingAction::CancelOrders { targets } => {
-                self.track_write(data::spawn_cancel_orders(client, tx, targets));
+                data::spawn_cancel_orders(client, tx, targets);
             }
             PendingAction::DeleteGtt { trigger_id } => {
-                self.track_write(data::spawn_delete_gtt(client, tx, trigger_id));
+                data::spawn_delete_gtt(client, tx, trigger_id);
             }
             PendingAction::DeleteGtts { trigger_ids } => {
-                self.track_write(data::spawn_delete_gtts(client, tx, trigger_ids));
+                data::spawn_delete_gtts(client, tx, trigger_ids);
             }
-            PendingAction::PlaceGtt { params } => {
-                self.track_write(data::spawn_place_gtt(client, tx, *params));
-            }
+            PendingAction::PlaceGtt { params } => data::spawn_place_gtt(client, tx, *params),
             PendingAction::ModifyGtt { trigger_id, params } => {
-                self.track_write(data::spawn_modify_gtt(client, tx, trigger_id, *params));
+                data::spawn_modify_gtt(client, tx, trigger_id, *params);
             }
             PendingAction::DeleteAlert { uuid, label } => {
-                self.track_write(data::spawn_delete_alert(client, tx, uuid, label));
+                data::spawn_delete_alert(client, tx, uuid, label);
             }
-            PendingAction::DeleteAlerts { uuids } => {
-                self.track_write(data::spawn_delete_alerts(client, tx, uuids));
-            }
+            PendingAction::DeleteAlerts { uuids } => data::spawn_delete_alerts(client, tx, uuids),
         }
         Ok(())
     }
@@ -199,8 +193,9 @@ mod tests {
         ]
     }
 
-    /// Leaving the session waits for tracked tasks and shows their results, so
-    /// a change that is not tracked, or whose result is not known, is lost.
+    /// Leaving the session waits for the changes it counted and shows their
+    /// results. One that is not counted is lost, and one whose result is not
+    /// known would keep the session waiting.
     async fn assert_waited_for(name: &str, start: impl FnOnce(&mut App)) {
         let server = httpmock::MockServer::start_async().await;
         server
@@ -215,7 +210,7 @@ mod tests {
         app.watch.test_set_reachable();
 
         start(&mut app);
-        assert!(!app.writes_finished(), "{name}: the request is not tracked");
+        assert!(app.has_writes_in_flight(), "{name}: not counted");
 
         let result = async {
             loop {
@@ -229,6 +224,7 @@ mod tests {
             .await
             .unwrap_or_else(|_| panic!("{name}: no event counts as its result"));
         app.on_event(AppEvent::Data(event));
+        assert!(!app.has_writes_in_flight(), "{name}: still counted");
         assert_eq!(app.take_unread_results().len(), 1, "{name}: no message");
         assert!(app.take_unread_results().is_empty(), "{name}: shown twice");
     }

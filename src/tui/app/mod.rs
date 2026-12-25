@@ -328,8 +328,8 @@ pub struct App {
     pub modals: Vec<Modal>,
     pub pending_action: bool,
 
-    /// The tasks that send changes to the account. The session waits for them.
-    writes: Vec<tokio::task::JoinHandle<()>>,
+    /// Changes sent to the account that have no result yet.
+    writes_in_flight: usize,
     /// Whether the event being handled is the result of such a change.
     reporting_write: bool,
 

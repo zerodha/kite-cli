@@ -294,7 +294,8 @@ pub struct App {
     pub instruments: Option<Arc<InstrumentStore>>,
     pub instruments_error: Option<String>,
 
-    instrument_master_day: String,
+    /// Epoch seconds of the last publication the instrument list was loaded for.
+    instrument_master_cutoff: u64,
 
     pub chart_pane: ChartPane,
 

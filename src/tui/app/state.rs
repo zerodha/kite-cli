@@ -1,5 +1,6 @@
-use super::panes::chain::today_ist;
+use super::charts::now_epoch;
 use super::{App, marketwatch};
+use crate::instruments::last_publication_cutoff;
 use crate::tui::alerts;
 use crate::tui::bids;
 use crate::tui::candles::{CandleRequests, CandleStore};
@@ -110,7 +111,7 @@ impl App {
             profile: None,
             instruments: None,
             instruments_error: None,
-            instrument_master_day: today_ist(),
+            instrument_master_cutoff: last_publication_cutoff(now_epoch()),
             chart_pane: chart(0, ChartBinding::SelectionOf(PaneId::OrdersBook)),
             default_product: settings.default_product_index(),
             candles: CandleStore::default(),

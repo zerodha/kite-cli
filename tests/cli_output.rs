@@ -121,6 +121,9 @@ impl Setup {
     }
 }
 
+const GTT_CONDITION: &str = r#"{"exchange":"NSE","tradingsymbol":"INFY","trigger_values":[100]}"#;
+const GTT_ORDERS: &str = r#"[{"exchange":"NSE","tradingsymbol":"INFY","transaction_type":"SELL","quantity":1,"order_type":"LIMIT","product":"CNC","price":100}]"#;
+
 fn isolated_env(command: &mut Command) -> &mut Command {
     command.env_clear();
     #[cfg(windows)]
@@ -1113,9 +1116,9 @@ const WRITE_CASES: &[(&[&str], &str, &str, &str)] = &[
             "gtt",
             "place",
             "--condition-json",
-            "{\"trigger_values\":[100]}",
+            GTT_CONDITION,
             "--orders-json",
-            "[{}]",
+            GTT_ORDERS,
             "--confirm",
         ],
         "POST",
@@ -1131,9 +1134,9 @@ const WRITE_CASES: &[(&[&str], &str, &str, &str)] = &[
             "--type",
             "single",
             "--condition-json",
-            "{\"trigger_values\":[100]}",
+            GTT_CONDITION,
             "--orders-json",
-            "[{}]",
+            GTT_ORDERS,
             "--confirm",
         ],
         "PUT",
@@ -2274,10 +2277,12 @@ fn gtt_modify_preserves_stored_type_in_dry_runs_and_live_writes() {
             then.status(200).body(fixture("gtt_modify_order.json"));
         });
         let condition = if trigger_type.starts_with("trailing-") {
-            "{\"trigger_values\":[100,120],\"trailing_points\":[5]}"
+            r#"{"exchange":"NSE","tradingsymbol":"INFY","trigger_values":[100,120],"trailing_points":[5]}"#
         } else {
-            "{\"trigger_values\":[100,120]}"
+            r#"{"exchange":"NSE","tradingsymbol":"INFY","trigger_values":[100,120]}"#
         };
+        let order = GTT_ORDERS.trim_matches(['[', ']']);
+        let orders = format!("[{order},{order}]");
         let args = [
             "gtt",
             "modify",
@@ -2286,7 +2291,7 @@ fn gtt_modify_preserves_stored_type_in_dry_runs_and_live_writes() {
             "--condition-json",
             condition,
             "--orders-json",
-            "[{},{}]",
+            &orders,
         ];
         let dry = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
         assert_eq!(
@@ -2340,6 +2345,41 @@ fn gtt_place_refuses_a_missing_leg_even_with_confirm() {
         );
     }
     write.assert_calls(0);
+}
+
+#[test]
+fn gtt_writes_refuse_a_bad_order_even_with_confirm() {
+    let setup = Setup::new();
+    let writes = [(POST, "/gtt/triggers"), (PUT, "/gtt/triggers/123")].map(|(method, path)| {
+        setup.server.mock(|when, then| {
+            when.method(method).path(path);
+            then.status(200).body(fixture("gtt_place_order.json"));
+        })
+    });
+    let orders = GTT_ORDERS.replace("\"quantity\":1", "\"quantity\":-1");
+    for command in [
+        &["gtt", "place"][..],
+        &["gtt", "modify", "--trigger-id", "123", "--type", "single"],
+    ] {
+        for confirm in [&[][..], &["--confirm"]] {
+            let args = [
+                command,
+                &["--condition-json", GTT_CONDITION, "--orders-json", &orders],
+                confirm,
+            ]
+            .concat();
+            let result = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+            assert_eq!(result.status.code(), Some(1));
+            assert_eq!(result.stdout, b"");
+            assert_eq!(
+                result.stderr,
+                b"error: GTT order 1 needs a whole quantity greater than 0\n"
+            );
+        }
+    }
+    for write in writes {
+        write.assert_calls(0);
+    }
 }
 
 #[test]

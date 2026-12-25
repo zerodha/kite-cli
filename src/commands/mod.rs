@@ -182,12 +182,12 @@ mod tests {
                 "/portfolio/positions",
             ),
             (
-                r#"gtt place --condition-json {"trigger_values":[100]} --orders-json [{}]"#,
+                r#"gtt place --condition-json {"exchange":"NSE","tradingsymbol":"INFY","trigger_values":[100]} --orders-json [{"exchange":"NSE","tradingsymbol":"INFY","transaction_type":"SELL","quantity":1,"order_type":"LIMIT","product":"CNC","price":100}]"#,
                 "POST",
                 "/gtt/triggers",
             ),
             (
-                r#"gtt modify --trigger-id 123 --type single --condition-json {"trigger_values":[100]} --orders-json [{}]"#,
+                r#"gtt modify --trigger-id 123 --type single --condition-json {"exchange":"NSE","tradingsymbol":"INFY","trigger_values":[100]} --orders-json [{"exchange":"NSE","tradingsymbol":"INFY","transaction_type":"SELL","quantity":1,"order_type":"LIMIT","product":"CNC","price":100}]"#,
                 "PUT",
                 "/gtt/triggers/123",
             ),

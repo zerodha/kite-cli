@@ -348,6 +348,7 @@ pub fn gtt_payload(args: &GttWriteArgs) -> Result<(Value, Value)> {
         bail!("condition.trailing_points requires a trailing GTT type");
     }
     check_gtt_legs(trigger_type, &condition, &orders)?;
+    check_gtt_orders(&condition, &orders)?;
     Ok((condition, orders))
 }
 
@@ -365,6 +366,36 @@ fn check_gtt_legs(trigger_type: &str, condition: &Value, orders: &Value) -> Resu
         bail!(
             "a {trigger_type} GTT needs {legs} in condition.trigger_values and {legs} in orders, got {triggers} and {orders}"
         );
+    }
+    Ok(())
+}
+
+/// A GTT can wait months before it places its orders, so a mistake in one must
+/// show in the dry run.
+fn check_gtt_orders(condition: &Value, orders: &Value) -> Result<()> {
+    let instrument = |value: &Value| {
+        let field = |key: &str| value[key].as_str().filter(|text| !text.is_empty());
+        Some(format!(
+            "{}:{}",
+            field("exchange")?,
+            field("tradingsymbol")?
+        ))
+    };
+    let positive = |value: &Value| value.as_f64().filter(|number| *number > 0.0);
+    let Some(watched) = instrument(condition) else {
+        bail!("condition needs an exchange and a tradingsymbol");
+    };
+    for (index, order) in orders.as_array().into_iter().flatten().enumerate() {
+        let leg = index + 1;
+        if instrument(order).as_ref() != Some(&watched) {
+            bail!("GTT order {leg} must be for {watched}, the instrument its trigger watches");
+        }
+        if positive(&order["quantity"]).is_none_or(|quantity| quantity.fract() != 0.0) {
+            bail!("GTT order {leg} needs a whole quantity greater than 0");
+        }
+        if order["order_type"] == "LIMIT" && positive(&order["price"]).is_none() {
+            bail!("GTT order {leg} is a LIMIT order and needs a price greater than 0");
+        }
     }
     Ok(())
 }
@@ -890,10 +921,11 @@ mod tests {
     }
 
     fn gtt_args(trigger_type: &str, trailing_points: Option<f64>) -> GttWriteArgs {
+        const ORDER: &str = r#"{"exchange":"NSE","tradingsymbol":"INFY","transaction_type":"SELL","quantity":1,"order_type":"LIMIT","product":"CNC","price":100}"#;
         let (triggers, orders) = if trigger_type.ends_with("two-leg") {
-            ("[100,120]", "[{},{}]")
+            ("[100,120]", format!("[{ORDER},{ORDER}]"))
         } else {
-            ("[100]", "[{}]")
+            ("[100]", format!("[{ORDER}]"))
         };
         GttWriteArgs {
             trigger_type: Some(trigger_type.to_string()),
@@ -902,7 +934,7 @@ mod tests {
                 r#"{{"exchange":"NSE","tradingsymbol":"INFY","trigger_values":{triggers},"last_price":110}}"#
             )),
             condition_file: None,
-            orders_json: Some(orders.to_string()),
+            orders_json: Some(orders),
             orders_file: None,
             confirm: ConfirmArgs {
                 dry_run: true,
@@ -1024,6 +1056,47 @@ mod tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn a_gtt_order_must_be_one_its_trigger_can_place() {
+        use serde_json::{Value, json};
+        const QUANTITY: &str = "GTT order 2 needs a whole quantity greater than 0";
+        const PRICE: &str = "GTT order 2 is a LIMIT order and needs a price greater than 0";
+        const INSTRUMENT: &str =
+            "GTT order 2 must be for NSE:INFY, the instrument its trigger watches";
+        for (field, value, error) in [
+            ("quantity", json!(-1), Some(QUANTITY)),
+            ("quantity", json!(0), Some(QUANTITY)),
+            ("quantity", json!(1.5), Some(QUANTITY)),
+            ("quantity", Value::Null, Some(QUANTITY)),
+            ("quantity", json!(75), None),
+            ("price", json!(-1), Some(PRICE)),
+            ("price", json!(0), Some(PRICE)),
+            ("price", Value::Null, Some(PRICE)),
+            ("price", json!(0.05), None),
+            ("tradingsymbol", json!("TCS"), Some(INSTRUMENT)),
+            ("tradingsymbol", Value::Null, Some(INSTRUMENT)),
+            ("exchange", json!("BSE"), Some(INSTRUMENT)),
+            ("exchange", json!(""), Some(INSTRUMENT)),
+        ] {
+            let mut args = gtt_args("two-leg", None);
+            let mut orders: Value =
+                serde_json::from_str(args.orders_json.as_deref().unwrap()).unwrap();
+            orders[1][field] = value.clone();
+            args.orders_json = Some(orders.to_string());
+            assert_eq!(
+                gtt_payload(&args).err().map(|error| error.to_string()),
+                error.map(str::to_owned),
+                "{field} {value}"
+            );
+        }
+        let mut args = gtt_args("single", None);
+        args.condition_json = Some(r#"{"trigger_values":[100]}"#.to_string());
+        assert_eq!(
+            gtt_payload(&args).unwrap_err().to_string(),
+            "condition needs an exchange and a tradingsymbol"
+        );
     }
 
     #[test]

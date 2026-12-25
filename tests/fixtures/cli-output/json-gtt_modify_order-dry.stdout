@@ -1,8 +1,8 @@
 {
   "body": {
     "form": {
-      "condition": "{\"trigger_values\":[100]}",
-      "orders": "[{}]",
+      "condition": "{\"exchange\":\"NSE\",\"tradingsymbol\":\"INFY\",\"trigger_values\":[100]}",
+      "orders": "[{\"exchange\":\"NSE\",\"order_type\":\"LIMIT\",\"price\":100,\"product\":\"CNC\",\"quantity\":1,\"tradingsymbol\":\"INFY\",\"transaction_type\":\"SELL\"}]",
       "type": "single"
     }
   },

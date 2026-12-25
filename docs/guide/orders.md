@@ -243,6 +243,7 @@ With `--confirm`:
 
 - **`--type`** — Supports `single` (default for `gtt place`), `two-leg`, `trailing-single`, or `trailing-two-leg`.
 - **Legs** — `single` and `trailing-single` need one value in `trigger_values` and one order. `two-leg` and `trailing-two-leg` need two of each.
+- **Orders** — Each order must be for the condition's `exchange` and `tradingsymbol`, with a whole `quantity` greater than 0. A `LIMIT` order also needs a `price` greater than 0.
 - **Trailing GTTs** — Require `--trailing-points <points>`, unless `trailing_points` is already present in the condition JSON.
 - **Modifying a GTT (`kite gtt modify --trigger-id <id>`)** — Accepts the same condition and order flags as `gtt place`. When `--type` is omitted, `gtt modify` reads the existing GTT from Kite (including during a dry run, which therefore requires a session) to preserve its stored trigger type. Pass `--type` to change the trigger type explicitly.
 - **Deleting a GTT (`kite gtt delete --trigger-id <id>`)** — Deletes the trigger (dry run unless `--confirm` is passed).

@@ -4,7 +4,6 @@ mod websocket;
 use super::charts::now_epoch;
 use super::notifications::ToastSource;
 use super::{App, Book, Modal, ToastLevel};
-use crate::instruments::last_publication_cutoff;
 use crate::tui::bids;
 use crate::tui::candles::SeriesKey;
 use crate::tui::data::{self, DataEvent, OrderReply};
@@ -44,7 +43,7 @@ impl App {
                 self.sample_prices(now_epoch());
                 self.tick_candles();
                 self.recenter_chain();
-                if self.instrument_reload_due(now_epoch()) {
+                if self.instrument_reload.start_if_due(now_epoch()) {
                     data::spawn_load_instruments(self.uuid.clone(), self.events_tx.clone());
                 }
             }
@@ -59,16 +58,6 @@ impl App {
             AppEvent::Session(change) => self.session_change = Some(change),
         }
         self.toast_source = ToastSource::Input;
-    }
-
-    /// Whether a new instrument list was published since this last returned true.
-    fn instrument_reload_due(&mut self, now: u64) -> bool {
-        let cutoff = last_publication_cutoff(now);
-        let due = cutoff > self.instrument_master_cutoff;
-        if due {
-            self.instrument_master_cutoff = cutoff;
-        }
-        due
     }
 
     #[expect(
@@ -291,6 +280,7 @@ impl App {
             }
             DataEvent::Instruments(Ok(store)) => {
                 self.instruments_error = None;
+                self.instrument_reload.finished(true, now_epoch());
 
                 self.watch.enrich(&store);
                 self.refresh_search_results(Some(&store));
@@ -313,6 +303,7 @@ impl App {
             }
             DataEvent::Instruments(Err(err)) => {
                 self.instruments_error = Some(err.clone());
+                self.instrument_reload.finished(false, now_epoch());
                 self.handle_data_error(err);
             }
             DataEvent::Alerts {
@@ -378,7 +369,7 @@ mod tests {
     use super::super::test_support::{
         char_key, char_key_code, holding, master_inst, sample_order, test_app,
     };
-    use super::super::{KeyCode, KeyEvent, KeyModifiers, Modal, Side};
+    use super::super::{InstrumentReload, KeyCode, KeyEvent, KeyModifiers, Modal, Side};
     use crate::tui::data::DataEvent;
     use crate::tui::event::AppEvent;
     use crate::tui::instruments::InstrumentStore;
@@ -462,24 +453,6 @@ mod tests {
         assert_eq!(app.holdings.as_ref().map(Vec::len), Some(1));
     }
 
-    #[test]
-    fn the_instrument_list_reloads_when_a_new_one_is_published() {
-        // Wednesday 2026-10-07 in IST.
-        const MIDNIGHT: u64 = 1_791_345_600 - 9 * 3600 - 1800;
-        const HOUR: u64 = 3600;
-        let mut app = test_app();
-        app.instrument_master_cutoff = super::last_publication_cutoff(MIDNIGHT + 6 * HOUR + 1800);
-
-        assert!(!app.instrument_reload_due(MIDNIGHT + 7 * HOUR - 1));
-        assert!(app.instrument_reload_due(MIDNIGHT + 7 * HOUR), "07:00");
-        assert!(!app.instrument_reload_due(MIDNIGHT + 7 * HOUR + 1));
-        assert!(
-            !app.instrument_reload_due(MIDNIGHT + 24 * HOUR),
-            "midnight publishes nothing"
-        );
-        assert!(app.instrument_reload_due(MIDNIGHT + 31 * HOUR));
-    }
-
     #[tokio::test]
     async fn a_new_publication_always_dispatches_an_instrument_reload() {
         if std::env::var_os("KITE_TEST_ISOLATED_RELOAD").is_none() {
@@ -521,10 +494,10 @@ mod tests {
         app.events_tx = tx;
 
         app.uuid = "invalid\n".into();
-        app.instrument_master_cutoff = 0;
+        app.instrument_reload = InstrumentReload::started(86_400);
+        app.instrument_reload.finished(true, 86_400);
 
         app.on_event(AppEvent::Timer);
-        assert_ne!(app.instrument_master_cutoff, 0);
         let event = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
             .await
             .expect("the reload must produce a result")
@@ -538,6 +511,17 @@ mod tests {
                 .await
                 .is_err(),
             "the same publication must not dispatch another reload"
+        );
+
+        app.instrument_reload.finished(false, 0);
+        app.on_event(AppEvent::Timer);
+        let retry = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await;
+        assert!(
+            matches!(
+                retry,
+                Ok(Some(AppEvent::Data(DataEvent::Instruments(Err(_)))))
+            ),
+            "a failed load is retried: {retry:?}"
         );
     }
 

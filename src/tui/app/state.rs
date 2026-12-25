@@ -118,6 +118,7 @@ impl App {
             circuits_inflight: HashSet::new(),
             candle_requests: CandleRequests::default(),
             recent_legs: Vec::new(),
+            unbroken_series: HashSet::new(),
             leg_visible: false,
             splits: settings.split_ratios(),
             drag_split: None,

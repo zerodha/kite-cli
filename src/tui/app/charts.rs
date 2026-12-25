@@ -4,6 +4,7 @@ use super::panes::positions::position_identity;
 use super::{App, ChartTarget, PaneId};
 use crate::tui::candles::{CandleStore, Roll, SeriesKey};
 use crate::tui::data::{self, Candle, ChartInterval};
+use crate::tui::event::WsState;
 use crate::tui::format;
 use crate::tui::pane_state::{ChartBinding, ChartPane};
 use kiteconnect::ticker::Tick;
@@ -141,6 +142,33 @@ impl App {
         if self.derivatives_chain.has_leg(key.token) {
             self.remember_leg(key);
         }
+        if self.keeps_series(key) {
+            // The reply can land after its workspace closed and its token was
+            // unsubscribed.
+            self.sync_subscriptions();
+        }
+    }
+
+    /// Whether a series stays loaded and live in every workspace: one of the
+    /// option chain's, with no ticks missed. Ticks cannot extend a chart that
+    /// has no candle yet, so an empty one is asked for again.
+    pub(in crate::tui::app) fn keeps_series(&self, key: SeriesKey) -> bool {
+        self.ws_state == WsState::Connected
+            && self.unbroken_series.contains(&key)
+            && (self.recent_legs.contains(&key)
+                || self.derivatives_chain.spot_token() == Some(key.token))
+            && self
+                .candles
+                .candles(key)
+                .is_some_and(|candles| !candles.is_empty())
+    }
+
+    /// Stops keeping the charts loaded so far, which miss the ticks between two
+    /// connections.
+    pub(in crate::tui::app) fn break_series(&mut self) {
+        if !std::mem::take(&mut self.unbroken_series).is_empty() {
+            self.sync_subscriptions();
+        }
     }
 
     /// Marks a loaded leg as the most recent and drops the one that falls off
@@ -161,11 +189,13 @@ impl App {
         }
     }
 
-    /// Drops every leg's candles, which miss the ticks of a connection gap, and
-    /// asks again for the one on screen.
+    /// Drops the candles of the chain's spot and legs, which miss the ticks of a
+    /// connection gap, and asks again for the ones on screen.
     pub(in crate::tui::app) fn refetch_legs(&mut self) {
         let legs = std::mem::take(&mut self.recent_legs);
-        self.candles.retain(|key| !legs.contains(&key));
+        let spot = self.derivatives_chain.spot_token();
+        self.candles
+            .retain(|key| !legs.contains(&key) && Some(key.token) != spot);
         self.ensure_candles(false);
     }
 
@@ -204,6 +234,7 @@ impl App {
     }
 
     fn spawn_candles(&mut self, key: SeriesKey) {
+        self.unbroken_series.insert(key);
         data::spawn_fetch_candles(
             self.client.clone(),
             self.events_tx.clone(),

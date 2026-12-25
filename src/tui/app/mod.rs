@@ -311,6 +311,9 @@ pub struct App {
 
     /// Option legs with loaded candles, least recently charted first.
     recent_legs: Vec<SeriesKey>,
+    /// Series asked for since the ticker last connected or lost its connection.
+    /// Any other series may miss the ticks of an outage.
+    unbroken_series: HashSet<SeriesKey>,
     /// Whether the last timer tick found the leg chart on screen.
     leg_visible: bool,
 

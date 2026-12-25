@@ -299,13 +299,14 @@ mod tests {
     };
     use super::super::super::{App, Modal, ui};
     use super::underlying_of;
+    use crate::cli::StreamMode;
     use crate::tui::app::charts::RECENT_LEGS;
     use crate::tui::candles::SeriesKey;
     use crate::tui::data::ChartInterval;
     use crate::tui::event::AppEvent;
     use crate::tui::workspace::PaneId;
     use crate::tui::workspace::Preset;
-    use kiteconnect::ticker::{Tick, TickerEvent};
+    use kiteconnect::ticker::{CloseReason, Tick, TickerEvent};
     use std::time::Duration;
     use tokio::sync::mpsc;
 
@@ -702,6 +703,197 @@ mod tests {
         settle(&mut app, &mut events).await;
         assert!(app.candles.contains(first));
         any.assert_calls_async(4).await;
+    }
+
+    /// The Option Chain workspace with its spot and leg charts loaded.
+    async fn charted_app(app: &mut App, events: &mut mpsc::Receiver<AppEvent>) {
+        app.instruments = Some(std::sync::Arc::new(
+            crate::tui::instruments::InstrumentStore::new(vec![
+                master_inst("NSE", "INDICES", "NIFTY 50", SPOT.token),
+                master_inst("NFO", "NFO-OPT", "NIFTY24000CE", LEG.token),
+            ]),
+        ));
+        app.set_workspace(Preset::Derivatives);
+        app.derivatives_chain
+            .install(test_chain(), Some(SPOT.token), None);
+        app.derivatives_chain.select(0);
+        render(app, 160, 45);
+        app.on_event(AppEvent::Timer);
+        settle(app, events).await;
+        assert!(app.candles.contains(SPOT) && app.candles.contains(LEG));
+    }
+
+    const SPOT: SeriesKey = SeriesKey {
+        token: 256_265,
+        interval: ChartInterval::M5,
+    };
+    const LEG: SeriesKey = SeriesKey {
+        token: 1000,
+        interval: ChartInterval::M5,
+    };
+
+    async fn visit(app: &mut App, events: &mut mpsc::Receiver<AppEvent>, preset: Preset) {
+        app.switch_workspace(preset);
+        settle(app, events).await;
+    }
+
+    #[tokio::test]
+    async fn returning_to_the_chain_does_not_fetch_its_charts_again() {
+        let server = httpmock::MockServer::start_async().await;
+        let any = mock_history(&server).await;
+        let (mut app, mut events) = mock_app(&server);
+        app.on_ws(TickerEvent::Connected);
+        charted_app(&mut app, &mut events).await;
+        any.assert_calls_async(2).await;
+
+        visit(&mut app, &mut events, Preset::Overview).await;
+        visit(&mut app, &mut events, Preset::Derivatives).await;
+        any.assert_calls_async(2).await;
+        assert!(!screen(&app, 160, 45).contains("loading candles…"));
+    }
+
+    #[tokio::test]
+    async fn a_chain_chart_kept_off_screen_draws_the_trades_made_meanwhile() {
+        let server = httpmock::MockServer::start_async().await;
+        let _any = mock_history(&server).await;
+        let (mut app, mut events) = mock_app(&server);
+        app.on_ws(TickerEvent::Connected);
+        charted_app(&mut app, &mut events).await;
+
+        visit(&mut app, &mut events, Preset::Overview).await;
+        let wanted = app.desired_subscriptions();
+        assert_eq!(wanted.len(), 2, "only what was charted: {wanted:?}");
+        assert_eq!(wanted.get(&SPOT.token), Some(&StreamMode::Full));
+        assert_eq!(wanted.get(&LEG.token), Some(&StreamMode::Full));
+
+        // 2026-09-22 09:22 IST, one candle after the last one fetched.
+        let mut trade = ltp_tick(LEG.token, 42.5);
+        trade.last_trade_time = Some(1_790_049_120);
+        app.on_ws(TickerEvent::Ticks(vec![trade]));
+        visit(&mut app, &mut events, Preset::Derivatives).await;
+        let closes: Vec<f64> = app
+            .candles
+            .candles(LEG)
+            .unwrap()
+            .iter()
+            .map(|candle| candle.close)
+            .collect();
+        assert_eq!(closes, [10.0, 42.5]);
+    }
+
+    #[tokio::test]
+    async fn chain_charts_that_missed_ticks_are_fetched_again() {
+        for case in [
+            "live load leave lost live return",
+            "live load leave lost return",
+            "live load leave closed return",
+            "live load lost leave return",
+            "live load lost leave return leave return",
+            "live load lost live",
+            "load live leave return",
+        ] {
+            let server = httpmock::MockServer::start_async().await;
+            let any = mock_history(&server).await;
+            let (mut app, mut events) = mock_app(&server);
+            for step in case.split(' ') {
+                match step {
+                    "load" => charted_app(&mut app, &mut events).await,
+                    "leave" => app.switch_workspace(Preset::Overview),
+                    "return" => app.switch_workspace(Preset::Derivatives),
+                    "live" => app.on_ws(TickerEvent::Connected),
+                    "lost" => app.on_ws(TickerEvent::Reconnecting {
+                        attempt: 1,
+                        delay: Duration::from_secs(1),
+                        reason: "connection lost".into(),
+                    }),
+                    _ => app.on_ws(TickerEvent::Closed(CloseReason::HandshakeRejected(
+                        "refused".into(),
+                    ))),
+                }
+                settle(&mut app, &mut events).await;
+            }
+            let fetched = if case.ends_with("return leave return") {
+                6
+            } else {
+                4
+            };
+            assert_eq!(any.calls_async().await, fetched, "{case}");
+            assert!(app.candles.contains(SPOT) && app.candles.contains(LEG));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_chain_chart_asked_for_before_an_outage_is_not_kept() {
+        let server = httpmock::MockServer::start_async().await;
+        let any = mock_history(&server).await;
+        let (mut app, mut events) = mock_app(&server);
+        app.on_ws(TickerEvent::Connected);
+        charted_app(&mut app, &mut events).await;
+
+        app.on_key(char_key('j'));
+        app.candle_requests.settle_for_test();
+        app.on_event(AppEvent::Timer);
+        app.on_ws(TickerEvent::Reconnecting {
+            attempt: 1,
+            delay: Duration::from_secs(1),
+            reason: "connection lost".into(),
+        });
+        app.on_ws(TickerEvent::Connected);
+        settle(&mut app, &mut events).await;
+        any.assert_calls_async(4).await;
+
+        visit(&mut app, &mut events, Preset::Overview).await;
+        let wanted = app.desired_subscriptions();
+        assert!(wanted.contains_key(&SPOT.token) && !wanted.contains_key(&1001));
+        visit(&mut app, &mut events, Preset::Derivatives).await;
+        any.assert_calls_async(5).await;
+    }
+
+    /// The live prices only extend a chart that has a candle.
+    #[tokio::test]
+    async fn a_chain_chart_without_candles_is_asked_for_again() {
+        let server = httpmock::MockServer::start_async().await;
+        let any = server
+            .mock_async(|when, then| {
+                when.path_includes("/instruments/historical/");
+                then.status(200)
+                    .json_body(serde_json::json!({"status": "success", "data": {"candles": []}}));
+            })
+            .await;
+        let (mut app, mut events) = mock_app(&server);
+        app.on_ws(TickerEvent::Connected);
+        charted_app(&mut app, &mut events).await;
+
+        visit(&mut app, &mut events, Preset::Overview).await;
+        visit(&mut app, &mut events, Preset::Derivatives).await;
+        any.assert_calls_async(4).await;
+    }
+
+    #[tokio::test]
+    async fn a_chain_chart_that_loads_after_leaving_streams_at_once() {
+        let server = httpmock::MockServer::start_async().await;
+        let any = mock_history(&server).await;
+        let (mut app, mut events) = mock_app(&server);
+        let (ticker, _ticks) = app
+            .client
+            .ticker()
+            .url("ws://127.0.0.1:9".parse().unwrap())
+            .spawn()
+            .unwrap();
+        app.ticker = Some(ticker);
+        app.on_ws(TickerEvent::Connected);
+        charted_app(&mut app, &mut events).await;
+
+        app.on_key(char_key('j'));
+        app.candle_requests.settle_for_test();
+        app.on_event(AppEvent::Timer);
+        let next = SeriesKey::new(1001, ChartInterval::M5);
+        assert_eq!(app.candle_requests.inflight(), Some(next));
+        visit(&mut app, &mut events, Preset::Overview).await;
+        assert!(app.last_subs.contains_key(&next.token));
+
+        visit(&mut app, &mut events, Preset::Derivatives).await;
+        any.assert_calls_async(3).await;
     }
 
     #[tokio::test]

@@ -63,6 +63,16 @@ impl App {
         if self.open_chart().is_some() {
             demands.absorb(self.chart_pane.demands());
         }
+
+        // The charts the option chain has loaded stay current in every
+        // workspace, so coming back does not fetch them again. They need full
+        // mode: a quote has no trade time, so a new bid on an idle contract
+        // would draw a candle that no trade made.
+        for key in &self.unbroken_series {
+            if self.keeps_series(*key) {
+                demands.want(Reserve::Wing, key.token, StreamMode::Full);
+            }
+        }
         demands
     }
 

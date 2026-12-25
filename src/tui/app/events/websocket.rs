@@ -17,6 +17,7 @@ impl App {
                 }
             }
             TickerEvent::Connected => {
+                self.break_series();
                 if self.ws_state == WsState::Reconnecting {
                     self.refetch_legs();
                 }
@@ -27,6 +28,7 @@ impl App {
                 self.ensure_circuits();
             }
             TickerEvent::Reconnecting { reason, .. } => {
+                self.break_series();
                 self.ws_state = WsState::Reconnecting;
                 self.toast_error(reason);
             }
@@ -50,6 +52,7 @@ impl App {
                 self.toast_error(format!("order update could not be decoded: {error}"));
             }
             TickerEvent::Closed(reason) => {
+                self.break_series();
                 self.ws_state = WsState::Closed;
                 match reason {
                     CloseReason::AuthRejected(_) => self.expire_session(),

@@ -517,7 +517,7 @@ fn analyze_watchlist(input: &str, after_wl: usize) -> WatchlistDraft {
     };
     match keyword.to_ascii_lowercase().as_str() {
         "rename" if tail.is_empty() => WatchlistDraft::RenameMissing {
-            needs_space: input.ends_with("rename"),
+            needs_space: !input.ends_with(char::is_whitespace),
         },
         "rename" => WatchlistDraft::Rename {
             name: tail.to_string(),

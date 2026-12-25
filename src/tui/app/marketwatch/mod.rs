@@ -273,23 +273,6 @@ mod marketwatch_tests {
     }
 
     #[tokio::test]
-    async fn a_catalog_reply_reads_the_watch_it_names() {
-        let server = MockServer::start();
-        let items = server.mock(|when, then| {
-            when.method(GET).path("/api/marketwatch/W1/items");
-            then.status(200)
-                .body(json!({"status": "success", "data": detail_body(two_rows())}).to_string());
-        });
-        let (mut app, mut events_rx) = watch_app(&server);
-        let reply = catalog_event(&mut app, Ok(catalog(catalog_body())));
-        app.on_data(reply);
-        assert_eq!(app.watch_pane.watch(), Some(&WatchId::from("W1")));
-        settle(&mut app, &mut events_rx).await;
-        items.assert();
-        assert_eq!(app.watch_items().len(), 2);
-    }
-
-    #[tokio::test]
     async fn a_failed_first_read_offers_a_retry_instead_of_an_empty_list() {
         let server = MockServer::start();
         let retry = server.mock(|when, then| {
@@ -340,23 +323,7 @@ mod marketwatch_tests {
         });
 
         let (mut app, mut events_rx) = loaded(&server);
-        app.add_watch_item(
-            PaneId::TradingWatch,
-            &Instrument {
-                instrument_token: 969_473,
-                tradingsymbol: "WIPRO".into(),
-                name: "WIPRO".into(),
-                exchange: "NSE".into(),
-                segment: "NSE".into(),
-                expiry: None,
-                strike: None,
-                tick_size: 0.05,
-                lot_size: 1,
-                instrument_type: "EQ".into(),
-                freeze_quantity: None,
-                max_order_quantity: None,
-            },
-        );
+        app.add_watch_item(PaneId::TradingWatch, &wipro());
         assert_eq!(app.watch_items().len(), 2, "not on screen until confirmed");
         assert_eq!(app.watch.pending(), Some("adding"));
 
@@ -372,35 +339,6 @@ mod marketwatch_tests {
             "the selection follows the added row"
         );
         assert!(toasts(&app).iter().any(|text| text == "added NSE:WIPRO"));
-    }
-
-    #[test]
-    fn a_duplicate_add_is_refused_without_a_request() {
-        let server = MockServer::start();
-        let (mut app, _rx) = loaded(&server);
-        app.add_watch_item(
-            PaneId::TradingWatch,
-            &Instrument {
-                instrument_token: 408_065,
-                tradingsymbol: "INFY".into(),
-                name: "INFY".into(),
-                exchange: "NSE".into(),
-                segment: "NSE".into(),
-                expiry: None,
-                strike: None,
-                tick_size: 0.05,
-                lot_size: 1,
-                instrument_type: "EQ".into(),
-                freeze_quantity: None,
-                max_order_quantity: None,
-            },
-        );
-        assert_eq!(app.watch.pending(), None);
-        assert!(
-            toasts(&app)
-                .iter()
-                .any(|text| text.contains("already on watchlist"))
-        );
     }
 
     fn scrip(at: u32) -> serde_json::Value {

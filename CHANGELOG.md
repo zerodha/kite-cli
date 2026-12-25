@@ -28,6 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Cancelling several orders, or deleting several GTTs, in the TUI is faster. Each request started 100 ms after the reply to the one before; now they start 110 ms apart, or when the reply comes if that is later.
 - `kite doctor` checks your session and looks for a new release at the same time, and `kite market instruments` reads only the rows it prints.
 - `kite portfolio summary` is about three times faster: it asks for holdings, positions, orders and margins at once instead of one after another. Commands that make several requests share one connection instead of opening a new one for each.
+- The TUI reads circuit limits for the whole watchlist in one request, so they show as soon as you select a row. It used to ask once per row, and a row whose request failed showed no limits until the next reconnect.
 
 ### Fixed
 

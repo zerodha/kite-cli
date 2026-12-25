@@ -306,6 +306,10 @@ pub struct App {
 
     pub circuits: HashMap<u32, Option<(f64, f64)>>,
     circuits_inflight: HashSet<u32>,
+    /// When the last circuit limits request started or failed.
+    circuits_at: Option<Instant>,
+    /// Failed circuit limits requests since the last reply.
+    circuit_failures: u32,
 
     candle_requests: CandleRequests,
 

@@ -23,7 +23,7 @@ impl App {
                 self.ws_state = WsState::Connected;
                 // Keep the display cache, but require a price from this connection for GTTs.
                 self.stale_ltps = self.ticks.keys().copied().collect();
-                self.circuits_inflight.clear();
+                self.circuit_failures = 0;
                 self.ensure_circuits();
             }
             TickerEvent::Reconnecting { reason, .. } => {

@@ -293,7 +293,7 @@ pub fn read_json_array(input: &JsonArrayInput) -> Result<Value> {
 }
 
 /// # Errors
-/// Returns an error if the JSON sources, payload shapes, or trailing parameters are invalid.
+/// Returns an error if the JSON sources, payload shapes, leg counts, or trailing parameters are invalid.
 pub fn gtt_payload(args: &GttWriteArgs) -> Result<(Value, Value)> {
     let mut condition = read_one_json(
         args.condition_json.as_deref(),
@@ -311,11 +311,8 @@ pub fn gtt_payload(args: &GttWriteArgs) -> Result<(Value, Value)> {
     if !orders.is_array() {
         bail!("orders must be a JSON array");
     }
-    let trailing = args
-        .trigger_type
-        .as_deref()
-        .unwrap_or("single")
-        .starts_with("trailing-");
+    let trigger_type = args.trigger_type.as_deref().unwrap_or("single");
+    let trailing = trigger_type.starts_with("trailing-");
     if let Some(points) = args.trailing_points {
         if !trailing {
             bail!("--trailing-points requires --type trailing-single or trailing-two-leg");
@@ -343,7 +340,26 @@ pub fn gtt_payload(args: &GttWriteArgs) -> Result<(Value, Value)> {
     } else if object.get("trailing_points").is_some() {
         bail!("condition.trailing_points requires a trailing GTT type");
     }
+    check_gtt_legs(trigger_type, &condition, &orders)?;
     Ok((condition, orders))
+}
+
+/// Each leg of a GTT is one trigger value and the order it places.
+fn check_gtt_legs(trigger_type: &str, condition: &Value, orders: &Value) -> Result<()> {
+    let legs = if trigger_type.ends_with("two-leg") {
+        2
+    } else {
+        1
+    };
+    let count = |value: &Value| value.as_array().map_or(0, Vec::len);
+    let triggers = count(&condition["trigger_values"]);
+    let orders = count(orders);
+    if triggers != legs || orders != legs {
+        bail!(
+            "a {trigger_type} GTT needs {legs} in condition.trigger_values and {legs} in orders, got {triggers} and {orders}"
+        );
+    }
+    Ok(())
 }
 
 /// # Errors
@@ -788,15 +804,19 @@ mod tests {
     }
 
     fn gtt_args(trigger_type: &str, trailing_points: Option<f64>) -> GttWriteArgs {
+        let (triggers, orders) = if trigger_type.ends_with("two-leg") {
+            ("[100,120]", "[{},{}]")
+        } else {
+            ("[100]", "[{}]")
+        };
         GttWriteArgs {
             trigger_type: Some(trigger_type.to_string()),
             trailing_points,
-            condition_json: Some(
-                r#"{"exchange":"NSE","tradingsymbol":"INFY","trigger_values":[100],"last_price":110}"#
-                    .to_string(),
-            ),
+            condition_json: Some(format!(
+                r#"{{"exchange":"NSE","tradingsymbol":"INFY","trigger_values":{triggers},"last_price":110}}"#
+            )),
             condition_file: None,
-            orders_json: Some("[]".to_string()),
+            orders_json: Some(orders.to_string()),
             orders_file: None,
             confirm: ConfirmArgs {
                 dry_run: true,
@@ -844,6 +864,82 @@ mod tests {
         assert!(gtt_payload(&gtt_args("trailing-single", Some(0.0))).is_err());
         assert!(gtt_payload(&gtt_args("single", Some(2.0))).is_err());
     }
+
+    #[test]
+    fn gtt_needs_one_trigger_and_one_order_per_leg() {
+        for (trigger_type, points) in [
+            ("single", None),
+            ("two-leg", None),
+            ("trailing-single", Some(2.0)),
+            ("trailing-two-leg", Some(2.0)),
+        ] {
+            assert!(
+                gtt_payload(&gtt_args(trigger_type, points)).is_ok(),
+                "{trigger_type}"
+            );
+        }
+        for (trigger_type, points, condition, orders, got) in [
+            ("single", None, "{}", "[]", "0 and 0"),
+            (
+                "single",
+                None,
+                r#"{"trigger_values":100}"#,
+                "[{}]",
+                "0 and 1",
+            ),
+            (
+                "single",
+                None,
+                r#"{"trigger_values":[100,120]}"#,
+                "[{}]",
+                "2 and 1",
+            ),
+            (
+                "two-leg",
+                None,
+                r#"{"trigger_values":[100,120]}"#,
+                "[{}]",
+                "2 and 1",
+            ),
+            (
+                "two-leg",
+                None,
+                r#"{"trigger_values":[100]}"#,
+                "[{},{}]",
+                "1 and 2",
+            ),
+            (
+                "trailing-single",
+                Some(2.0),
+                r#"{"trigger_values":[100]}"#,
+                "[]",
+                "1 and 0",
+            ),
+            (
+                "trailing-two-leg",
+                Some(2.0),
+                r#"{"trigger_values":[100]}"#,
+                "[{}]",
+                "1 and 1",
+            ),
+        ] {
+            let legs = if trigger_type.ends_with("two-leg") {
+                2
+            } else {
+                1
+            };
+            let mut args = gtt_args(trigger_type, points);
+            args.condition_json = Some(condition.to_string());
+            args.orders_json = Some(orders.to_string());
+            assert_eq!(
+                gtt_payload(&args).unwrap_err().to_string(),
+                format!(
+                    "a {trigger_type} GTT needs {legs} in condition.trigger_values and {legs} in orders, got {got}"
+                )
+            );
+        }
+    }
+
     #[test]
     fn dry_runs_redact_every_secret_without_changing_the_request() {
         use kiteconnect::{Body, Request};

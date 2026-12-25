@@ -1073,9 +1073,9 @@ const WRITE_CASES: &[(&[&str], &str, &str, &str)] = &[
             "gtt",
             "place",
             "--condition-json",
-            "{}",
+            "{\"trigger_values\":[100]}",
             "--orders-json",
-            "[]",
+            "[{}]",
             "--confirm",
         ],
         "POST",
@@ -1091,9 +1091,9 @@ const WRITE_CASES: &[(&[&str], &str, &str, &str)] = &[
             "--type",
             "single",
             "--condition-json",
-            "{}",
+            "{\"trigger_values\":[100]}",
             "--orders-json",
-            "[]",
+            "[{}]",
             "--confirm",
         ],
         "PUT",
@@ -2234,9 +2234,9 @@ fn gtt_modify_preserves_stored_type_in_dry_runs_and_live_writes() {
             then.status(200).body(fixture("gtt_modify_order.json"));
         });
         let condition = if trigger_type.starts_with("trailing-") {
-            "{\"trailing_points\":[5]}"
+            "{\"trigger_values\":[100,120],\"trailing_points\":[5]}"
         } else {
-            "{}"
+            "{\"trigger_values\":[100,120]}"
         };
         let args = [
             "gtt",
@@ -2246,7 +2246,7 @@ fn gtt_modify_preserves_stored_type_in_dry_runs_and_live_writes() {
             "--condition-json",
             condition,
             "--orders-json",
-            "[]",
+            "[{},{}]",
         ];
         let dry = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
         assert_eq!(
@@ -2270,6 +2270,36 @@ fn gtt_modify_preserves_stored_type_in_dry_runs_and_live_writes() {
         read.assert_calls(2);
         write.assert_calls(1);
     }
+}
+
+#[test]
+fn gtt_place_refuses_a_missing_leg_even_with_confirm() {
+    let setup = Setup::new();
+    let write = setup.server.mock(|when, then| {
+        when.method(POST).path("/gtt/triggers");
+        then.status(200).body(fixture("gtt_place_order.json"));
+    });
+    for confirm in [&[][..], &["--confirm"]] {
+        let mut args = vec![
+            "gtt",
+            "place",
+            "--type",
+            "two-leg",
+            "--condition-json",
+            "{\"trigger_values\":[100,120]}",
+            "--orders-json",
+            "[{}]",
+        ];
+        args.extend(confirm);
+        let result = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
+        assert_eq!(result.status.code(), Some(1));
+        let body: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(
+            body["error"]["message"],
+            "a two-leg GTT needs 2 in condition.trigger_values and 2 in orders, got 2 and 1"
+        );
+    }
+    write.assert_calls(0);
 }
 
 #[test]

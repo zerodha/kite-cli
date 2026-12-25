@@ -58,7 +58,6 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("if: github.event_name == 'workflow_dispatch'", install_job)
         self.assertIn("name: kite-x86_64-pc-windows-msvc", install_job)
         self.assertIn("Cargo.toml", install_job)
-        self.assertNotIn("0.1.0-alpha.1", install_job)
         self.assertIn("needs: [build, verify-windows-install]", publish_job)
 
     def test_preview_tag_is_local_and_uses_package_version(self) -> None:

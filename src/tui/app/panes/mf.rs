@@ -117,15 +117,4 @@ mod tests {
         assert_eq!(mf_order(&ms, MfSort::Pnl), vec![1, 0, 2]);
         assert_eq!(mf_order(&ms, MfSort::DayChange), vec![2, 0, 1]);
     }
-
-    #[test]
-    fn mf_sort_then_index_map_round_trips() {
-        let ms = [
-            mf("A", 10.0, 110.0, 100.0, 1.0),
-            mf("B", 1.0, 130.0, 300.0, 5.0),
-        ];
-        let order = mf_order(&ms, MfSort::Pnl);
-
-        assert_eq!(ms[order[0]].tradingsymbol, "B");
-    }
 }

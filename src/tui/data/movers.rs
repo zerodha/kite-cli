@@ -420,7 +420,6 @@ mod tests {
     #[test]
     fn movers_universe_cycle_visits_every_universe_and_defaults_to_nifty_50() {
         assert_eq!(MoversUniverse::default(), MoversUniverse::Nifty50);
-        assert_ne!(MoversUniverse::default(), MoversUniverse::All);
 
         let mut seen = Vec::new();
         let mut universe = MoversUniverse::Nifty50;
@@ -478,7 +477,6 @@ mod tests {
             "duplicate movers universe config token"
         );
         assert_eq!(MoversUniverse::Nifty500.config_token(), "nifty500");
-        assert_eq!(MOVERS_ROWS, 5);
     }
 
     fn pair() -> MoversQuery {

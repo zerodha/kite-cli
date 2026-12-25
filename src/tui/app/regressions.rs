@@ -170,8 +170,7 @@ async fn reads_started_before_an_alert_write_cannot_undo_the_status() {
 
 #[tokio::test]
 async fn an_mtf_only_holding_seeds_its_own_product_and_quantity() {
-    use super::test_support::{holding, master_inst};
-    use crate::tui::instruments::InstrumentStore;
+    use super::test_support::holding;
     let mut app = test_app();
     let mut row = holding("INFY", 408_065, 100.0, 110.0, 100.0, 0);
     row.mtf = Some(serde_json::from_value(serde_json::json!({"quantity":50,"used_quantity":0,"average_price":100.0,"value":5000.0,"initial_margin":2500.0})).unwrap());

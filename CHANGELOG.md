@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The daily instrument download takes about 1 second on a busy machine, where it could take 5 seconds or more.
 - TUI charts draw candle bodies to an eighth of a row. Every price used to round to a whole row, so bodies looked too tall and small moves looked alike.
 - A TUI chart loads as soon as you select another row. It always waited 300 ms; now it waits only while you move quickly through a list.
+- `kite portfolio summary` is about three times faster: it asks for holdings, positions, orders and margins at once instead of one after another. Commands that make several requests share one connection instead of opening a new one for each.
 
 ### Fixed
 

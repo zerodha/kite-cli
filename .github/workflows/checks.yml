@@ -15,13 +15,14 @@ jobs:
         run: |
           $PSVersionTable.PSVersion.ToString()
           Copy-Item scripts/install.ps1 old.ps1
-          $t = Get-Content -Raw scripts/install.ps1
-          $t = $t.Replace("`$ErrorActionPreference = 'Stop'", "`$ErrorActionPreference = 'Stop'`n`$ProgressPreference = 'SilentlyContinue'")
-          Set-Content new.ps1 $t
+          Copy-Item new-install.ps1 new.ps1
+          Copy-Item new-install.ps1 iex.ps1
           foreach ($i in 1..4) { foreach ($v in 'old','new') {
             $d = Join-Path $env:RUNNER_TEMP "k-$v-$i"
             $s = Measure-Command { powershell -NoProfile -ExecutionPolicy Bypass -File "$v.ps1" -InstallDir $d *> "$v.log" }
             "RES $v $i $([math]::Round($s.TotalSeconds,2))s exit=$LASTEXITCODE exists=$(Test-Path (Join-Path $d 'kite.exe'))"
           } }
+          foreach ($i in 1..2) { $s = Measure-Command { pwsh -NoProfile -File new.ps1 -InstallDir (Join-Path $env:RUNNER_TEMP "p-$i") *> p.log }; "RES pwsh-new $i $([math]::Round($s.TotalSeconds,2))s exit=$LASTEXITCODE" }
+          Get-Content -Raw new.ps1 | iex; "RES iex progress=$ProgressPreference installed=$(Test-Path "$env:LOCALAPPDATA\Programs\kite\kite.exe")"
           "RES head"; $r = [Net.WebRequest]::Create('https://github.com/zerodha/kite-cli/releases/latest'); $r.AllowAutoRedirect = $false; $x = $r.GetResponse(); "RES " + $x.Headers['Location']
           Get-Content new.log -Tail 5

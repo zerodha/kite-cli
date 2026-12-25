@@ -262,7 +262,7 @@ Press `/` on the Watch or Option Chain pane to open the instrument search modal.
 
 If the instrument master fails to load, the search modal displays the error and remains open; press `Ctrl-R` to retry downloading the master. Modifying an existing order, GTT trigger, or ATO basket item also relies on the cached instrument master to validate exact tick and lot sizes.
 
-The instrument master is cached locally at `~/.cache/kite/instruments.json` (see [Market data — The cache](market-data.md#the-cache)). The TUI loads it asynchronously in the background and refreshes it automatically when the file is older than the most recent 07:00 IST daily publication.
+The instrument master is cached locally at `~/.cache/kite/instruments.json` (see [Market data — The cache](market-data.md#the-cache)). The TUI loads it asynchronously in the background, downloads it again when the file is older than the most recent 07:00 IST daily publication, and does the same at 07:00 IST if it is open then.
 
 ---
 

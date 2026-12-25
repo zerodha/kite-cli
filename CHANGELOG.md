@@ -32,6 +32,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A TUI left open loads the new instrument list when it is published at 07:00 IST. It reloaded at midnight instead, so it kept the previous day's list, without that morning's new contracts, until the next midnight.
 - Editing a saved basket order in the TUI no longer replaces a product its exchange does not offer, such as `CNC` on NFO. The form chose another product and saved it without a message; now it does not open and says why.
 - Choosing SELL before OCO in a new TUI GTT ticket now sets the stop-loss limit to its trigger price. It used to keep the suggested BUY price. A limit you entered stays unchanged.
 - Editing a GTT in the TUI keeps its product. A BSE `MTF` GTT was changed to `CNC`, and an F&O `MIS` GTT to `NRML`. A GTT whose legs have different products is refused instead of changed.

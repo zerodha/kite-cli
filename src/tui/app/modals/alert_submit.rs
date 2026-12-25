@@ -2,7 +2,6 @@ use super::super::{App, Modal};
 use super::alert::{AlertFormFocus, AlertFormStage, AlertFormState};
 use crate::tui::data;
 use crate::tui::form::FormIssue;
-use crate::tui::format;
 
 impl App {
     pub(super) fn stage_alert_save(
@@ -53,7 +52,7 @@ impl App {
             state.label(),
             state.attribute.label(),
             state.operator.wire(),
-            format::price(level),
+            crate::tui::alerts::value_text(state.attribute, level, &state.exchange),
         );
         let client = self.client.clone();
         let tx = self.events_tx.clone();

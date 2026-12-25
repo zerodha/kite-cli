@@ -185,7 +185,10 @@ pub(super) fn draw_ato_item(frame: &mut Frame, state: &AtoItemFormState, app: &A
         format::title_style(),
         &format!(
             "Draft only | LTP {} | lot {} | tick {}",
-            ltp.map_or_else(|| ".".to_string(), format::price),
+            ltp.map_or_else(
+                || ".".to_string(),
+                |ltp| format::exchange_price(ltp, &state.exchange)
+            ),
             state.lot_size.max(1),
             state.tick_size
         ),

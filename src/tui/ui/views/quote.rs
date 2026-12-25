@@ -85,7 +85,7 @@ pub(super) fn quote_panel_lines(
     width: usize,
     interval: ChartInterval,
 ) -> Vec<Line<'static>> {
-    let QuoteText { ohlc, meta } = quote_lines(tick, width);
+    let QuoteText { ohlc, meta } = quote_lines(tick, width, &item.exchange);
     let mut lines = ohlc;
 
     if !item.is_index() {
@@ -93,9 +93,10 @@ pub(super) fn quote_panel_lines(
             Some(Some((lower, upper))) => {
                 if let Some(ltp) = tick.last_price {
                     lines.extend(fitted_range(
-                        circuit_line(*lower, ltp, *upper),
+                        circuit_line(*lower, ltp, *upper, &item.exchange),
                         (("LC", *lower), ("UC", *upper)),
                         width,
+                        &item.exchange,
                     ));
                 }
             }
@@ -112,9 +113,10 @@ pub(super) fn quote_panel_lines(
         && high > low
     {
         lines.extend(fitted_range(
-            range_line("Day", low, ltp, high),
+            range_line("Day", low, ltp, high, &item.exchange),
             (("Day", low), ("high", high)),
             width,
+            &item.exchange,
         ));
     }
     if interval == ChartInterval::Day
@@ -126,9 +128,10 @@ pub(super) fn quote_panel_lines(
         let label = format!("{weeks}wk");
         let value = tick.last_price.unwrap_or(low.midpoint(high));
         lines.extend(fitted_range(
-            range_line(&label, low, value, high),
+            range_line(&label, low, value, high, &item.exchange),
             ((&label, low), ("high", high)),
             width,
+            &item.exchange,
         ));
     }
     lines.extend(meta);
@@ -156,21 +159,22 @@ fn fitted_range(
     bar: Line<'static>,
     endpoints: ((&str, f64), (&str, f64)),
     width: usize,
+    exchange: &str,
 ) -> Vec<Line<'static>> {
     if bar.width() <= width {
         return vec![bar];
     }
     let ((low_label, low), (high_label, high)) = endpoints;
     quote_pair_rows(
-        Some((low_label, format::price(low))),
-        Some((high_label, format::price(high))),
+        Some((low_label, format::exchange_price(low, exchange))),
+        Some((high_label, format::exchange_price(high, exchange))),
         width,
     )
 }
 
-fn quote_lines(tick: &Tick, width: usize) -> QuoteText {
-    let price = |value: Option<f64>| value.map(format::price);
-    let mut ohlc = ltp_rows(tick, width);
+fn quote_lines(tick: &Tick, width: usize, exchange: &str) -> QuoteText {
+    let price = |value: Option<f64>| value.map(|value| format::exchange_price(value, exchange));
+    let mut ohlc = ltp_rows(tick, width, exchange);
     ohlc.extend(quote_pair_rows(
         Some(("Open", price(tick.open).unwrap_or_else(|| MISSING.into()))),
         Some(("High", price(tick.high).unwrap_or_else(|| MISSING.into()))),
@@ -185,7 +189,7 @@ fn quote_lines(tick: &Tick, width: usize) -> QuoteText {
     let mut meta = quote_pair_rows(
         tick.volume
             .map(|volume| ("Vol", format::compact_qty(volume))),
-        tick.average_price.map(|avg| ("Avg", format::price(avg))),
+        price(tick.average_price).map(|avg| ("Avg", avg)),
         width,
     );
     meta.extend(quote_pair_rows(
@@ -875,7 +879,7 @@ mod quote_layout_tests {
     fn a_zero_width_quote_draws_nothing_and_does_not_panic() {
         let tick = spec_tick();
         for width in 0..6usize {
-            let lines = quote_lines(&tick, width);
+            let lines = quote_lines(&tick, width, "NSE");
             for line in lines.ohlc.iter().chain(lines.meta.iter()) {
                 assert!(
                     line.width() <= width,
@@ -888,6 +892,44 @@ mod quote_layout_tests {
         for width in [0u16, 1, 2, 3, 4, 20] {
             for height in 0..5u16 {
                 let _ = rows(&app, width.max(1), height.max(1));
+            }
+        }
+    }
+
+    #[test]
+    fn a_currency_quote_and_ladder_keep_four_decimals() {
+        for exchange in ["CDS", "BCD"] {
+            let mut item = infy();
+            item.exchange = exchange.into();
+            let mut tick = spec_tick();
+            tick.last_price = Some(83.1225);
+            tick.open = Some(83.1125);
+            tick.high = Some(83.1275);
+            tick.low = Some(83.1075);
+            tick.close = Some(83.1200);
+            tick.average_price = Some(83.1175);
+            let mut depth = kiteconnect::ticker::MarketDepth::default();
+            depth.buy = vec![crate::tui::data::test_models::depth_entry(10, 83.1200, 1)];
+            depth.sell = vec![crate::tui::data::test_models::depth_entry(10, 83.1225, 1)];
+            tick.depth = Some(depth);
+            let mut app = watch_app(vec![item]);
+            app.circuits.insert(INFY, Some((80.6275, 85.6175)));
+            app.on_event(AppEvent::Ws(TickerEvent::Ticks(vec![tick])));
+
+            let text = rows(&app, 60, 24).join("\n");
+            for shown in [
+                "LTP 83.1225",
+                "+0.0025 (",
+                "83.1125",
+                "83.1275",
+                "83.1075",
+                "83.1175",
+                "80.6275",
+                "85.6175",
+                "83.1200  83.1225",
+            ] {
+                let text = text.replace("   83.1225", "  83.1225");
+                assert!(text.contains(shown), "{exchange} {shown}:\n{text}");
             }
         }
     }

@@ -17,6 +17,7 @@ pub(super) fn draw_price_pane(
     max: f64,
     pad: usize,
     axis_cols: usize,
+    exchange: &str,
     ltp: Option<f64>,
     selected_close: Option<f64>,
     overlays: &[IndicatorLine<'_>],
@@ -25,7 +26,7 @@ pub(super) fn draw_price_pane(
     if rows == 0 {
         return;
     }
-    let axis = axis_labels(min, max, rows, axis_cols);
+    let axis = axis_labels(min, max, rows, axis_cols, exchange);
     let placed: Vec<PlacedLine> = overlays
         .iter()
         .map(|line| line.place(min, max, rows))
@@ -39,7 +40,7 @@ pub(super) fn draw_price_pane(
         .map(|close| {
             (
                 price_to_row(close, min, max, rows),
-                format!("C {}", format::price(close)),
+                format!("C {}", format::exchange_price(close, exchange)),
             )
         });
 
@@ -89,7 +90,7 @@ pub(super) fn draw_price_pane(
         }
         let axis_span = if ltp_row == Some(r) {
             let text = ltp
-                .and_then(|price| fit_or_omit(&format::price(price), axis_cols))
+                .and_then(|price| fit_or_omit(&format::exchange_price(price, exchange), axis_cols))
                 .unwrap_or_else(|| " ".repeat(axis_cols));
             Span::styled(text, format::title_style())
         } else if let Some(text) = tag
@@ -324,7 +325,13 @@ pub(super) fn vbar_cell(
     }
 }
 
-pub(super) fn axis_labels(min: f64, max: f64, rows: usize, axis_cols: usize) -> Vec<String> {
+pub(super) fn axis_labels(
+    min: f64,
+    max: f64,
+    rows: usize,
+    axis_cols: usize,
+    exchange: &str,
+) -> Vec<String> {
     let blank = " ".repeat(axis_cols);
     let mut labels = vec![blank; rows];
     if axis_cols == 0 || rows == 0 || !min.is_finite() || !max.is_finite() {
@@ -348,7 +355,7 @@ pub(super) fn axis_labels(min: f64, max: f64, rows: usize, axis_cols: usize) -> 
         )]
         let from_bottom = (rows - 1 - r) as f64;
         let value = min + (from_bottom / denom) * (max - min);
-        if let Some(label) = fit_or_omit(&format::price(value), axis_cols) {
+        if let Some(label) = fit_or_omit(&format::exchange_price(value, exchange), axis_cols) {
             labels[r] = label;
         }
     }
@@ -363,6 +370,7 @@ const MODE_W: usize = 8;
 
 pub(super) fn readout_line(
     candle: &Candle,
+    exchange: &str,
     interval: ChartInterval,
     mode: &str,
     width: usize,
@@ -380,10 +388,11 @@ pub(super) fn readout_line(
     let mut spans = vec![mode_span];
     let mut left = width.saturating_sub(MODE_W);
 
-    let close = format::price(candle.close);
-    let open = format::price(candle.open);
-    let high = format::price(candle.high);
-    let low = format::price(candle.low);
+    let price = |value| format::exchange_price(value, exchange);
+    let close = price(candle.close);
+    let open = price(candle.open);
+    let high = price(candle.high);
+    let low = price(candle.low);
     let volume = format::compact_qty(candle.volume);
     let cost = |separator: &str, value: &str| separator.chars().count() + value.chars().count();
     if !spend(&mut left, cost(" C ", &close)) {
@@ -480,6 +489,7 @@ mod ltp_and_readout_tests {
             ratatui::layout::Rect::new(0, 0, w, h),
             ChartRequest {
                 token: 111,
+                exchange: "NSE",
                 candles: Some(candles),
                 cursor,
                 hover,
@@ -671,14 +681,14 @@ mod ltp_and_readout_tests {
     #[test]
     fn readout_shows_full_datetime_for_intraday_and_date_only_for_day() {
         let c = candle("2026-07-07 09:15:00", 100.0, 110.0, 90.0, 105.0, 100);
-        let intraday = readout_line(&c, ChartInterval::M5, "LIVE", 120);
+        let intraday = readout_line(&c, "NSE", ChartInterval::M5, "LIVE", 120);
         let text: String = intraday.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(
             text.contains("2026-07-07 09:15"),
             "intraday readout missing full date+time: {text:?}"
         );
 
-        let day = readout_line(&c, ChartInterval::Day, "LIVE", 120);
+        let day = readout_line(&c, "NSE", ChartInterval::Day, "LIVE", 120);
         let text: String = day.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(
             text.contains("2026-07-07"),
@@ -732,6 +742,7 @@ mod tag_and_readout_tests {
             ratatui::layout::Rect::new(0, 0, w, h),
             ChartRequest {
                 token: 1,
+                exchange: "NSE",
                 candles: Some(candles),
                 cursor,
                 hover,
@@ -962,11 +973,32 @@ mod tag_and_readout_tests {
     }
 
     fn readout_text(candle: &Candle, width: usize) -> String {
-        readout_line(candle, ChartInterval::M5, "3 ago", width)
+        readout_line(candle, "NSE", ChartInterval::M5, "3 ago", width)
             .spans
             .iter()
             .map(|span| span.content.as_ref())
             .collect()
+    }
+
+    #[test]
+    fn a_currency_chart_keeps_four_decimals_and_they_fit_the_axis() {
+        let c = candle(
+            "2026-09-09 09:15:00",
+            83.1125,
+            83.1275,
+            83.1075,
+            83.1225,
+            100,
+        );
+        let line = readout_line(&c, "CDS", ChartInterval::M5, "LIVE", 200).to_string();
+        for shown in ["O 83.1125", "H 83.1275", "L 83.1075", "C 83.1225"] {
+            assert!(line.contains(shown), "{shown}: {line}");
+        }
+        let labels = super::axis_labels(83.1075, 83.1275, 4, AXIS_W, "CDS");
+        assert_eq!(labels[0].trim(), "83.1275");
+        assert_eq!(labels[3].trim(), "83.1075");
+        let tag = format!("C {}", format::exchange_price(83.1225, "CDS"));
+        assert!(super::fit_or_omit(&tag, AXIS_W).is_some());
     }
 
     #[test]

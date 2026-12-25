@@ -1,4 +1,4 @@
-use crate::app::errors::{format_error, needs_login};
+use crate::app::errors::{format_error, needs_login, with_outcome_note};
 use crate::instruments::InstrumentStore;
 use crate::positions::{PositionGroup, PositionGrouping, current_year};
 use crate::tui::format;
@@ -829,11 +829,14 @@ pub(crate) fn path(value: &Value, doc: &mut Doc) {
 
 pub(crate) fn error(error: &anyhow::Error, doc: &mut Doc) {
     let message = match error.downcast_ref::<kiteconnect::Error>() {
-        Some(kiteconnect::Error::Api(api)) => format!(
-            "{} ({}, HTTP {})",
-            kiteconnect::error::sanitize_error(&api.message),
-            api.kind.as_str(),
-            api.status
+        Some(kiteconnect::Error::Api(api)) => with_outcome_note(
+            error,
+            format!(
+                "{} ({}, HTTP {})",
+                kiteconnect::error::sanitize_error(&api.message),
+                api.kind.as_str(),
+                api.status
+            ),
         ),
         _ => format_error(error),
     };

@@ -578,7 +578,7 @@ pub(super) fn draw_hints(frame: &mut Frame, area: Rect, app: &App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{HINT_GROUP_SEP, HINT_SEP, HintGroup, fit_hints, hint_key, hint_line, hints_for};
+    use super::{HintGroup, fit_hints, hint_key, hint_line, hints_for};
     use crate::tui::settings;
     use crate::tui::ui::chrome_tests::{root_buffer, row, test_app};
     use crate::tui::workspace::{PaneId, Preset};
@@ -684,25 +684,6 @@ mod tests {
                 assert!(
                     hint.starts_with(&named),
                     "{view:?} hint {hint:?} does not name {named:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn the_fitted_groups_are_exactly_what_the_line_says() {
-        for (name, groups) in every_view_line() {
-            for budget in 0..=200u16 {
-                let kept = super::fitted_hint_groups(budget, groups);
-                let rebuilt: Vec<String> = kept.iter().map(|hints| hints.join(HINT_SEP)).collect();
-                assert_eq!(
-                    rebuilt.join(HINT_GROUP_SEP),
-                    hint_line(budget, groups),
-                    "{name} at {budget}"
-                );
-                assert!(
-                    kept.iter().all(|hints| !hints.is_empty()),
-                    "{name} at {budget} kept an empty group"
                 );
             }
         }

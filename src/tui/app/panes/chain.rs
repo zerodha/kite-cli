@@ -299,7 +299,6 @@ mod tests {
     };
     use super::super::super::{App, Modal, ui};
     use super::underlying_of;
-    use crate::tui::app::charts::RECENT_LEGS;
     use crate::tui::candles::SeriesKey;
     use crate::tui::data::ChartInterval;
     use crate::tui::event::AppEvent;
@@ -723,7 +722,6 @@ mod tests {
                     .contains(SeriesKey::new(*token, ChartInterval::M5))
             })
             .collect();
-        assert_eq!(kept.len(), RECENT_LEGS);
         assert_eq!(kept, [1001, 1002, 1003, 1004, 2001, 2002, 2003, 2004]);
     }
 

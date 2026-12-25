@@ -1,5 +1,5 @@
 use super::{Catalog, Detail, Mutation, WatchId};
-use crate::tui::data::api_err;
+use crate::tui::data::{api_err, api_write_err};
 use kiteconnect::KiteConnect;
 use kiteconnect::Request;
 use serde::Deserialize;
@@ -24,7 +24,11 @@ pub async fn apply(client: &KiteConnect, mutation: &Mutation) -> Result<Option<W
     struct Created {
         id: WatchId,
     }
-    let value = call(client, mutation.request()?).await?;
+    let value = client
+        .call(mutation.request()?)
+        .raw()
+        .await
+        .map_err(api_write_err)?;
     if !matches!(mutation, Mutation::Create { .. }) {
         return Ok(None);
     }
@@ -235,5 +239,47 @@ mod tests {
         };
         let err = apply(&client(&server), &swing).await.unwrap_err();
         assert!(err.contains("returned no id"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn only_a_timed_out_write_has_an_unknown_outcome() {
+        let server = MockServer::start();
+        let delay = std::time::Duration::from_millis(500);
+        let add = server.mock(|when, then| {
+            when.method(POST).path("/api/marketwatch/W1/items");
+            then.delay(delay).status(200).body(response(&json!({})));
+        });
+        server.mock(|when, then| {
+            when.method(GET).path("/api/marketwatch");
+            then.delay(delay)
+                .status(200)
+                .body(response(&catalog_body()));
+        });
+        let client = KiteConnect::builder("key")
+            .access_token(kiteconnect::AccessToken::new("token").unwrap())
+            .base_url(server.base_url())
+            .timeout(std::time::Duration::from_millis(100))
+            .build()
+            .unwrap();
+        let detail: Detail = serde_json::from_value(detail_body()).unwrap();
+        let mutation = detail
+            .add(&WatchId::from("W1"), 0, "NSE", "WIPRO", "NSE:WIPRO".into())
+            .unwrap();
+
+        let err = apply(&client, &mutation).await.unwrap_err();
+        assert!(
+            err.starts_with(
+                "outcome unknown; check the affected order, GTT, alert, position or watchlist \
+                 before retrying: "
+            ),
+            "{err}"
+        );
+        assert!(!err.contains("retrying automatically"), "{err}");
+        add.assert_calls(1);
+
+        assert_eq!(
+            fetch_catalog(&client).await.unwrap_err(),
+            "Kite is slow to respond (request timed out); retrying automatically"
+        );
     }
 }

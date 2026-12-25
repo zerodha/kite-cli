@@ -237,7 +237,7 @@ pub fn cache_is_fresh(path: &Path) -> bool {
 /// Epoch seconds of the most recent [`PUBLISH_HOUR_IST`] that has already
 /// passed, in IST. This is the instant the current day's master became
 /// available, so a cache written before it is describing yesterday.
-fn last_publication_cutoff(now_secs: u64) -> u64 {
+pub(crate) fn last_publication_cutoff(now_secs: u64) -> u64 {
     let sod = (now_secs + IST_OFFSET_SECS) % 86_400;
     let publish = PUBLISH_HOUR_IST * 3_600;
     if sod >= publish {

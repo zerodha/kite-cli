@@ -5,6 +5,7 @@ mod reference;
 mod store;
 mod table;
 
+pub(crate) use cache::last_publication_cutoff;
 pub use cache::{
     CacheInfo, cache_info, cache_is_fresh, cache_path, clear_cache, load, load_store_from_path,
     refresh,

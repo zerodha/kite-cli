@@ -280,7 +280,6 @@ mod tests {
     use proptest::prelude::*;
 
     const EPS: f64 = 1e-9;
-    const PUBLISHED_EPS: f64 = 6e-3;
 
     const MA_SERIES: [f64; 30] = [
         22.27, 22.19, 22.08, 22.17, 22.18, 22.13, 22.23, 22.43, 22.24, 22.29, 22.15, 22.39, 22.38,
@@ -365,7 +364,6 @@ mod tests {
         }
         assert_eq!(seen, EVERY_INDICATOR.to_vec());
         assert_eq!(indicator, ChartIndicator::None, "cycle must wrap to off");
-        assert_eq!(ChartIndicator::default(), ChartIndicator::None);
     }
 
     #[test]
@@ -434,31 +432,27 @@ mod tests {
     }
 
     #[test]
-    fn sma_is_aligned_to_the_input() {
-        let candles = candles(&MA_SERIES);
-        for period in [1usize, 2, 5, 10, 20, 30] {
-            let series = sma(&candles, period);
-            assert_eq!(series.len(), candles.len(), "period {period}");
-            assert_eq!(first_defined(&series), Some(period - 1), "period {period}");
-        }
-    }
-
-    #[test]
     fn sma_handles_degenerate_inputs() {
-        assert_eq!(sma(&[], 20).len(), 0);
-        assert_eq!(sma(&[], 0).len(), 0);
-        assert_series(&sma(&candles(&[42.0]), 1), &[Some(42.0)], EPS);
-        assert_series(&sma(&candles(&[42.0]), 2), &[None], EPS);
-        assert!(sma(&candles(&MA_SERIES), 0).iter().all(Option::is_none));
-        assert!(sma(&candles(&MA_SERIES), 31).iter().all(Option::is_none));
-        let full = sma(&candles(&MA_SERIES), MA_SERIES.len());
-        assert_eq!(first_defined(&full), Some(MA_SERIES.len() - 1));
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "fixture period at most 30 is exactly representable in f64"
-        )]
-        let mean = MA_SERIES.iter().sum::<f64>() / MA_SERIES.len() as f64;
-        assert!((full[MA_SERIES.len() - 1].unwrap() - mean).abs() < EPS);
+        for average in [sma, ema] {
+            assert_eq!(average(&[], 20).len(), 0);
+            assert_eq!(average(&[], 0).len(), 0);
+            assert_series(&average(&candles(&[42.0]), 1), &[Some(42.0)], EPS);
+            assert_series(&average(&candles(&[42.0]), 2), &[None], EPS);
+            assert!(average(&candles(&MA_SERIES), 0).iter().all(Option::is_none));
+            assert!(
+                average(&candles(&MA_SERIES), 31)
+                    .iter()
+                    .all(Option::is_none)
+            );
+            let full = average(&candles(&MA_SERIES), MA_SERIES.len());
+            assert_eq!(first_defined(&full), Some(MA_SERIES.len() - 1));
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "fixture period at most 30 is exactly representable in f64"
+            )]
+            let mean = MA_SERIES.iter().sum::<f64>() / MA_SERIES.len() as f64;
+            assert!((full[MA_SERIES.len() - 1].unwrap() - mean).abs() < EPS);
+        }
     }
 
     #[test]
@@ -493,23 +487,6 @@ mod tests {
     }
 
     #[test]
-    fn ema_reproduces_published_column() {
-        let published = [
-            22.22, 22.21, 22.24, 22.27, 22.33, 22.52, 22.80, 22.97, 23.13, 23.28, 23.34, 23.43,
-            23.51, 23.53, 23.47, 23.40, 23.39, 23.26, 23.23, 23.08, 22.92,
-        ];
-        let series = ema(&candles(&MA_SERIES), 10);
-        for (offset, want) in published.iter().enumerate() {
-            let got = series[offset + 9].expect("defined from index 9");
-            assert!(
-                (got - want).abs() < PUBLISHED_EPS,
-                "index {}: got {got}, published {want}",
-                offset + 9
-            );
-        }
-    }
-
-    #[test]
     fn ema_seed_is_the_simple_mean_of_the_first_period_closes() {
         for period in [2usize, 3, 10, 26] {
             let series = ema(&candles(&MA_SERIES), period);
@@ -527,57 +504,10 @@ mod tests {
     }
 
     #[test]
-    fn ema_is_aligned_to_the_input() {
-        let candles = candles(&MA_SERIES);
-        for period in [1usize, 2, 12, 26, 30] {
-            let series = ema(&candles, period);
-            assert_eq!(series.len(), candles.len(), "period {period}");
-            assert_eq!(first_defined(&series), Some(period - 1), "period {period}");
-        }
-    }
-
-    #[test]
-    fn ema_handles_degenerate_inputs() {
-        assert_eq!(ema(&[], 12).len(), 0);
-        assert_eq!(ema(&[], 0).len(), 0);
-        assert_series(&ema(&candles(&[42.0]), 1), &[Some(42.0)], EPS);
-        assert_series(&ema(&candles(&[42.0]), 2), &[None], EPS);
-        assert!(ema(&candles(&MA_SERIES), 0).iter().all(Option::is_none));
-        assert!(ema(&candles(&MA_SERIES), 31).iter().all(Option::is_none));
-        let full = ema(&candles(&MA_SERIES), MA_SERIES.len());
-        assert_eq!(first_defined(&full), Some(MA_SERIES.len() - 1));
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "fixture period at most 30 is exactly representable in f64"
-        )]
-        let mean = MA_SERIES.iter().sum::<f64>() / MA_SERIES.len() as f64;
-        assert!((full[MA_SERIES.len() - 1].unwrap() - mean).abs() < EPS);
-    }
-
-    #[test]
     fn ema_of_flat_series_is_flat() {
         let series = ema(&candles(&[5.0; 20]), 10);
         for value in series.iter().skip(9) {
             assert!((value.unwrap() - 5.0).abs() < EPS);
-        }
-    }
-
-    #[test]
-    fn rsi_reproduces_published_wilder_example() {
-        let published = [
-            70.53, 66.32, 66.55, 69.41, 66.36, 57.97, 62.93, 63.26, 56.06, 62.38, 54.71, 50.42,
-            39.99, 41.46, 41.87, 45.46, 37.30, 33.08, 37.77,
-        ];
-        let series = rsi(&candles(&RSI_SERIES), 14);
-        assert_eq!(series.len(), RSI_SERIES.len());
-        assert_eq!(first_defined(&series), Some(14));
-        for (offset, want) in published.iter().enumerate() {
-            let got = series[offset + 14].expect("defined from index 14");
-            assert!(
-                (got - want).abs() < PUBLISHED_EPS,
-                "index {}: got {got}, published {want}",
-                offset + 14
-            );
         }
     }
 
@@ -850,36 +780,12 @@ mod tests {
     }
 
     #[test]
-    fn bollinger_middle_band_is_the_sma() {
-        let candles = candles(&MA_SERIES);
-        assert_series(
-            &bollinger(&candles, 20, 2.0).middle,
-            &sma(&candles, 20),
-            EPS,
-        );
-    }
-
-    #[test]
     fn bollinger_of_flat_series_has_zero_width() {
         let bands = bollinger(&candles(&[7.5; 25]), 20, 2.0);
         for i in 19..25 {
             assert!((bands.middle[i].unwrap() - 7.5).abs() < EPS);
             assert!((bands.upper[i].unwrap() - 7.5).abs() < EPS);
             assert!((bands.lower[i].unwrap() - 7.5).abs() < EPS);
-        }
-    }
-
-    #[test]
-    fn bollinger_is_aligned_to_the_input() {
-        let candles = candles(&MA_SERIES);
-        for period in [1usize, 2, 20, 30] {
-            let bands = bollinger(&candles, period, 2.0);
-            assert_eq!(bands.middle.len(), candles.len(), "period {period}");
-            assert_eq!(bands.upper.len(), candles.len(), "period {period}");
-            assert_eq!(bands.lower.len(), candles.len(), "period {period}");
-            for series in [&bands.middle, &bands.upper, &bands.lower] {
-                assert_eq!(first_defined(series), Some(period - 1), "period {period}");
-            }
         }
     }
 

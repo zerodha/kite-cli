@@ -47,7 +47,12 @@ try {
         $archiveName = "kite-$version-$Target.zip"
         foreach ($name in @($archiveName, 'checksums.txt')) {
             try {
-                Invoke-WebRequest -Uri "https://github.com/$Repository/releases/download/$tag/$name" -OutFile (Join-Path $TemporaryDirectory $name) -UseBasicParsing
+                # Windows PowerShell spends most of a download redrawing its progress bar. The inner
+                # scope keeps this setting out of the user's session when the script runs through iex.
+                & {
+                    $ProgressPreference = 'SilentlyContinue'
+                    Invoke-WebRequest -Uri "https://github.com/$Repository/releases/download/$tag/$name" -OutFile (Join-Path $TemporaryDirectory $name) -UseBasicParsing
+                }
             }
             catch {
                 throw "Could not download $name for $tag."

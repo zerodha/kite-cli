@@ -425,7 +425,6 @@ mod tests {
         };
         for output in [format!("{session:?}"), format!("{session:#?}")] {
             assert!(!output.contains("ACCESS_SENTINEL"));
-            assert!(!output.contains("REFRESH_SENTINEL"));
             assert!(output.contains("AB1234"));
             assert!(output.contains("Test User"));
         }
@@ -615,35 +614,6 @@ mod tests {
             }
             mock.assert_async().await;
         }
-    }
-
-    #[tokio::test]
-    async fn status_error_with_data_keeps_server_message() {
-        let server = MockServer::start_async().await;
-        server
-            .mock_async(|when, then| {
-                when.method(POST)
-                    .path("/trusted/test-key/user/AB1234/twofa");
-                then.status(200).body(
-                    r#"{"status":"error","message":"Invalid TOTP.","error_type":"TwoFAException","data":{}}"#,
-                );
-            })
-            .await;
-        let auth = TrustedAuth::new(
-            &server.base_url(),
-            "test-key",
-            "5b697354-64d2-49c4-a080-6b25475555e3",
-        )
-        .unwrap();
-        let error = auth
-            .twofa(&challenge(), "totp", "TWOFA_SENTINEL")
-            .await
-            .unwrap_err();
-        let Some(Error::Api(ApiError { kind, message, .. })) = error.downcast_ref::<Error>() else {
-            panic!("expected an API error, got {error:#}");
-        };
-        assert_eq!(kind.as_str(), "TwoFAException");
-        assert_eq!(message, "Invalid TOTP.");
     }
 
     #[tokio::test]

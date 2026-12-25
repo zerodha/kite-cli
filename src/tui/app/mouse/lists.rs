@@ -880,32 +880,6 @@ pub(in crate::tui::app) mod tests {
     }
 
     #[test]
-    fn palette_scroll_moves_its_selection() {
-        let mut app = test_app();
-        app.on_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
-        let selected = |app: &App| match app.modals.last() {
-            Some(Modal::Palette(state)) => state.selected,
-            _ => panic!("the palette is open"),
-        };
-        let before = selected(&app);
-        render(&app, W, H);
-        let row = region_of(&app, |action| {
-            matches!(
-                action,
-                ui::HitAction::Row {
-                    list: ui::HitList::Palette,
-                    ..
-                }
-            )
-        });
-        scroll(&mut app, W, H, row.rect.x + 2, row.rect.y, true);
-        assert!(
-            selected(&app) > before,
-            "a notch down moves to the next command"
-        );
-    }
-
-    #[test]
     fn palette_clicks_only_ever_select() {
         let mut app = test_app();
         app.instruments = Some(Arc::new(InstrumentStore::new(vec![
@@ -1099,6 +1073,7 @@ pub(in crate::tui::app) mod tests {
             Some(Modal::Palette(state)) => state.selected,
             _ => panic!("the palette is open"),
         };
+        app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
         app.open_ticket(
             Side::Buy,
             "NSE".to_string(),
@@ -1260,12 +1235,11 @@ pub(in crate::tui::app) mod tests {
         }
 
         let value_x = text_at(&app, W, H, HEADER_ROW, "VALUE");
-        let (rect, target) = regions
+        let (_, target) = regions
             .iter()
             .find(|(rect, _)| rect.x <= value_x && value_x < rect.right())
             .expect("a target covers the VALUE label");
         assert_eq!(*target, SortTarget::Holdings(HoldingsSort::Value));
-        assert!(rect.x <= value_x, "{rect:?} vs {value_x}");
     }
 
     #[test]

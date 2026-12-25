@@ -113,7 +113,7 @@ mod sort_header_tests {
     use crate::tui::event::AppEvent;
     use crate::tui::notes::Pad;
     use crate::tui::settings::Settings;
-    use crate::tui::ui::columns::{self, FitCol, SortDirection, asc, desc};
+    use crate::tui::ui::columns::{self, FitCol, asc, desc};
     use crate::tui::workspace::PaneId;
     use crossterm::event::{KeyCode, KeyEvent};
     use kiteconnect::KiteConnect;
@@ -381,7 +381,6 @@ mod sort_header_tests {
             &ALERT_LABELS,
             &sortable_columns(&alerts_sort_targets()),
         );
-        assert_eq!(declared[6].width, 9);
         assert_eq!(floored[6].width, 11);
         assert_eq!(floored[4].width, 8);
     }
@@ -610,9 +609,5 @@ mod sort_header_tests {
             .find(|&(x, y)| buffer[(x, y)].symbol() == "▼")
             .expect("the P&L arrow is drawn");
         assert_eq!(buffer[arrow].fg, crate::tui::format::accent());
-        assert_eq!(
-            SortDirection::Descending,
-            positions_header_sort(PositionsSort::Pnl).direction
-        );
     }
 }

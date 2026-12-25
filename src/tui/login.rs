@@ -42,7 +42,8 @@ enum CredsField {
     Password,
 }
 
-#[derive(Debug, Default)]
+/// Not `Debug`, so that no log or panic message can hold the password.
+#[derive(Default)]
 struct CredsState {
     user_id: String,
     password: String,
@@ -69,7 +70,6 @@ impl CredsState {
     }
 }
 
-#[derive(Debug)]
 struct TotpState {
     challenge: TwofaChallenge,
     otp: String,

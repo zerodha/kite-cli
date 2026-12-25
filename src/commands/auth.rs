@@ -161,13 +161,16 @@ fn prompt(message: &str) -> Result<String> {
 
 fn prompt_masked(message: &str) -> Result<String> {
     loop {
-        let value = read_masked(message)?;
-        let trimmed = value.trim().to_string();
-        if !trimmed.is_empty() {
-            return Ok(trimmed);
+        if let Some(value) = entered(read_masked(message)?) {
+            return Ok(value);
         }
         eprintln!("That cannot be empty. Please try again.");
     }
+}
+
+/// The secret as typed. Spaces at its ends can be part of a password.
+fn entered(value: String) -> Option<String> {
+    (!value.trim().is_empty()).then_some(value)
 }
 
 fn read_masked(message: &str) -> Result<String> {
@@ -235,6 +238,13 @@ mod tests {
     use crate::app::runtime::ConfigFile;
     use crate::cli::Cli;
     use clap::Parser;
+
+    #[test]
+    fn a_password_keeps_the_spaces_at_its_ends() {
+        assert_eq!(entered(" hunter2 ".into()).as_deref(), Some(" hunter2 "));
+        assert_eq!(entered("  ".into()), None);
+        assert_eq!(entered(String::new()), None);
+    }
 
     /// Answers the method and code prompts, then submits the result. Returns
     /// everything shown and the number of OTPs requested.

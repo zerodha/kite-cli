@@ -216,3 +216,26 @@ fn a_cover_leg_modify_keeps_its_parent_id_in_the_wire_request() {
     let form = wire_form(&review.action);
     assert!(form.contains(&("parent_order_id".into(), "parent".into())));
 }
+
+/// Without a price there is no suggestion yet, so the swapped limit is the trader's.
+#[test]
+fn a_target_limit_moved_by_a_side_change_is_not_replaced() {
+    let seed = |ltp| GttSeed { ltp, percent: 5.0 };
+    let mut state = gtt_ticket();
+    state.side = Side::Buy;
+    state.price = String::new();
+    state.trigger = String::new();
+    state.gtt_price_is_default = true;
+    state.select(TicketField::GttType, ControlIntent::Option(1), seed(None));
+    state.price2 = "97.00".into();
+    state.select(TicketField::Side, ControlIntent::Option(1), seed(None));
+    assert_eq!(state.price, "97.00");
+    state.select(TicketField::GttType, ControlIntent::Option(0), seed(None));
+    state.select(
+        TicketField::GttType,
+        ControlIntent::Option(1),
+        seed(Some(100.0)),
+    );
+    assert_eq!(state.trigger, "95.00");
+    assert_eq!(state.price, "97.00");
+}

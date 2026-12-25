@@ -341,14 +341,15 @@ async fn switching_to_oco_keeps_an_edited_limit() {
     let at_ltp = [Backspace, Backspace, Backspace, Backspace, Char('0')];
     for (edits, expected) in [(&at_ltp[..], "100"), (&[Down][..], "104.95")] {
         let mut app = fresh_buy_gtt();
-        for key in [Tab, Right, Tab, Tab] {
+        for key in [Tab, Right, Tab, Tab, Tab] {
             app.press(key);
         }
         for &key in edits {
             app.press(key);
         }
-        app.press(BackTab);
-        app.press(Right);
+        for key in [BackTab, BackTab, Right] {
+            app.press(key);
+        }
         let ticket = open_ticket_state(&app);
         assert_eq!(ticket.trigger, "95.00");
         assert_eq!(ticket.price, expected);

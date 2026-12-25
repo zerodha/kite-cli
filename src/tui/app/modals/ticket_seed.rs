@@ -60,6 +60,18 @@ impl App {
             .then(|| format!("{}:{}", instrument.exchange, instrument.name))
     }
 
+    /// Why the instrument list has no details for a contract. A failed load comes first:
+    /// the previous day's list, still in use, lacks the contracts listed since.
+    pub(in crate::tui::app) fn instrument_missing_reason(&self) -> &'static str {
+        if self.instruments_error.is_some() {
+            "today's instrument list did not load. Retrying; Ctrl-R retries now"
+        } else if self.instruments.is_none() {
+            "the instrument list is still loading. Try again shortly"
+        } else {
+            "this instrument is not in the instrument list"
+        }
+    }
+
     /// The contract's exact tick, lot and quantity limits. Without them it says why, and
     /// no order form may open.
     pub(in crate::tui::app) fn order_specs(
@@ -70,13 +82,10 @@ impl App {
         if specs.is_none() {
             self.toast(
                 ToastLevel::Info,
-                if self.instruments.is_some() {
-                    "instrument is missing from the loaded master; exact tick and lot sizes are unavailable"
-                } else if self.instruments_error.is_some() {
-                    "instrument details did not load; an order needs the exact tick and lot sizes. Press Ctrl-R to retry"
-                } else {
-                    "instrument details are still loading; an order needs the exact tick and lot sizes. Try again shortly"
-                },
+                format!(
+                    "an order needs the exact tick and lot sizes, but {}",
+                    self.instrument_missing_reason()
+                ),
             );
         }
         specs
@@ -191,8 +200,10 @@ impl App {
         let Some((tick_size, lot_size, freeze_quantity, max_order_quantity)) = specs else {
             self.toast(
                 ToastLevel::Info,
-                "instrument details are still loading; try the auction order again shortly"
-                    .to_string(),
+                format!(
+                    "an auction order needs the exact tick and lot sizes, but {}",
+                    self.instrument_missing_reason()
+                ),
             );
             return;
         };
@@ -544,6 +555,27 @@ mod tests {
         let confirm = build_confirm(state, None, 0).expect("the untouched modify is valid");
         let form = wire_form(&confirm.action);
         assert!(form.contains(&("price".to_string(), "83.1475".to_string())));
+    }
+
+    #[test]
+    fn a_contract_missing_from_the_previous_days_list_points_to_the_failed_load() {
+        let mut app = test_app();
+        app.on_data(cds_master());
+        let refusal = |app: &mut App| {
+            assert!(app.order_specs(9999).is_none());
+            app.toasts().back().unwrap().text.clone()
+        };
+        assert!(refusal(&mut app).contains("not in the instrument list"));
+
+        app.on_data(DataEvent::Instruments(Err("master download failed".into())));
+        let text = refusal(&mut app);
+        assert!(
+            text.contains("did not load") && text.contains("Ctrl-R"),
+            "{text}"
+        );
+
+        app.on_data(cds_master());
+        assert!(refusal(&mut app).contains("not in the instrument list"));
     }
 
     #[test]

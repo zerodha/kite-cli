@@ -43,7 +43,7 @@ pub(super) fn draw_search(frame: &mut Frame, state: &SearchState, app: &App) {
                     || "loading instrument master… (first run downloads ~90 MB)".to_string(),
                     |error| {
                         format!(
-                            "instrument master unavailable: {error}. Ctrl-R retries the download"
+                            "instrument master unavailable: {error}. Retrying; Ctrl-R retries now"
                         )
                     },
                 ),

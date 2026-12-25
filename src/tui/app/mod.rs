@@ -9,6 +9,7 @@ mod alerts;
 mod charts;
 mod dispatch;
 mod events;
+mod instrument_reload;
 mod keys;
 mod marketwatch;
 mod modals;
@@ -53,6 +54,7 @@ use charts::now_epoch;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 #[cfg(test)]
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use instrument_reload::InstrumentReload;
 use kiteconnect::KiteConnect;
 #[cfg(test)]
 use kiteconnect::ticker::TickerEvent;
@@ -296,8 +298,7 @@ pub struct App {
     pub instruments: Option<Arc<InstrumentStore>>,
     pub instruments_error: Option<String>,
 
-    /// Epoch seconds of the last publication the instrument list was loaded for.
-    instrument_master_cutoff: u64,
+    instrument_reload: InstrumentReload,
 
     pub chart_pane: ChartPane,
 

@@ -124,7 +124,7 @@ mod tests {
         assert!(
             app.toasts
                 .back()
-                .is_some_and(|toast| toast.text.contains("instrument details"))
+                .is_some_and(|toast| toast.text.contains("still loading"))
         );
     }
 }

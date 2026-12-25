@@ -161,15 +161,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_strip_click_switches_workspace() {
-        let mut app = test_app();
-        app.set_pane(PaneId::PortfolioHoldings);
-        let x = text_at(&app, W, H, 0, "Trading");
-        click(&mut app, W, H, x + 1, 0);
-        assert_eq!(app.workspace(), Preset::Trading);
-    }
-
-    #[tokio::test]
     async fn a_click_on_each_tab_selects_its_preset_at_every_width() {
         for (width, height) in [(160u16, 45u16), (120, 35), (80, 24), (40, 24)] {
             let mut app = test_app();

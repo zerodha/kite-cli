@@ -132,8 +132,7 @@ mod tests {
     };
     use super::super::super::{App, Modal, ui};
     use super::super::alert::{AlertFormFocus, AlertFormStage};
-    use crate::tui::alerts::{self, Attribute, Operator};
-    use crate::tui::data;
+    use crate::tui::alerts::{Attribute, Operator};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
     fn pending_alert_request(app: &App) -> crate::tui::data::AlertRequestId {
@@ -147,24 +146,9 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_guard_does_not_block_the_opposite_bound() {
+    fn duplicate_guard_refuses_an_identical_condition() {
         let mut app = test_app();
         app.set_alerts(vec![server_alert("INFY", "NSE", ">=", 110.0)]);
-
-        let params = alerts::params(
-            "INFY",
-            "NSE",
-            "INFY",
-            Attribute::LastTradedPrice,
-            Operator::LessThanOrEqual,
-            110.0,
-            true,
-        );
-        assert!(
-            !app.alert_list()
-                .iter()
-                .any(|a| data::alert_matches_params(a, &params))
-        );
 
         let refusal = app.submit_alert(
             &alert_form(

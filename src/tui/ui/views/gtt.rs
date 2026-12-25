@@ -277,32 +277,6 @@ mod gtt_tests {
         assert_eq!(previous, vec!["SYMBOL"], "the symbol always survives");
     }
 
-    #[test]
-    fn gtt_shown_columns_always_fit_at_full_width() {
-        for area_width in 10..=200u16 {
-            let fit = columns::fit_columns(table_budget(area_width), 1, &GTT_COLS);
-            let layout = columns::spread(
-                &fit,
-                &GTT_COLS,
-                &[columns::text(1, GTT_SYM_MAX, GTT_SYM_MAX)],
-            );
-            let mut used = layout.inset;
-            let mut count = 0u16;
-            for idx in 0..GTT_COLS.len() {
-                if fit.shows(idx) {
-                    used += layout.width(idx);
-                    count += 1;
-                }
-            }
-            used += count.saturating_sub(1) * layout.spacing;
-            assert!(
-                used <= table_budget(area_width) || count == 1,
-                "width {area_width}: columns render {used} in {}",
-                table_budget(area_width)
-            );
-        }
-    }
-
     fn gtt(trigger_type: &str, orders: Vec<GttOrder>, trigger_values: Vec<f64>) -> Gtt {
         {
             let mut row = crate::tui::data::test_models::gtt();

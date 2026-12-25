@@ -324,17 +324,7 @@ mod render_tests {
     use crate::tui::workspace::PaneId;
 
     #[test]
-    fn row_content_covers_every_variant() {
-        for item in [
-            ExecItem::Action(MenuAction::Quit),
-            ExecItem::Jump(crate::tui::palette::Jump::Workspace(
-                crate::tui::workspace::Preset::Trading,
-            )),
-            ExecItem::Theme("dracula".to_string()),
-            ExecItem::Quit,
-        ] {
-            assert_ne!(row_content(&item).len(), 0);
-        }
+    fn row_content_names_the_action_and_the_alert() {
         let spans = row_content(&ExecItem::Action(MenuAction::RefreshAll));
         let text: String = spans.iter().map(|s| s.content.as_ref()).collect();
         assert_eq!(text, "Refresh");

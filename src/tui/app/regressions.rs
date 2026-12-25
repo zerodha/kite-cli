@@ -1,7 +1,7 @@
 use super::navigation::tests::stocked;
 use super::test_support::{
-    H, W, ato_alert, char_key, char_key_code, master_inst, mock_app, open_and_review, position,
-    render, screen, server_alert, test_app,
+    H, W, ato_alert, char_key, char_key_code, master_inst, mock_app, open_and_review,
+    open_ticket_state, position, render, screen, server_alert, test_app,
 };
 use super::{Modal, OrderDetailState, SearchPurpose, SearchState, ToastLevel};
 use crate::tui::candles::SeriesKey;
@@ -244,17 +244,16 @@ fn duplicate_watchlist_names_have_distinct_id_actions() {
     assert_eq!(ids, ["W1", "W2"]);
 }
 
-#[tokio::test]
-async fn a_fresh_buy_gtt_seeds_the_limit_at_the_trigger() {
-    use super::test_support::{ltp_tick, master_inst};
-    use crate::tui::instruments::InstrumentStore;
+fn fresh_buy_gtt() -> super::App {
+    use super::test_support::ltp_tick;
+    use kiteconnect::ticker::TickerEvent;
+
     let mut app = test_app();
-    app.instruments = Some(std::sync::Arc::new(InstrumentStore::new(vec![
-        master_inst("NSE", "NSE", "INFY", 408_065),
-    ])));
-    app.on_ws(kiteconnect::ticker::TickerEvent::Ticks(vec![ltp_tick(
-        408_065, 100.0,
-    )]));
+    app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+        "NSE", "NSE", "INFY", 408_065,
+    )])));
+    app.on_ws(TickerEvent::Connected);
+    app.on_ws(TickerEvent::Ticks(vec![ltp_tick(408_065, 100.0)]));
     app.open_gtt_ticket(
         super::Side::Buy,
         "NSE".into(),
@@ -266,11 +265,64 @@ async fn a_fresh_buy_gtt_seeds_the_limit_at_the_trigger() {
         None,
         None,
     );
-    let Some(Modal::Ticket(ticket)) = app.modals.last() else {
-        panic!("missing ticket")
-    };
+    app
+}
+
+#[tokio::test]
+async fn a_fresh_buy_gtt_seeds_the_limit_at_the_trigger() {
+    let app = fresh_buy_gtt();
+    let ticket = open_ticket_state(&app);
     assert_eq!(ticket.price, ticket.trigger);
     assert_eq!(ticket.price, "105.00");
+}
+
+#[tokio::test]
+async fn sell_oco_defaults_are_independent_of_selection_order() {
+    use KeyCode::{BackTab, Right, Tab};
+
+    for keys in [
+        &[Tab, Right, Tab, Right][..],
+        &[Tab, Tab, Right, BackTab, Right],
+    ] {
+        let mut app = fresh_buy_gtt();
+        for &key in keys {
+            app.press(key);
+        }
+        app.press(KeyCode::Enter);
+        let Some(Modal::Confirm(review)) = app.modals.last() else {
+            panic!("expected GTT review after {keys:?}");
+        };
+        let (_, condition, orders) = crate::tui::ticket::gtt_wire_form(&review.action);
+        assert_eq!(
+            condition["trigger_values"],
+            serde_json::json!([95.0, 105.0])
+        );
+        assert_eq!(orders[0]["transaction_type"], "SELL");
+        assert_eq!(orders[0]["price"], 95.0);
+        assert_eq!(orders[1]["price"], 105.0);
+    }
+}
+
+#[tokio::test]
+async fn switching_to_oco_keeps_an_edited_limit() {
+    use KeyCode::{BackTab, Backspace, Char, Down, Right, Tab};
+
+    // Type the last price over 105.00, or step the suggestion down one tick.
+    let at_ltp = [Backspace, Backspace, Backspace, Backspace, Char('0')];
+    for (edits, expected) in [(&at_ltp[..], "100"), (&[Down][..], "104.95")] {
+        let mut app = fresh_buy_gtt();
+        for key in [Tab, Right, Tab, Tab] {
+            app.press(key);
+        }
+        for &key in edits {
+            app.press(key);
+        }
+        app.press(BackTab);
+        app.press(Right);
+        let ticket = open_ticket_state(&app);
+        assert_eq!(ticket.trigger, "95.00");
+        assert_eq!(ticket.price, expected);
+    }
 }
 
 fn frame_buffer(app: &super::App) -> ratatui::buffer::Buffer {

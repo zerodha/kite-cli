@@ -182,6 +182,7 @@ fn buy_trailing_is_not_a_gtt_focus_target() {
 fn oco_defaults_put_each_limit_price_on_its_trigger() {
     let mut state = gtt_ticket();
     state.side = Side::Sell;
+    state.gtt_price_is_default = true;
     state.price = "100.00".into();
     state.trigger = "105.00".into();
     state.gtt_oco = false;

@@ -127,6 +127,7 @@ impl App {
             qty: seed_qty(seeded, lot_size),
             price: ltp.map(|p| tick_price(p, tick_size)).unwrap_or_default(),
             trigger: String::new(),
+            gtt_price_is_default: false,
             gtt_oco: false,
             gtt_trailing: false,
             trailing_points: String::new(),
@@ -209,6 +210,7 @@ impl App {
                 String::new()
             },
             trigger: String::new(),
+            gtt_price_is_default: false,
             gtt_oco: false,
             gtt_trailing: false,
             trailing_points: String::new(),
@@ -285,6 +287,7 @@ impl App {
             } else {
                 String::new()
             },
+            gtt_price_is_default: false,
             gtt_oco: false,
             gtt_trailing: false,
             trailing_points: String::new(),
@@ -380,6 +383,7 @@ impl App {
             qty: seed_qty(qty, lot_size),
             price,
             trigger,
+            gtt_price_is_default: modify.is_none() && use_default_price,
             gtt_oco: false,
             gtt_trailing: false,
             trailing_points: String::new(),

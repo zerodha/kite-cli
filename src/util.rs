@@ -175,6 +175,7 @@ pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
     {
         bail!("--iceberg-legs and --iceberg-quantity require --variety iceberg");
     }
+    check_disclosed_quantity(Some(args.quantity), args.disclosed_quantity)?;
     let variety = wire_value(&args.variety)?;
     orders::check_place(variety, &order_place_params(args)?).map_err(|issue| order_error(&issue))
 }
@@ -187,11 +188,23 @@ pub fn validate_order_modify(args: &OrderModifyArgs) -> Result<()> {
     {
         bail!("--market-protection 0 needs --order-type MARKET");
     }
+    check_disclosed_quantity(args.quantity, args.disclosed_quantity)?;
     let Some(params) = order_modify_params(args)? else {
         return Ok(());
     };
     let variety = wire_value(&args.variety)?;
     orders::check_modify(variety, &params, None).map_err(|issue| order_error(&issue))
+}
+
+/// The market can be shown at most the whole order. A modify that leaves the
+/// quantity unchanged is not checked, as the open order's quantity is unknown.
+fn check_disclosed_quantity(quantity: Option<i64>, disclosed: Option<i64>) -> Result<()> {
+    if let (Some(quantity), Some(disclosed)) = (quantity, disclosed)
+        && disclosed > quantity
+    {
+        bail!("--disclosed-quantity cannot be more than --quantity");
+    }
+    Ok(())
 }
 
 /// # Errors
@@ -678,6 +691,33 @@ mod tests {
     }
 
     #[test]
+    fn a_disclosed_quantity_past_the_order_quantity_is_refused() {
+        let validate = |disclosed: &str| {
+            let input = format!(
+                "kite orders place --exchange NSE --tradingsymbol INFY \
+                 --transaction-type BUY --product CNC --quantity 100 \
+                 --order-type LIMIT --price 1500 --disclosed-quantity {disclosed}"
+            );
+            let Some(Commands::Orders {
+                command: OrdersCommands::Place(args),
+            }) = Cli::try_parse_from(input.split_whitespace())
+                .unwrap()
+                .command
+            else {
+                panic!("expected orders place")
+            };
+            validate_order_place(&args).map_err(|error| error.to_string())
+        };
+        assert_eq!(
+            validate("101"),
+            Err("--disclosed-quantity cannot be more than --quantity".to_string())
+        );
+        for disclosed in ["0", "10", "100"] {
+            assert_eq!(validate(disclosed), Ok(()), "{disclosed}");
+        }
+    }
+
+    #[test]
     fn order_changes_kite_cannot_accept_are_refused() {
         for (extra, message) in [
             ("--price 0", Some("--price must be greater than 0")),
@@ -705,6 +745,12 @@ mod tests {
                 "--order-type LIMIT --price 100 --market-protection 0",
                 Some("--market-protection 0 needs --order-type MARKET"),
             ),
+            (
+                "--quantity 10 --disclosed-quantity 11",
+                Some("--disclosed-quantity cannot be more than --quantity"),
+            ),
+            ("--quantity 10 --disclosed-quantity 10", None),
+            ("--disclosed-quantity 500", None),
             ("--quantity 2 --price 1490", None),
             ("--order-type MARKET --price 0 --market-protection=-1", None),
             ("--order-type MARKET --market-protection 0", None),

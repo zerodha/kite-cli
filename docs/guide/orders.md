@@ -184,7 +184,7 @@ hint: check its status with `kite orders get 151220000000000`
   error: Insufficient funds. Required margin is 95417.84 but available margin is 74251.80. (InputException, HTTP 400)
   ```
   `kite` never automatically retries a rejected write. An order rejected asynchronously by the exchange after submission appears as `REJECTED` in `kite orders list` with its rejection reason.
-- **Connection drops or timeouts on writes** — When a confirmed write (`--confirm`) loses its connection or times out, its outcome is **unknown** because Kite may have received and processed the request before the connection dropped. Always inspect `kite orders list`, `kite gtt list`, or `kite portfolio positions` before retrying.
+- **Writes with an unknown outcome** — When a confirmed write (`--confirm`) loses its connection, times out, gets a response `kite` cannot read, or fails with a 5xx, its outcome is **unknown**: Kite may have passed the request to the OMS before the failure. With `--json`, the error has `"outcome": "unknown"`. Always inspect `kite orders list`, `kite gtt list`, or `kite portfolio positions` before retrying.
 - **Missing required flags** — Flag validation runs locally before any network request. Missing or invalid arguments print a usage error on `stderr` and exit with code `2`:
   ```text
   $ kite orders place --exchange NSE --tradingsymbol INFY

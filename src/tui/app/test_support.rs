@@ -7,7 +7,7 @@ use crate::tui::data::Alert;
 use crate::tui::data::{Holding, Order, Position};
 use crate::tui::event::AppEvent;
 use crate::tui::form::ControlIntent;
-use crate::tui::instruments::Instrument;
+use crate::tui::instruments::{Instrument, InstrumentStore};
 use crate::tui::marketwatch::State as WatchState;
 use crate::tui::notes::Pad;
 use crate::tui::settings::Settings;
@@ -17,6 +17,7 @@ use kiteconnect::AlertStatus;
 use kiteconnect::KiteConnect;
 use kiteconnect::OrderType;
 use kiteconnect::ticker::Tick;
+use std::sync::Arc;
 use tokio::sync::mpsc;
 
 pub(super) fn test_app() -> App {
@@ -25,6 +26,17 @@ pub(super) fn test_app() -> App {
         .build()
         .expect("dummy client builds");
     app_with(client).0
+}
+
+/// An app with an instrument list, which every new order ticket needs.
+pub(in crate::tui::app) fn listed_app() -> App {
+    let mut app = test_app();
+    app.list_contracts_for_test(&[
+        ("NSE", "INFY", 1),
+        ("NSE", "TCS", 2),
+        ("NFO", "NIFTY24JULFUT", 3),
+    ]);
+    app
 }
 
 /// An app whose Kite requests go to `server`, and the receiver for its events.
@@ -308,7 +320,7 @@ pub(in crate::tui::app) fn open_ticket_state(app: &App) -> &TicketState {
 }
 
 pub(in crate::tui::app) fn ticket_app() -> App {
-    let mut app = test_app();
+    let mut app = listed_app();
     app.open_ticket(Side::Buy, "NSE".into(), "INFY".into(), 1, 0, None);
     app
 }
@@ -466,6 +478,16 @@ pub(in crate::tui::app) fn basket_item(
 }
 
 impl App {
+    /// Loads an instrument list with these `(exchange, symbol, token)` contracts.
+    pub fn list_contracts_for_test(&mut self, contracts: &[(&str, &str, u32)]) {
+        self.instruments = Some(Arc::new(InstrumentStore::new(
+            contracts
+                .iter()
+                .map(|&(exchange, symbol, token)| master_inst(exchange, exchange, symbol, token))
+                .collect(),
+        )));
+    }
+
     pub fn assert_fixture_renders(
         client: kiteconnect::KiteConnect,
         event: crate::tui::data::DataEvent,

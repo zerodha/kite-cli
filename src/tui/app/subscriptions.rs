@@ -69,10 +69,7 @@ impl App {
     pub(in crate::tui::app) fn sync_subscriptions(&mut self) {
         self.refresh_linked_charts();
         let desired = self.desired_subscriptions();
-
-        self.ticks.retain(|token, _| desired.contains_key(token));
-        self.flash.retain(|token, _| desired.contains_key(token));
-        self.candles.retain(|key| desired.contains_key(&key.token));
+        self.prune_unsubscribed(&desired);
         if desired != self.last_subs
             && let Some(ticker) = &self.ticker
             && ticker
@@ -89,7 +86,16 @@ impl App {
 
         self.ensure_candles(false);
 
-        self.ensure_circuits();
+        // The read on its way syncs again when it lands.
+        if !self.watch_view().is_refreshing() {
+            self.ensure_circuits();
+        }
+    }
+
+    pub(in crate::tui::app) fn prune_unsubscribed(&mut self, desired: &HashMap<u32, StreamMode>) {
+        self.ticks.retain(|token, _| desired.contains_key(token));
+        self.flash.retain(|token, _| desired.contains_key(token));
+        self.candles.retain(|key| desired.contains_key(&key.token));
     }
 }
 

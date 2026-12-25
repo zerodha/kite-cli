@@ -340,6 +340,10 @@ pub struct App {
     pub books: pane_state::Books,
 
     pub watch_pane: pane_state::WatchPane,
+    /// When `[` or `]` last switched the watchlist.
+    watch_cycled: Option<tokio::time::Instant>,
+    /// When to read the open watchlist, while the switches come quickly.
+    watch_read_due: Option<tokio::time::Instant>,
 
     pub bids_pane: pane_state::BidsPane,
 

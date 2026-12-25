@@ -248,6 +248,8 @@ struct WatchData {
     generation: u64,
     confirmed: Option<Detail>,
     queued_reorder: bool,
+    /// The rows are from an earlier visit, until the read on its way lands.
+    refreshing: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -355,6 +357,9 @@ impl State {
             return Err("a --token watchlist is not saved to your account".to_string());
         }
         let view = self.watch(watch);
+        if view.is_refreshing() {
+            return Err("watchlist is still loading, try again in a moment".to_string());
+        }
         if view.is_stale() {
             return Err("watchlist is out of date, press r to reload".to_string());
         }
@@ -383,13 +388,20 @@ impl State {
         }
     }
 
+    /// Starts a read of a watch the pane switches to. The rows of an earlier
+    /// visit stay until it lands, unless they hold a move the account has not
+    /// confirmed.
     pub fn open(&mut self, watch: &WatchId) -> u64 {
         let data = self.watches.entry(watch.clone()).or_default();
-        data.detail = Load::Loading;
-        data.rows.clear();
         data.generation += 1;
-        data.confirmed = None;
-        data.queued_reorder = false;
+        data.refreshing =
+            data.detail.value().is_some() && data.confirmed.is_none() && !data.queued_reorder;
+        if !data.refreshing {
+            data.detail = Load::Loading;
+            data.rows.clear();
+            data.confirmed = None;
+            data.queued_reorder = false;
+        }
         data.generation
     }
 
@@ -429,6 +441,7 @@ impl State {
             return false;
         }
         let accepted = result.is_ok();
+        data.refreshing = false;
         data.detail.set(result);
         if let Some(detail) = data.detail.value() {
             data.rows = detail.rows();
@@ -719,6 +732,10 @@ impl<'s> Watch<'s, '_> {
 
     pub fn is_stale(&self) -> bool {
         self.store.catalog.load.is_stale() || self.detail().is_stale()
+    }
+
+    pub fn is_refreshing(&self) -> bool {
+        self.data().is_some_and(|data| data.refreshing)
     }
 
     fn data(&self) -> Option<&'s WatchData> {
@@ -1078,6 +1095,41 @@ mod tests {
         assert!(state.watch(Some(&open)).is_stale());
         let err = state.writable(Some(&open)).unwrap_err();
         assert!(err.contains("out of date"), "{err}");
+    }
+
+    #[test]
+    fn a_failed_read_after_switching_back_marks_the_kept_rows_stale() {
+        let mut state = loaded();
+        let open = id("W1");
+        let generation = state.open(&open);
+        assert_eq!(symbols(&state), ["INFY", "TCS", "NIFTY 50"]);
+        assert!(!state.watch(Some(&open)).is_stale());
+        let err = state.writable(Some(&open)).unwrap_err();
+        assert_eq!(err, "watchlist is still loading, try again in a moment");
+
+        state.set_detail(&open, generation, Err("offline".to_string()));
+        assert_eq!(symbols(&state), ["INFY", "TCS", "NIFTY 50"]);
+        assert!(!state.watch(Some(&open)).is_refreshing());
+        assert!(state.watch(Some(&open)).is_stale());
+        let err = state.writable(Some(&open)).unwrap_err();
+        assert!(err.contains("out of date"), "{err}");
+    }
+
+    #[test]
+    fn switching_back_does_not_keep_a_move_the_account_has_not_confirmed() {
+        let mut state = flat();
+        let open = id("W1");
+        let moved = state
+            .reorder_row(Some(&open), 0, 1)
+            .unwrap()
+            .expect("the row moved");
+        state.begin(moved.mutation.expect("sent"));
+        assert_eq!(symbols(&state), ["B", "A", "C", "D"]);
+
+        state.open(&open);
+        assert_eq!(symbols(&state).len(), 0);
+        assert!(state.watch(Some(&open)).detail().is_loading());
+        assert!(!state.watch(Some(&open)).is_refreshing());
     }
 
     #[test]

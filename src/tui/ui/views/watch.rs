@@ -40,6 +40,8 @@ fn watchlist_title(watch: marketwatch::Watch<'_, '_>) -> String {
     }
     if let Some(pending) = watch.pending() {
         write!(title, " · {pending}…").expect("writing to a String");
+    } else if watch.is_refreshing() {
+        title.push_str(" · refreshing…");
     } else if watch.is_stale() {
         title.push_str(" · stale, r to reload");
     } else if watch.is_static() {
@@ -104,7 +106,7 @@ pub fn draw_watch_pane(
             state.hint,
         );
     } else if input.rows.is_empty() {
-        let state = if input.watch.detail().is_loading() {
+        let state = if input.watch.detail().is_loading() || input.watch.is_refreshing() {
             WatchState {
                 tone: ui::MessageTone::Normal,
                 headline: "Loading marketwatch...",

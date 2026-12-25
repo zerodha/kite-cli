@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 pub const MAX_CANDLES: usize = 1000;
 
-const DEBOUNCE: Duration = Duration::from_millis(300);
+pub const DEBOUNCE: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SeriesKey {

@@ -1,6 +1,7 @@
 use super::super::App;
 use crate::tui::marketwatch;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 impl App {
     pub fn start_marketwatch(&mut self) -> Vec<JoinHandle<()>> {
@@ -48,10 +49,30 @@ impl App {
             return false;
         };
         marketwatch::spawn_detail(client, self.events_tx.clone(), watch, generation);
+        self.watch_read_due = None;
         true
     }
 
+    /// Sends the read a quick switch put off, once it is due.
+    pub(in crate::tui::app) fn pump_watch_read(&mut self) {
+        if self.watch_read_due.is_some_and(|due| Instant::now() >= due) {
+            self.reload_watch_detail();
+        }
+    }
+
     pub(in crate::tui::app) fn switch_watch(&mut self, watch: marketwatch::WatchId) {
+        self.open_watch(watch, None);
+    }
+
+    /// Opens a watchlist and reads it now, or at `read_due`.
+    pub(in crate::tui::app) fn open_watch(
+        &mut self,
+        watch: marketwatch::WatchId,
+        read_due: Option<Instant>,
+    ) {
+        // A tick or candle reply can arrive after its instrument was dropped.
+        // The rows of an earlier visit must not show it as live.
+        self.prune_unsubscribed(&self.desired_subscriptions());
         let generation = self.watch.open(&watch);
         self.watch_pane.open(watch.clone());
         self.trading_chart.set_cursor(None);
@@ -59,7 +80,10 @@ impl App {
         let Ok(client) = self.watch.client() else {
             return;
         };
-        marketwatch::spawn_detail(client, self.events_tx.clone(), watch, generation);
+        self.watch_read_due = read_due;
+        if read_due.is_none() {
+            marketwatch::spawn_detail(client, self.events_tx.clone(), watch, generation);
+        }
         if let Some(path) = self.settings_file()
             && let Err(err) = self.watch.remember(&path, self.watch_pane.watch())
         {

@@ -116,7 +116,8 @@ impl App {
 mod marketwatch_tests {
     use super::super::test_support::{master_inst, screen};
     use super::super::{App, MenuAction, Modal};
-    use crate::tui::data::DataEvent;
+    use crate::tui::candles::SeriesKey;
+    use crate::tui::data::{ChartInterval, DataEvent};
     use crate::tui::event::AppEvent;
     use crate::tui::instruments::{Instrument, InstrumentStore};
     use crate::tui::marketwatch::{
@@ -130,6 +131,7 @@ mod marketwatch_tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use httpmock::prelude::*;
     use kiteconnect::KiteConnect;
+    use kiteconnect::ticker::{Tick, TickerEvent};
 
     use serde_json::json;
     use std::sync::Arc;
@@ -842,6 +844,110 @@ mod marketwatch_tests {
         items.assert();
         assert_eq!(app.watch_items()[0].tradingsymbol, "WIPRO");
         assert_eq!(app.watch_view().position(), 1);
+    }
+
+    #[tokio::test]
+    async fn switching_back_shows_the_rows_at_once_but_no_dropped_price_and_no_edit() {
+        let server = MockServer::start();
+        let items = server.mock(|when, then| {
+            when.method(GET).path("/api/marketwatch/W1/items");
+            then.status(200).body(
+                json!({"status": "success", "data": detail_body(json!([row("ITEM:b", "TCS")]))})
+                    .to_string(),
+            );
+        });
+        let remove = server.mock(|when, then| {
+            when.method(DELETE);
+            then.status(200);
+        });
+        let (mut app, mut events_rx) = loaded(&server);
+        app.set_workspace(Preset::Trading);
+        app.focus_pane_for_test(PaneId::TradingWatch);
+        let price = |app: &mut App| {
+            let mut tick = Tick::default();
+            tick.instrument_token = 408_065;
+            tick.last_price = Some(1_234.55);
+            app.on_event(AppEvent::Ws(TickerEvent::Ticks(vec![tick])));
+        };
+        price(&mut app);
+        assert!(screen(&app, 160, 40).contains("1,234.55"));
+
+        app.exec_watchlist(WatchlistCmd::Switch("Swing".to_string()));
+        assert!(app.watch_items().is_empty(), "a first visit has no rows");
+        price(&mut app);
+        let candles = SeriesKey::new(408_065, ChartInterval::M5);
+        app.store_candles(candles, Vec::new());
+
+        app.exec_watchlist(WatchlistCmd::Switch("Core".to_string()));
+        let frame = screen(&app, 160, 40);
+        assert!(
+            frame.contains("Watchlist · Core (1/2) · refreshing…"),
+            "{frame}"
+        );
+        assert!(frame.contains("INFY") && frame.contains("TCS"), "{frame}");
+        assert!(!frame.contains("1,234.55"), "{frame}");
+        assert!(app.tick(408_065).is_none());
+        assert!(!app.candle_store().contains(candles));
+        assert!(app.desired_subscriptions().contains_key(&408_065));
+
+        for key in ['d', 'J'] {
+            app.on_key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::NONE));
+        }
+        assert_eq!(app.watch.pending(), None);
+        assert_eq!(app.watch_items()[0].tradingsymbol, "INFY");
+        assert_eq!(
+            toasts(&app).last().map(String::as_str),
+            Some("watchlist is still loading, try again in a moment")
+        );
+
+        settle_until(&mut app, &mut events_rx, |event| {
+            matches!(event, AppEvent::Data(DataEvent::Marketwatch(Event::Detail { watch, .. }))
+                if watch.as_str() == "W1")
+        })
+        .await;
+        items.assert();
+        assert_eq!(app.watch_items().len(), 1, "the reply replaces the rows");
+        assert!(app.watch.writable(app.watch_pane.watch()).is_ok());
+        assert_eq!(remove.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn cycling_past_seven_lists_reads_the_first_and_the_last() {
+        let server = MockServer::start();
+        let items = server.mock(|when, then| {
+            when.method(GET)
+                .path_matches("^/api/marketwatch/W[0-9]/items$");
+            then.status(200)
+                .body(json!({"status": "success", "data": detail_body(two_rows())}).to_string());
+        });
+        let (mut app, mut events_rx) = loaded(&server);
+        let lists: Vec<_> = (1..=8)
+            .map(|n| json!({"id": format!("W{n}"), "name": format!("List {n}")}))
+            .collect();
+        app.watch
+            .set_catalog(Ok(catalog(json!([{"name": "All", "items": lists}]))));
+
+        tokio::time::pause();
+        for _ in 0..7 {
+            app.on_key(KeyEvent::new(KeyCode::Char(']'), KeyModifiers::NONE));
+        }
+        assert_eq!(app.watch_pane.watch(), Some(&WatchId::from("W8")));
+        app.on_event(AppEvent::Timer);
+        tokio::time::advance(std::time::Duration::from_millis(300)).await;
+        app.on_event(AppEvent::Timer);
+        tokio::time::resume();
+
+        settle_until(&mut app, &mut events_rx, |event| {
+            matches!(event, AppEvent::Data(DataEvent::Marketwatch(Event::Detail { watch, .. }))
+                if watch.as_str() == "W8")
+        })
+        .await;
+        let quiet = std::time::Duration::from_millis(200);
+        while let Ok(Some(event)) = tokio::time::timeout(quiet, events_rx.recv()).await {
+            app.on_event(event);
+        }
+        assert_eq!(items.calls(), 2);
+        assert_eq!(app.watch_items().len(), 2);
     }
 
     #[tokio::test]

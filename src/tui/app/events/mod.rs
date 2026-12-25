@@ -20,6 +20,7 @@ impl App {
             AppEvent::Timer => {
                 self.sample_prices(now_epoch());
                 self.tick_candles();
+                self.pump_watch_read();
                 self.recenter_chain();
                 let today = today_ist();
                 if today != self.instrument_master_day {

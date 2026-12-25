@@ -13,6 +13,17 @@ pub enum ToastLevel {
     Error,
 }
 
+/// What a message is about, which decides whether it may cover a failed change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ToastSource {
+    /// Something the user just did.
+    Input,
+    /// The result of a change to the account.
+    WriteResult,
+    /// Something nobody asked for just now, such as a failed refresh.
+    Background,
+}
+
 #[derive(Debug)]
 pub struct Toast {
     pub at: Instant,
@@ -22,20 +33,37 @@ pub struct Toast {
     pub text: String,
     /// Says what became of a change to the account, and was not taken yet.
     result: bool,
+    /// A failed change to the account, which stays up until it has been seen.
+    held: bool,
 }
 
 impl App {
     pub fn toast(&mut self, level: ToastLevel, text: impl Into<String>) {
         let unix = now_epoch();
+        let failed = level == ToastLevel::Error;
+        let result = self.toast_source == ToastSource::WriteResult;
+        if self.toast_source != ToastSource::Background {
+            for toast in &mut self.toasts {
+                toast.held = false;
+            }
+        }
         self.toasts.push_back(Toast {
             at: Instant::now(),
             unix,
             level,
             text: text.into(),
-            result: self.reporting_write,
+            result,
+            held: result && failed,
         });
         if self.toasts.len() > EVENT_LOG_CAP {
             self.toasts.pop_front();
+        }
+    }
+
+    /// Lets a failed change go on the first input after it has had its full time.
+    pub(super) fn release_seen_failure(&mut self) {
+        for toast in &mut self.toasts {
+            toast.held &= toast.at.elapsed() < TOAST_TTL;
         }
     }
 
@@ -61,6 +89,7 @@ impl App {
             level,
             text: text.to_string(),
             result: false,
+            held: false,
         });
     }
 
@@ -71,9 +100,11 @@ impl App {
     }
 
     pub fn visible_toast(&self) -> Option<&Toast> {
-        self.toasts
-            .back()
-            .filter(|toast| toast.at.elapsed() < TOAST_TTL)
+        self.toasts.iter().rfind(|toast| toast.held).or_else(|| {
+            self.toasts
+                .back()
+                .filter(|toast| toast.at.elapsed() < TOAST_TTL)
+        })
     }
 }
 
@@ -102,9 +133,85 @@ fn should_show_error(seen: &mut HashMap<String, Instant>, text: &str, now: Insta
 
 #[cfg(test)]
 mod tests {
-    use super::should_show_error;
+    use super::{TOAST_TTL, should_show_error};
+    use crate::tui::app::App;
+    use crate::tui::app::test_support::{char_key, test_app};
+    use crate::tui::data::{DataEvent, OrderReply};
+    use crate::tui::event::AppEvent;
     use std::collections::HashMap;
     use std::time::{Duration, Instant};
+
+    const UNKNOWN: &str = "outcome unknown; check the order before retrying";
+    const OFFLINE: &str = "lost connection to Kite; retrying automatically";
+
+    fn shown(app: &App) -> Option<&str> {
+        app.visible_toast().map(|toast| toast.text.as_str())
+    }
+
+    fn age_toasts(app: &mut App) {
+        for toast in &mut app.toasts {
+            toast.at -= TOAST_TTL;
+        }
+    }
+
+    fn app_after_a_failed_order() -> App {
+        let mut app = test_app();
+        app.on_event(AppEvent::Data(DataEvent::OrderPlaced(Err(UNKNOWN.into()))));
+        app
+    }
+
+    #[tokio::test]
+    async fn a_failed_refresh_does_not_hide_a_failed_order() {
+        let mut app = app_after_a_failed_order();
+        app.on_event(AppEvent::Data(DataEvent::Orders(Err(OFFLINE.into()))));
+
+        assert_eq!(
+            shown(&app),
+            Some("order placed request failed: outcome unknown; check the order before retrying")
+        );
+        assert_eq!(
+            app.toasts().back().map(|toast| toast.text.as_str()),
+            Some(OFFLINE),
+            "the log still has the later message"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_order_stays_up_until_input_after_its_full_time() {
+        let mut app = app_after_a_failed_order();
+        app.on_event(AppEvent::Key(char_key('j')));
+        assert!(shown(&app).is_some(), "an early key press dismissed it");
+
+        age_toasts(&mut app);
+        app.on_event(AppEvent::Timer);
+        assert!(shown(&app).is_some(), "it left while nobody was looking");
+
+        app.on_event(AppEvent::Key(char_key('j')));
+        assert_eq!(shown(&app), None);
+    }
+
+    #[tokio::test]
+    async fn a_message_about_the_next_key_is_not_hidden_by_a_failed_order() {
+        let mut app = app_after_a_failed_order();
+        app.pending_action = true;
+        app.on_event(AppEvent::Key(char_key('5')));
+        app.trading_disabled();
+        assert_eq!(shown(&app), Some("an order action is in flight"));
+    }
+
+    #[tokio::test]
+    async fn the_next_result_replaces_a_failed_order() {
+        let mut app = app_after_a_failed_order();
+        app.on_event(AppEvent::Data(DataEvent::OrderPlaced(Ok(OrderReply {
+            order_id: "1".into(),
+            switched_to_amo: false,
+            slice_problems: None,
+        }))));
+        assert_eq!(shown(&app), Some("order placed: 1"));
+
+        age_toasts(&mut app);
+        assert_eq!(shown(&app), None, "a success does not stay up");
+    }
 
     #[test]
     fn error_toast_dedup_suppresses_recent_alternating() {

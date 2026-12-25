@@ -139,7 +139,7 @@ impl ResolvedCredentials {
 impl Runtime {
     #[must_use]
     pub fn from_cli(cli: &Cli) -> Self {
-        let demo_root = if cli.demo || demo_requested() {
+        let demo_root = if cli.demo {
             match crate::app::demo::start() {
                 Ok(root) => Some(root),
                 Err(error) => {
@@ -150,9 +150,6 @@ impl Runtime {
         } else {
             None
         };
-        if let Some(root) = &demo_root {
-            crate::instruments::use_demo_base(root);
-        }
         Self {
             json: cli.json,
             config: cli.config.clone(),
@@ -166,6 +163,12 @@ impl Runtime {
     #[must_use]
     pub fn is_demo(&self) -> bool {
         self.demo_root.is_some()
+    }
+
+    /// The demo server's root URL, when this run serves sample data.
+    #[must_use]
+    pub fn demo_root(&self) -> Option<&str> {
+        self.demo_root.as_deref()
     }
 
     /// # Errors
@@ -461,14 +464,6 @@ impl Drop for TestEnv {
             unsafe { env::set_var(name, value) };
         }
     }
-}
-
-/// `KITE_DEMO=1` asks for demo mode the way `--demo` does.
-fn demo_requested() -> bool {
-    env::var("KITE_DEMO").is_ok_and(|value| {
-        let value = value.trim();
-        !value.is_empty() && value != "0" && !value.eq_ignore_ascii_case("false")
-    })
 }
 
 #[cfg(test)]

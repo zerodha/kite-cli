@@ -87,6 +87,10 @@ pub struct CancelOrderTarget {
     pub order_id: String,
 }
 
+/// The time between the starts of two writes in a batch. Kite allows 10 a
+/// second, and this leaves room for requests that arrive closer than they left.
+const WRITE_SPACING: Duration = Duration::from_millis(110);
+
 /// What happened to a batch that takes one request per row.
 #[derive(Debug, PartialEq, Eq)]
 pub struct BatchResult<K> {
@@ -96,8 +100,8 @@ pub struct BatchResult<K> {
 }
 
 impl<K: std::fmt::Display> BatchResult<K> {
-    /// Sends the writes one at a time, 100 ms apart to stay within Kite's rate
-    /// limit. A failure does not stop the rest.
+    /// Sends the writes one at a time, each at least [`WRITE_SPACING`] after the
+    /// one before. A failure does not stop the rest.
     async fn of<T>(
         writes: impl IntoIterator<Item = (K, impl Future<Output = kiteconnect::Result<T>>)>,
     ) -> Self {
@@ -107,12 +111,13 @@ impl<K: std::fmt::Display> BatchResult<K> {
         };
         let mut writes = writes.into_iter().peekable();
         while let Some((key, write)) = writes.next() {
+            let next_write = tokio::time::Instant::now() + WRITE_SPACING;
             match write.await.map_err(api_write_err) {
                 Ok(_) => result.done.push(key),
                 Err(error) => result.failures.push((key, error)),
             }
             if writes.peek().is_some() {
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                tokio::time::sleep_until(next_write).await;
             }
         }
         result
@@ -1439,6 +1444,22 @@ mod tests {
         let signed = || (-1000i32..1000).prop_map(f64::from);
         (ints(), ints(), ints(), ints(), signed(), signed())
             .prop_map(|(qty, avg, nav, close, pnl, day)| mf(qty, avg, nav, close, pnl, day))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_batch_spaces_its_writes_from_start_to_start() {
+        for (reply_ms, total_ms) in [(80, 110 + 110 + 80), (200, 200 * 3)] {
+            let start = tokio::time::Instant::now();
+            let writes = (1..=3_i64).map(|id| {
+                (id, async move {
+                    tokio::time::sleep(Duration::from_millis(reply_ms)).await;
+                    Ok(())
+                })
+            });
+            let result = super::BatchResult::of(writes).await;
+            assert_eq!(result.done, [1, 2, 3]);
+            assert_eq!(start.elapsed(), Duration::from_millis(total_ms));
+        }
     }
 
     #[test]

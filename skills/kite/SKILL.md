@@ -86,7 +86,7 @@ This prints the exact request and sends nothing. With `--json`, the dry run is a
 
 Writes that follow this rule: `orders place|modify|cancel`, `portfolio convert`, `gtt place|modify|delete`, `alerts create|modify|enable|disable|delete`, `watchlist create|rename|delete|add|remove`, `request post|put|delete`.
 
-If a confirmed write times out, its outcome is unknown. Check `kite --json orders list` (or the matching list command) before you retry, so the order is not placed twice.
+If a confirmed write fails with `"outcome": "unknown"` in its error, Kite may have applied it. Check `kite --json orders list` (or the matching list command) before you retry, so the order is not placed twice.
 
 ## Live ticks
 
@@ -100,5 +100,5 @@ Prints one JSON object with `count`, `mode` and `ticks` when it stops, by defaul
 
 - `MissingSession` or `session expired`: ask the user to run `kite auth login`.
 - `CloudflareBlocked`: the request was blocked before it reached Kite. Wait and retry later; do not loop.
-- `InputException` and other Kite error types: Kite rejected the request. Show the user the message; do not guess new parameters for a write.
+- `InputException` and other Kite error types without `"outcome": "unknown"`: Kite rejected the request. Show the user the message; do not guess new parameters for a write.
 - Instrument not found: run `kite market cache refresh`, then search again.

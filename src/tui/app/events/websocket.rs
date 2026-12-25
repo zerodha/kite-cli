@@ -21,6 +21,7 @@ impl App {
                     self.refetch_legs();
                 }
                 self.ws_state = WsState::Connected;
+                self.candles.forget_volume_totals();
                 // Keep the display cache, but require a price from this connection for GTTs.
                 self.stale_ltps = self.ticks.keys().copied().collect();
                 self.circuits_inflight.clear();
@@ -186,16 +187,17 @@ mod tests {
         cached.volume = Some(4_000);
         app.ticks.insert(INFY, cached);
 
-        for (index, (volume, expected_delta)) in [
-            (None, 0),
-            (Some(0), 0),
-            (Some(5_000), 0),
-            (Some(5_040), 40),
-            (Some(5_040), 40),
-            (Some(0), 40),
-            (Some(5_030), 40),
-            (None, 40),
-            (Some(5_070), 70),
+        // The daily candle takes the day's total. The other counts from the first.
+        for (index, (volume, traded, day_volume)) in [
+            (None, 0, 4_800),
+            (Some(0), 0, 4_800),
+            (Some(5_000), 0, 5_000),
+            (Some(5_040), 40, 5_040),
+            (Some(5_040), 40, 5_040),
+            (Some(0), 40, 5_040),
+            (Some(5_030), 40, 5_040),
+            (None, 40, 5_040),
+            (Some(5_070), 70, 5_070),
         ]
         .into_iter()
         .enumerate()
@@ -204,14 +206,8 @@ mod tests {
             tick.last_trade_time = Some(time + u32::try_from(index).unwrap() + 1);
             tick.volume = volume;
             app.on_ws(TickerEvent::Ticks(vec![tick]));
-            assert_eq!(
-                app.candles.candles(five).unwrap()[0].volume,
-                120 + expected_delta
-            );
-            assert_eq!(
-                app.candles.candles(day).unwrap()[0].volume,
-                4_800 + expected_delta
-            );
+            assert_eq!(app.candles.candles(five).unwrap()[0].volume, 120 + traded);
+            assert_eq!(app.candles.candles(day).unwrap()[0].volume, day_volume);
             assert_eq!(
                 app.candles.candles(five).unwrap()[0].close.to_bits(),
                 101.0_f64.to_bits()

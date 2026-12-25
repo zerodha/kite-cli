@@ -32,7 +32,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- The current candle of a TUI chart keeps adding volume as trades arrive. It kept the volume it was loaded with until the next candle opened, all day on a daily chart, and every new candle left out the trade that opened it.
+- The volume of the current candle in a TUI chart grows as trades arrive. A candle kept the volume it was loaded with until the next one opened, all day on a daily chart, and each new candle left out the trade that opened it.
 - A new order, GTT or basket order in the TUI opens only when the instrument's exact tick and lot sizes are known. Before the instrument list loaded, a ticket used a tick of 0.05, a lot of 1 and no freeze limit, and kept them after the list arrived.
 - A TUI left open loads the new instrument list when it is published at 07:00 IST. It reloaded at midnight instead, so it kept the previous day's list, without that morning's new contracts, until the next midnight.
 - Editing a saved basket order in the TUI no longer replaces a product its exchange does not offer, such as `CNC` on NFO. The form chose another product and saved it without a message; now it does not open and says why.

@@ -60,7 +60,15 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("if: github.event_name == 'workflow_dispatch'", install_job)
         self.assertIn("name: kite-x86_64-pc-windows-msvc", install_job)
         self.assertIn("Cargo.toml", install_job)
-        self.assertIn("needs: [build, verify-windows-install]", publish_job)
+        self.assertIn("needs: [checks, build, verify-windows-install]", publish_job)
+
+    def test_tag_release_runs_the_checks_before_publish(self) -> None:
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        checks_job = workflow.split("\n  checks:", 1)[1].split("\n  build:", 1)[0]
+        checks = (ROOT / ".github/workflows/checks.yml").read_text()
+        self.assertIn("if: github.event_name == 'push'", checks_job)
+        self.assertIn("uses: ./.github/workflows/checks.yml", checks_job)
+        self.assertIn("\n  workflow_call:", checks)
 
     def test_preview_tag_is_local_and_uses_package_version(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -9,6 +9,10 @@ permissions:
   contents: read
 
 jobs:
+  checks:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/checks.yml
+
   build:
     strategy:
       fail-fast: false
@@ -143,7 +147,7 @@ jobs:
 
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, verify-windows-install]
+    needs: [checks, build, verify-windows-install]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

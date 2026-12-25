@@ -247,8 +247,7 @@ pub(crate) fn api_err(err: impl Into<anyhow::Error>) -> String {
     };
     let text = crate::app::errors::format_error(&err);
     crate::app::errors::transport_error_summary(&text)
-        .map(str::to_string)
-        .unwrap_or(text)
+        .map_or_else(|| crate::app::errors::plain_links(&text), str::to_string)
 }
 
 pub(crate) fn api_write_err(err: kiteconnect::Error) -> String {
@@ -257,6 +256,8 @@ pub(crate) fn api_write_err(err: kiteconnect::Error) -> String {
         format!(
             "outcome unknown; check the affected order, GTT, alert, position or watchlist before retrying: {detail}"
         )
+    } else if crate::app::errors::needs_cdsl_authorisation(&err) {
+        format!("press `a` on Holdings to authorise: {}", api_err(err))
     } else {
         api_err(err)
     }
@@ -1270,6 +1271,27 @@ mod tests {
         let out = api_err(err);
         assert!(!out.contains("SECRETVAL123"), "access_token leaked: {out}");
         assert!(out.contains("<redacted>"));
+    }
+
+    #[test]
+    fn an_unauthorised_sell_names_the_key_that_authorises_it() {
+        use kiteconnect::error::{ApiError, ErrorKind};
+        let refused = |status| {
+            super::api_write_err(kiteconnect::Error::Api(ApiError::new(
+                ErrorKind::Input,
+                "Authorise at CDSL. [Learn more](https://zrd.sh/cdsl-tpin)",
+                status,
+                None,
+            )))
+        };
+        assert_eq!(
+            refused(428),
+            "press `a` on Holdings to authorise: kite API error InputException (HTTP 428): Authorise at CDSL. Learn more: https://zrd.sh/cdsl-tpin"
+        );
+        assert_eq!(
+            refused(400),
+            "kite API error InputException (HTTP 400): Authorise at CDSL. Learn more: https://zrd.sh/cdsl-tpin"
+        );
     }
 
     #[test]

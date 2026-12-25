@@ -12,8 +12,9 @@ git submodule update --init --recursive
 
 With Nix, run `nix develop`, or run `direnv allow` once to load the shell automatically.
 The shell uses the same Rust pin through `rust-overlay` and includes rustfmt, Clippy,
-Rust sources, rust-analyzer, cargo-watch, and just. Cargo downloads and build outputs
-stay in the ignored `.cargo-home/` and `target/` directories.
+Rust sources, rust-analyzer, cargo-watch, and just. Cargo downloads go to your usual
+Cargo home, which all checkouts share, and build outputs stay in the ignored `target/`.
+You can delete a `.cargo-home/` directory left by an older shell.
 
 Run `nix flake update` to refresh the pinned Nix inputs. To update Rust, also set an
 explicit stable version in `rust-toolchain.toml`; Nix and rustup both read this file.

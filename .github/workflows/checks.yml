@@ -9,6 +9,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Every run starts from a fresh checkout, so incremental state and debug info only make
+  # the build and the cache bigger.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
 jobs:
   checks:
     runs-on: ubuntu-24.04
@@ -20,18 +26,33 @@ jobs:
           persist-credentials: false
       - name: Install Rust from rust-toolchain.toml
         run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+      - name: Restore built dependencies
+        id: cache
+        uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
           path: |
             ~/.cargo/registry
-            ~/.cargo/git
             target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          # Cargo.toml sets the dependency features, which Cargo.lock does not record.
+          key: deps-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
+          restore-keys: deps-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - name: Test release tooling and source checks
         run: scripts/test-release-tools.sh
+      # Only main saves: a pull request cannot read another one's cache, and the limit is 10 GB.
+      - name: Drop our own crate from the cache
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --package kite
+      - name: Save built dependencies
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}
   native-platforms:
     strategy:
       fail-fast: false
@@ -43,16 +64,37 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - name: Keep Cargo and rustup on the fast drive
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "CARGO_HOME=$RUNNER_TEMP\\cargo" >> "$GITHUB_ENV"
+          echo "RUSTUP_HOME=$RUNNER_TEMP\\rustup" >> "$GITHUB_ENV"
       - name: Install Rust from rust-toolchain.toml
         run: rustup toolchain install
-      - uses: actions/cache@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+      - name: Restore built dependencies
+        id: cache
+        uses: actions/cache/restore@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
         with:
           path: |
-            ~/.cargo/registry
-            ~/.cargo/git
+            ${{ env.CARGO_HOME || '~/.cargo' }}/registry
             target
-          key: ci-${{ runner.os }}-rust-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-      - run: cargo check --workspace --all-targets --locked
-      - run: "cargo test --lib tui:: --locked"
-      - run: "cargo test --lib app::runtime:: --locked"
-      - run: cargo test --test cli_output --locked
+          # Cargo.toml sets the dependency features, which Cargo.lock does not record.
+          key: deps-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
+          restore-keys: deps-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
+      # Builds every target, so it also replaces a separate `cargo check`.
+      - run: cargo test --workspace --locked --no-run
+      - run: "cargo test --workspace --locked --lib -- tui:: app::runtime::"
+      - run: cargo test --workspace --locked --test cli_output
+      # Only main saves: a pull request cannot read another one's cache, and the limit is 10 GB.
+      - name: Drop our own crate from the cache
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: cargo clean --package kite
+      - name: Save built dependencies
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@cdf6c1fa76f9f475f3d7449005a359c84ca0f306 # v5.0.3
+        with:
+          path: |
+            ${{ env.CARGO_HOME || '~/.cargo' }}/registry
+            target
+          key: ${{ steps.cache.outputs.cache-primary-key }}

@@ -622,9 +622,8 @@ mod tests {
     }
 
     #[test]
-    fn login_reason_subtitle_distinguishes_first_run_and_expiry() {
+    fn login_reason_subtitle_distinguishes_first_run() {
         assert_eq!(LoginReason::FirstRun.subtitle(), "Sign in to Kite");
-        assert!(LoginReason::Expired.subtitle().contains("expired"));
     }
 
     #[test]

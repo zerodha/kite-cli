@@ -240,7 +240,8 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        H, W, ato_alert, char_key, open_and_review, render, screen, server_alert, test_app,
+        H, W, ato_alert, char_key, listed_app, open_and_review, render, screen, server_alert,
+        test_app,
     };
     use super::super::super::{AlertsSort, App, Modal};
     use super::alerts_order;
@@ -334,7 +335,7 @@ mod tests {
                 .filter(|toast| toast.text == "an order action is in flight")
                 .count()
         };
-        let mut app = test_app();
+        let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, |state| {
             state.qty = "10".to_string();
             state.price = "100".to_string();

@@ -1,2 +1,4 @@
 tests/fixtures/cli-output/* text eol=lf
 tests/fixtures/cli-output/*.stdout whitespace=-blank-at-eol
+# Entries from different branches are all kept, instead of conflicting on the same lines.
+CHANGELOG.md merge=union

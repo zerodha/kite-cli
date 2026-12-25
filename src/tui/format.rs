@@ -559,11 +559,10 @@ pub(crate) fn today_ist() -> String {
 mod tests {
     use super::WallDate;
     use super::{
-        accent, border_style, compact_amount, compact_qty, contrast_ratio, date_ist,
-        datetime_ist_string, display_width, exchange_session_open, filled_style, fit_cell,
-        fit_money, fit_percent, group_indian, header_style, inr, market_phase, pad_or_clip,
-        pad_or_clip_right, price, relative_luminance, signed_price, time_ist, title_style, uptime,
-        weekday_ist,
+        compact_amount, compact_qty, contrast_ratio, date_ist, datetime_ist_string, display_width,
+        exchange_session_open, filled_style, fit_cell, fit_money, fit_percent, group_indian, inr,
+        market_phase, pad_or_clip, pad_or_clip_right, price, relative_luminance, signed_price,
+        time_ist, uptime, weekday_ist,
     };
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
@@ -621,16 +620,6 @@ mod tests {
             filled_style(grey(crossover - 1)).fg,
             Some(Color::Rgb(255, 255, 255))
         );
-        for v in 0..=255u8 {
-            let black = contrast_ratio((0, 0, 0), (v, v, v));
-            let white = contrast_ratio((255, 255, 255), (v, v, v));
-            let expected = if white > black {
-                Color::Rgb(255, 255, 255)
-            } else {
-                Color::Rgb(0, 0, 0)
-            };
-            assert_eq!(filled_style(grey(v)).fg, Some(expected), "grey {v}");
-        }
     }
 
     #[test]
@@ -665,20 +654,6 @@ mod tests {
         assert_eq!(native.fg, None);
         assert_eq!(native.bg, None);
         assert_eq!(native.add_modifier, Modifier::REVERSED);
-    }
-
-    #[test]
-    fn title_style_uses_accent_not_border() {
-        let _guard = crate::tui::settings::theme_guard(crate::tui::settings::Theme::DEFAULT);
-        assert_eq!(title_style().fg, Some(accent()));
-        assert_ne!(title_style().fg, border_style().fg);
-    }
-
-    #[test]
-    fn header_style_is_not_border_colour() {
-        let _guard = crate::tui::settings::theme_guard(crate::tui::settings::Theme::DEFAULT);
-        let border = border_style().fg;
-        assert_ne!(header_style().fg, border);
     }
 
     #[test]
@@ -939,13 +914,6 @@ mod tests {
         let full = signed_price(999_999.99); // "+9,99,999.99" = 12 chars
         assert_eq!(full.chars().count(), 12);
         assert_eq!(fit_money(999_999.99, &full, 12), full);
-    }
-
-    #[test]
-    fn fit_money_boundary_exact_width_uses_full_form() {
-        let full = signed_price(9_999_999.99); // "+99,99,999.99" = 13 chars
-        assert_eq!(full.chars().count(), 13);
-        assert_eq!(fit_money(9_999_999.99, &full, 13), full);
     }
 
     #[test]

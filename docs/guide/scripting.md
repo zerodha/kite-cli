@@ -90,9 +90,11 @@ $ kite --json portfolio holdings
 | Type | Meaning |
 | :--- | :--- |
 | `MissingSession` | No access token is saved in `config.json` or set in `KITE_ACCESS_TOKEN` |
-| Kite error type (`InputException`, `NetworkException`, `GeneralException`, etc.) | Kite rejected the request; `message` contains Kite's error message, type, and HTTP status |
+| Kite error type (`InputException`, `NetworkException`, `GeneralException`, etc.) | Kite answered with an error; `message` contains Kite's error message, type, and HTTP status |
 | `CloudflareBlocked` | Cloudflare blocked the request before it reached Kite (see [Troubleshooting — Cloudflare blocks](troubleshooting.md#cloudflare-blocks)) |
 | `Error` | Any other failure, including an expired session (``session expired; run `kite auth login` ``) |
+
+A confirmed write that Kite may still have applied also has `"outcome": "unknown"` in `error`. That happens when the connection drops, the response cannot be read, or Kite answers with a 5xx. `type` still names the underlying error. Check the account, for example with `kite --json orders list`, before you retry, so the write is not repeated.
 
 ## Exit codes
 

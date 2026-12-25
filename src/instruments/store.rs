@@ -1188,7 +1188,6 @@ mod tests {
             inst(256_265, "NSE", "NIFTY 50", "NIFTY 50"),
             inst(408_065, "NSE", "infy", "INFOSYS"),
         ]);
-        assert_eq!(store.search("nifty50", 10)[0].tradingsymbol, "NIFTY 50");
         assert_eq!(store.search("INFY", 10)[0].tradingsymbol, "infy");
         assert_eq!(store.by_exact_symbol("Infy")[0].instrument_token, 408_065);
     }

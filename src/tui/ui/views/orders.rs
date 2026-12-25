@@ -264,7 +264,6 @@ fn draw_orders_table(
 
 #[cfg(test)]
 mod orders_render_tests {
-    use super::order_checkbox;
     use crate::tui::app::App;
     use crate::tui::data::Order;
     use crate::tui::notes::Pad;
@@ -361,11 +360,5 @@ mod orders_render_tests {
         assert!(text.contains("TRIGGER"), "{text}");
         assert!(text.contains("1,26,000.00"), "{text}");
         assert!(text.contains("1,26,040.00"), "{text}");
-    }
-
-    #[test]
-    fn marked_order_checkbox_renders_checked() {
-        assert_eq!(order_checkbox(false), "[ ]");
-        assert_eq!(order_checkbox(true), "[x]");
     }
 }

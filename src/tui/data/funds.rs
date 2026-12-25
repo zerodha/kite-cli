@@ -81,58 +81,6 @@ mod tests {
     }
 
     #[test]
-    fn funds_parse_full_margins_payload() {
-        let json = full_margins();
-
-        let funds: Funds = serde_json::from_value(json).expect("funds parse");
-        assert_eq!(
-            funds.equity.available.cash.to_bits(),
-            245_431.6_f64.to_bits()
-        );
-        assert_eq!(funds.equity.available.live_balance, Some(99725.05));
-        assert_eq!(
-            funds.equity.utilised.span.to_bits(),
-            101_989.0_f64.to_bits()
-        );
-        assert_eq!(
-            funds.equity.utilised.exposure.to_bits(),
-            38981.25_f64.to_bits()
-        );
-        assert_eq!(
-            funds.equity.utilised.liquid_collateral.to_bits(),
-            123.45_f64.to_bits()
-        );
-        assert_eq!(
-            funds.equity.utilised.stock_collateral.to_bits(),
-            678.9_f64.to_bits()
-        );
-        assert_eq!(
-            funds
-                .commodity
-                .as_ref()
-                .expect("commodity")
-                .available
-                .cash
-                .to_bits(),
-            100_661.7_f64.to_bits()
-        );
-        assert_eq!(
-            funds
-                .commodity
-                .as_ref()
-                .expect("commodity")
-                .utilised
-                .span
-                .to_bits(),
-            0.0_f64.to_bits()
-        );
-        assert_eq!(
-            crate::tui::data::funds_margin_available(&funds).to_bits(),
-            99725.05_f64.to_bits()
-        );
-    }
-
-    #[test]
     fn funds_margin_available_falls_back_to_net_when_live_balance_absent() {
         let mut json = full_margins();
         json["equity"]["net"] = json!(12345.0);

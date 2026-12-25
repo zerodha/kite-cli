@@ -7,7 +7,7 @@ mod table;
 
 pub use cache::{
     CacheInfo, cache_info, cache_is_fresh, cache_path, clear_cache, load, load_store_from_path,
-    refresh, use_demo_base,
+    refresh,
 };
 pub use chain::{OptionChain, OptionLeg, OptionRow};
 pub use store::{Instrument, InstrumentStore};

@@ -211,7 +211,11 @@ fn spawn_session_tasks(
     if settings.update_check.unwrap_or(true) && !update::disabled_by_env() {
         tasks.push(update::spawn_check(events_tx.clone()));
     }
-    tasks.push(data::spawn_load_instruments(app.uuid.clone(), events_tx));
+    tasks.push(data::spawn_load_instruments(
+        app.uuid.clone(),
+        None,
+        events_tx,
+    ));
 
     Ok(tasks)
 }

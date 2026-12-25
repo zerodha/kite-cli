@@ -48,6 +48,7 @@ impl App {
                         demands.want(Reserve::Visible, spot, StreamMode::Quote);
                     }
                 }
+                PaneId::OrdersGtt => demands.absorb(self.gtt_demands()),
                 _ => {}
             }
         }

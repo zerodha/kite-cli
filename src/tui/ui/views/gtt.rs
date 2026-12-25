@@ -73,6 +73,13 @@ const GTT_TRIGGER: usize = 4;
 const GTT_LTP: usize = 5;
 const GTT_ORDER: usize = 7;
 
+fn ltp_cell(app: &App, gtt: &Gtt) -> String {
+    app.gtt_ltp(gtt).map_or_else(
+        || ".".to_string(),
+        |price| format::exchange_price(price, &gtt.condition.exchange),
+    )
+}
+
 fn order_cell(gtt: &Gtt) -> String {
     if gtt.orders.is_empty() {
         return ".".to_string();
@@ -93,7 +100,7 @@ fn order_cell(gtt: &Gtt) -> String {
 
 /// The GTT columns, each wide enough for every row it shows. The checkbox
 /// column costs nothing until a trigger is marked.
-fn gtt_columns(gtts: &[Gtt], marking: bool, sortable: &[usize]) -> Vec<FitCol> {
+fn gtt_columns(app: &App, gtts: &[Gtt], marking: bool, sortable: &[usize]) -> Vec<FitCol> {
     let mut cols = columns::sort_floors(&GTT_COLS, &GTT_LABELS, sortable);
     if !marking {
         cols[GTT_SEL].width = 0;
@@ -106,9 +113,7 @@ fn gtt_columns(gtts: &[Gtt], marking: bool, sortable: &[usize]) -> Vec<FitCol> {
     columns::floor_to_cells(
         &mut cols,
         GTT_LTP,
-        gtts.iter().map(|gtt| {
-            format::exchange_price(gtt.condition.last_price, &gtt.condition.exchange).len()
-        }),
+        gtts.iter().map(|gtt| ltp_cell(app, gtt).len()),
     );
     columns::floor_to_cells(
         &mut cols,
@@ -139,6 +144,7 @@ pub fn draw_gtts_pane(
 
     let targets = gtt_sort_targets();
     let cols = gtt_columns(
+        app,
         gtts,
         !app.books.gtt_marks.is_empty(),
         &targets.map(|(idx, _)| idx),
@@ -186,12 +192,7 @@ pub fn draw_gtts_pane(
                     &|| symbol_cell(&gtt.condition.exchange, &gtt.condition.tradingsymbol, sym_w),
                     &|| Cell::from(Span::styled(gtt_type_label(gtt).to_string(), format::dim())),
                     &|| right(gtt_triggers(gtt)),
-                    &|| {
-                        right(format::exchange_price(
-                            gtt.condition.last_price,
-                            &gtt.condition.exchange,
-                        ))
-                    },
+                    &|| right(ltp_cell(app, gtt)),
                     &|| Cell::from(Span::styled(gtt.status.clone(), status_style)),
                     &|| Cell::from(Span::styled(order_cell(gtt), side_style)),
                     &|| Cell::from(Span::styled(created(), format::dim())),
@@ -226,9 +227,11 @@ pub fn draw_gtts_pane(
 #[cfg(test)]
 mod gtt_tests {
     use super::{GTT_COLS, GTT_SYM_MAX, gtt_type_label, table_budget};
-    use crate::tui::data::Gtt;
+    use crate::tui::data::{DataEvent, Gtt};
+    use crate::tui::event::AppEvent;
     use crate::tui::ui::columns;
     use kiteconnect::GttOrder;
+    use kiteconnect::ticker::{Tick, TickerEvent};
 
     fn shown(area_width: u16) -> Vec<&'static str> {
         let fit = columns::fit_columns(table_budget(area_width), 1, &GTT_COLS);
@@ -405,8 +408,13 @@ mod gtt_tests {
         target.quantity = 2.0;
         target.price = 138_650.0;
         let mut row = gtt("two-leg", vec![order(), target], vec![113_436.0, 138_644.0]);
-        row.condition.last_price = 126_040.0;
-        app.gtts = Some(vec![row]);
+        row.condition.tradingsymbol = "MRF".into();
+        app.list_contracts_for_test(&[("NSE", "MRF", 582_913)]);
+        app.on_event(AppEvent::Data(DataEvent::Gtts(Ok(vec![row]))));
+        let mut tick = Tick::default();
+        tick.instrument_token = 582_913;
+        tick.last_price = Some(126_040.0);
+        app.on_event(AppEvent::Ws(TickerEvent::Ticks(vec![tick])));
         let width = 160;
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(width, 6)).unwrap();

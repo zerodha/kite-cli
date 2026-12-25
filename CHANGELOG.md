@@ -43,6 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite gtt place` and `kite gtt modify` refuse a GTT without one trigger value and one order per leg: one of each for a single GTT, two for a two-leg GTT. The dry run had shown these as valid, even with an empty condition and no orders.
 - TUI GTT tickets for BSE stocks accept `MTF`, as NSE ones do, and a new equity GTT has a Product control to choose `CNC` or `MTF`. A GTT opened from a BSE holding's MTF shares used `CNC`.
 - Mouse wheel scrolling in the `Ctrl-K` command palette no longer stalls when a section header or separator line moves under the cursor.
+- The `LTP` column of the TUI's GTT pane shows the live price, as other panes do. It showed the price saved when the trigger was set, so a trigger could look far away when it was close.
 - A watchlist change is refused when Kite sends a list or instrument without an ID, and an ID with unusual characters can no longer lead the request to another Kite API route.
 - `kite portfolio convert` now rejects zero and negative quantities before preparing a conversion request.
 - `kite orders place` refuses a positive `--disclosed-quantity` on NFO and BFO, where Kite does not offer it. The dry run showed the order as ready to send.

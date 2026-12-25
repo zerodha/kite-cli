@@ -1,6 +1,8 @@
 use super::super::modals::cancellation::batch_review_lines;
 use super::super::{App, Modal, PRODUCTS, Side, ToastLevel};
+use crate::cli::StreamMode;
 use crate::tui::data::{self, Gtt};
+use crate::tui::subscriptions::{Demands, Reserve};
 use crate::tui::ticket::{ConfirmState, PendingAction, tick_price};
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -74,6 +76,36 @@ impl App {
             .into_iter()
             .find(|inst| inst.exchange == exchange && inst.tradingsymbol == tradingsymbol)
             .map_or(0, |inst| inst.instrument_token)
+    }
+
+    /// Finds the instrument of each GTT, so that the pane can show its live price.
+    /// Uses the symbol, as the modify ticket does: an exchange can give the token of an
+    /// expired contract to another one.
+    pub(in crate::tui::app) fn link_gtts(&mut self) {
+        self.gtt_tokens = self
+            .gtts
+            .iter()
+            .flatten()
+            .map(|gtt| {
+                let condition = &gtt.condition;
+                let token = self.resolve_token(&condition.exchange, &condition.tradingsymbol);
+                (gtt.id, token)
+            })
+            .filter(|(_, token)| *token != 0)
+            .collect();
+        self.sync_subscriptions();
+    }
+
+    pub(in crate::tui::app) fn gtt_demands(&self) -> Demands {
+        let mut demands = Demands::default();
+        for token in self.gtt_tokens.values() {
+            demands.want(Reserve::Visible, *token, StreamMode::Ltp);
+        }
+        demands
+    }
+
+    pub fn gtt_ltp(&self, gtt: &Gtt) -> Option<f64> {
+        self.live_ltp(*self.gtt_tokens.get(&gtt.id)?)
     }
 
     pub(in crate::tui::app) fn on_gtt_result(
@@ -329,6 +361,7 @@ mod tests {
     use crate::tui::event::AppEvent;
     use crate::tui::instruments::InstrumentStore;
     use crate::tui::ticket::{PendingAction, TicketField, build_confirm, gtt_wire_form};
+    use crate::tui::workspace::Preset;
     use crossterm::event::{KeyCode, KeyEvent};
     use kiteconnect::ticker::TickerEvent;
     use std::sync::Arc;
@@ -366,6 +399,45 @@ mod tests {
         assert_eq!(gtts_order(&gtts, GttSort::Status), vec![1, 2, 0]);
         assert_eq!(gtts_order(&gtts, GttSort::Symbol), vec![1, 2, 0]);
         assert_eq!(gtts_order(&gtts, GttSort::Type), vec![0, 2, 1]);
+    }
+
+    #[test]
+    fn the_ltp_column_shows_the_live_price_and_not_the_one_saved_with_the_trigger() {
+        const INFY: u32 = 408_065;
+        let gtts = || {
+            let mut row = gtt(42, "2026-12-01 10:00:00", "active", "INFY", "single");
+            row.condition.trigger_values = vec![1400.0];
+            row.condition.last_price = 1500.0;
+            AppEvent::Data(DataEvent::Gtts(Ok(vec![row])))
+        };
+        let instruments = || {
+            let store = InstrumentStore::new(vec![
+                master_inst("BSE", "BSE", "INFY", 128_083_204),
+                master_inst("NSE", "NSE", "INFY", INFY),
+            ]);
+            AppEvent::Data(DataEvent::Instruments(Ok(Arc::new(store))))
+        };
+        let subscribed = |app: &App| app.desired_subscriptions().into_keys().collect::<Vec<_>>();
+        for events in [[gtts(), instruments()], [instruments(), gtts()]] {
+            let mut app = test_app();
+            app.set_workspace(Preset::Orders);
+            for event in events {
+                app.on_event(event);
+            }
+            assert_eq!(subscribed(&app), vec![INFY]);
+            let row = |app: &App| {
+                let text = screen(app, W, H);
+                let row = text.lines().find(|line| line.contains("1,400.00"));
+                row.expect("the GTT row").to_string()
+            };
+            assert!(!row(&app).contains("1,500.00"), "{}", row(&app));
+
+            app.on_ws(TickerEvent::Ticks(vec![ltp_tick(INFY, 1405.0)]));
+            assert!(row(&app).contains("1,405.00"), "{}", row(&app));
+
+            app.set_workspace(Preset::Invest);
+            assert!(subscribed(&app).is_empty(), "the pane is off screen");
+        }
     }
 
     /// An active GTT to sell INFY with one leg for each of `products`.

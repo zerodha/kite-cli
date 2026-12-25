@@ -129,6 +129,7 @@ impl App {
             help_max_scroll: Cell::new(0),
             modals: Vec::new(),
             pending_action: false,
+            writes: Vec::new(),
             preview_seq: 0,
             alert_request_seq: 0,
             order_history_seq: 0,

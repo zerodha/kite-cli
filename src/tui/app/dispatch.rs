@@ -3,6 +3,7 @@ use super::{App, ToastLevel};
 use crate::tui::data;
 use crate::tui::marketwatch::Mutation;
 use crate::tui::ticket::{ConfirmEffect, PendingAction};
+use tokio::task::JoinHandle;
 
 impl App {
     pub(in crate::tui::app) fn trading_disabled(&mut self) -> bool {
@@ -26,6 +27,16 @@ impl App {
         false
     }
 
+    pub(in crate::tui::app) fn track_write(&mut self, write: JoinHandle<()>) {
+        self.writes.retain(|write| !write.is_finished());
+        self.writes.push(write);
+    }
+
+    /// Whether every change sent to Kite has its result in the event channel.
+    pub fn writes_finished(&self) -> bool {
+        self.writes.iter().all(JoinHandle::is_finished)
+    }
+
     pub(in crate::tui::app) fn dispatch(
         &mut self,
         action: PendingAction,
@@ -46,7 +57,9 @@ impl App {
                 alert_type,
             } => {
                 self.alert_status_pending.insert(uuid.clone());
-                data::spawn_set_alert_status(client, tx, uuid, label, status, alert_type, true);
+                self.track_write(data::spawn_set_alert_status(
+                    client, tx, uuid, label, status, alert_type, true,
+                ));
             }
             PendingAction::Logout => self.should_logout = true,
             PendingAction::DiscardAlertDraft => {
@@ -62,10 +75,10 @@ impl App {
                 marketwatch::Origin::Command,
             ),
             PendingAction::Place { variety, params } => {
-                data::spawn_place_order(client, tx, variety, *params);
+                self.track_write(data::spawn_place_order(client, tx, variety, *params));
             }
             PendingAction::ConvertPosition { form } => {
-                data::spawn_convert_position(client, tx, form);
+                self.track_write(data::spawn_convert_position(client, tx, form));
             }
             PendingAction::AuthoriseHoldings => {
                 data::spawn_authorise_holdings(client, tx);
@@ -75,24 +88,35 @@ impl App {
                 order_id,
                 parent_order_id,
                 params,
-            } => data::spawn_modify_order(client, tx, variety, order_id, parent_order_id, *params),
+            } => self.track_write(data::spawn_modify_order(
+                client,
+                tx,
+                variety,
+                order_id,
+                parent_order_id,
+                *params,
+            )),
             PendingAction::CancelOrders { targets } => {
-                data::spawn_cancel_orders(client, tx, targets);
+                self.track_write(data::spawn_cancel_orders(client, tx, targets));
             }
             PendingAction::DeleteGtt { trigger_id } => {
-                data::spawn_delete_gtt(client, tx, trigger_id);
+                self.track_write(data::spawn_delete_gtt(client, tx, trigger_id));
             }
             PendingAction::DeleteGtts { trigger_ids } => {
-                data::spawn_delete_gtts(client, tx, trigger_ids);
+                self.track_write(data::spawn_delete_gtts(client, tx, trigger_ids));
             }
-            PendingAction::PlaceGtt { params } => data::spawn_place_gtt(client, tx, *params),
+            PendingAction::PlaceGtt { params } => {
+                self.track_write(data::spawn_place_gtt(client, tx, *params));
+            }
             PendingAction::ModifyGtt { trigger_id, params } => {
-                data::spawn_modify_gtt(client, tx, trigger_id, *params);
+                self.track_write(data::spawn_modify_gtt(client, tx, trigger_id, *params));
             }
             PendingAction::DeleteAlert { uuid, label } => {
-                data::spawn_delete_alert(client, tx, uuid, label);
+                self.track_write(data::spawn_delete_alert(client, tx, uuid, label));
             }
-            PendingAction::DeleteAlerts { uuids } => data::spawn_delete_alerts(client, tx, uuids),
+            PendingAction::DeleteAlerts { uuids } => {
+                self.track_write(data::spawn_delete_alerts(client, tx, uuids));
+            }
         }
         Ok(())
     }

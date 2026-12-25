@@ -328,6 +328,9 @@ pub struct App {
     pub modals: Vec<Modal>,
     pub pending_action: bool,
 
+    /// The tasks that send changes to the account. The session waits for them.
+    writes: Vec<tokio::task::JoinHandle<()>>,
+
     preview_seq: u64,
 
     alert_request_seq: u64,

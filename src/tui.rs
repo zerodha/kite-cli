@@ -43,6 +43,7 @@ use crossterm::terminal::{
 use kiteconnect::KiteConnect;
 use ratatui::Terminal;
 use std::io::{self, IsTerminal};
+use std::time::Duration;
 use tokio::sync::mpsc;
 
 enum SessionExit {
@@ -158,7 +159,70 @@ async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
         eprintln!("kite: {notice}");
     }
 
+    let (stop_tx, mut stop) = mpsc::channel(1);
+    let stop_task = event::spawn_shutdown_events(stop_tx);
+    finish_writes(&mut app, &mut events_rx, &mut io::stderr(), async {
+        // Without a listener there is no signal to wait for.
+        if stop.recv().await.is_none() {
+            std::future::pending::<()>().await;
+        }
+    })
+    .await;
+    if let Ok(task) = stop_task {
+        task.abort();
+    }
+
     result
+}
+
+/// Waits for the changes already sent to Kite and prints what became of each.
+/// Ending the session at once would drop the ones that have not left yet, such
+/// as the rest of a batch. Each request has a timeout, so this ends.
+///
+/// Printing can fail when the terminal is gone. The changes matter more.
+async fn finish_writes(
+    app: &mut App,
+    events: &mut mpsc::Receiver<AppEvent>,
+    out: &mut impl io::Write,
+    stop: impl Future<Output = ()>,
+) {
+    if !app.writes_finished() {
+        let _ = writeln!(
+            out,
+            "kite: waiting for Kite to answer your last change; press Ctrl-C to stop waiting"
+        );
+    }
+    tokio::pin!(stop);
+    loop {
+        // Read this before the events: a task sends its result, then finishes.
+        let finished = app.writes_finished();
+        while let Ok(event) = events.try_recv() {
+            let AppEvent::Data(event) = event else {
+                continue;
+            };
+            if !event.is_write_result() {
+                continue;
+            }
+            app.on_event(AppEvent::Data(event));
+            if let Some(result) = app.toasts().back() {
+                let _ = writeln!(out, "kite: {}", result.text);
+            }
+        }
+        // A result can send the next change, as a queued reorder does.
+        if finished && app.writes_finished() {
+            return;
+        }
+        tokio::select! {
+            () = tokio::time::sleep(Duration::from_millis(20)) => {}
+            () = &mut stop => {
+                let _ = writeln!(
+                    out,
+                    "kite: stopped waiting, so the outcome of your last change is unknown; check your orders, GTTs, alerts, positions and watchlists"
+                );
+                return;
+            }
+        }
+    }
 }
 
 fn spawn_session_tasks(
@@ -311,8 +375,10 @@ pub(crate) fn setup_terminal() -> Result<Terminal<ratatui::backend::CrosstermBac
 }
 
 fn restore_terminal_modes() {
-    let _ = disable_raw_mode();
     leave_screen(&mut io::stdout());
+    // Last, because on Windows the end of mouse capture restores the console
+    // mode from when it began, which was raw. Ctrl-C would then do nothing.
+    let _ = disable_raw_mode();
 }
 
 fn leave_screen(out: &mut impl io::Write) {
@@ -491,6 +557,103 @@ mod tests {
             .expect("loop ends cleanly");
         assert!(app.pending_action, "Enter on a drawn review sends it");
         assert!(app.modals.is_empty());
+    }
+
+    /// Confirms a cancel of five orders and quits before the next frame. Gives
+    /// the app, its events, and the mock that counts the cancels.
+    async fn quit_after_confirming_five_cancels<'a>(
+        server: &'a httpmock::MockServer,
+        name: &str,
+    ) -> (App, mpsc::Receiver<AppEvent>, httpmock::Mock<'a>) {
+        use crate::tui::data::CancelOrderTarget;
+        use crate::tui::ticket::{ConfirmState, PendingAction};
+        let cancels = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::DELETE);
+                then.status(200)
+                    .json_body(serde_json::json!({"status": "success", "data": {"order_id": "1"}}));
+            })
+            .await;
+        let (_, mut terminal, events_tx, mut events_rx, path) = session(name);
+        let client = KiteConnect::builder("test-key")
+            .access_token(kiteconnect::AccessToken::new("tok").unwrap())
+            .base_url(server.base_url())
+            .build()
+            .unwrap();
+        let mut app = App::new(
+            client,
+            events_tx.clone(),
+            marketwatch::State::remote(None, String::new(), None),
+            Pad::default(),
+            false,
+            &crate::tui::settings::Settings::default(),
+        );
+        app.notes_path = Some(path);
+        let targets = (1..=5)
+            .map(|id| CancelOrderTarget {
+                parent_order_id: None,
+                variety: "regular".into(),
+                order_id: id.to_string(),
+            })
+            .collect();
+        app.modals.push(Modal::Confirm(Box::new(ConfirmState::plain(
+            "Cancel 5 orders".into(),
+            vec![("Orders".into(), "5".into())],
+            PendingAction::CancelOrders { targets },
+        ))));
+        key(&events_tx, KeyCode::Char('y'), KeyModifiers::NONE);
+        key(&events_tx, KeyCode::Char('q'), KeyModifiers::NONE);
+        let exit = event_loop(&mut terminal, &mut app, &mut events_rx)
+            .await
+            .expect("loop ends cleanly");
+        assert!(matches!(exit, SessionExit::Quit));
+        (app, events_rx, cancels)
+    }
+
+    #[tokio::test]
+    async fn quitting_sends_the_rest_of_a_confirmed_batch_and_prints_the_result() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, mut events, cancels) =
+            quit_after_confirming_five_cancels(&server, "finish-batch").await;
+
+        let mut out = Vec::new();
+        finish_writes(&mut app, &mut events, &mut out, std::future::pending()).await;
+
+        cancels.assert_calls_async(5).await;
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            "kite: waiting for Kite to answer your last change; press Ctrl-C to stop waiting\n\
+             kite: 5 orders cancelled: 1, 2, 3, 4, 5\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn stopping_the_wait_says_the_outcome_is_unknown() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, mut events, _) =
+            quit_after_confirming_five_cancels(&server, "stop-waiting").await;
+
+        let mut out = Vec::new();
+        finish_writes(&mut app, &mut events, &mut out, std::future::ready(())).await;
+
+        let out = String::from_utf8(out).unwrap();
+        assert!(
+            out.ends_with("the outcome of your last change is unknown; check your orders, GTTs, alerts, positions and watchlists\n"),
+            "{out}"
+        );
+    }
+
+    #[tokio::test]
+    async fn quitting_with_nothing_in_flight_prints_nothing() {
+        use crate::tui::data::DataEvent;
+        let (mut app, _, events_tx, mut events, _) = session("nothing-in-flight");
+        events_tx
+            .try_send(AppEvent::Data(DataEvent::Orders(Err("offline".into()))))
+            .unwrap();
+
+        let mut out = Vec::new();
+        finish_writes(&mut app, &mut events, &mut out, std::future::pending()).await;
+        assert_eq!(String::from_utf8(out).unwrap(), "");
     }
 
     #[tokio::test]

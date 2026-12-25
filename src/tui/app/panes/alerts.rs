@@ -217,7 +217,7 @@ impl App {
                                 ))));
                         } else {
                             self.alert_status_pending.insert(alert.uuid.clone());
-                            data::spawn_set_alert_status(
+                            let write = data::spawn_set_alert_status(
                                 self.client.clone(),
                                 self.events_tx.clone(),
                                 alert.uuid.clone(),
@@ -226,6 +226,7 @@ impl App {
                                 data::alert_wire_type(&alert),
                                 false,
                             );
+                            self.track_write(write);
                         }
                     }
                     KeyCode::Char('e') => self.open_alert_edit(&alert),

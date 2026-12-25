@@ -58,16 +58,17 @@ impl App {
         let client = self.client.clone();
         let tx = self.events_tx.clone();
         let request = self.next_alert_request();
-        if let Some(uuid) = &state.uuid {
-            data::spawn_modify_alert(client, tx, request, uuid.clone(), label, params);
+        let write = if let Some(uuid) = &state.uuid {
+            data::spawn_modify_alert(client, tx, request, uuid.clone(), label, params)
         } else {
             if !self.duplicate_is_allowed(state, level) {
                 return Err(FormIssue::general(
                     "this alert already exists on your account",
                 ));
             }
-            data::spawn_create_alert(client, tx, request, label, params);
-        }
+            data::spawn_create_alert(client, tx, request, label, params)
+        };
+        self.track_write(write);
         Ok(request)
     }
 

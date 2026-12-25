@@ -334,6 +334,7 @@ impl App {
                 "modified",
                 result.map(|order_id| OrderReply {
                     order_id,
+                    switched_to_amo: false,
                     slice_problems: None,
                 }),
             ),

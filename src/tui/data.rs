@@ -148,6 +148,8 @@ impl<K: std::fmt::Display> BatchResult<K> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct OrderReply {
     pub order_id: String,
+    /// Kite was given the order as AMO after it asked for one, not as reviewed.
+    pub switched_to_amo: bool,
     /// Autoslice slices that failed or could not be read, as the CLI words them.
     pub slice_problems: Option<String>,
 }
@@ -731,11 +733,12 @@ where
     })
 }
 
+/// Kite's reply, and whether the order was sent again as AMO.
 async fn place_with_amo_fallback(
     client: &KiteConnect,
     variety: Variety,
     params: OrderParams,
-) -> kiteconnect::Result<Value> {
+) -> kiteconnect::Result<(Value, bool)> {
     match client.place_order(variety, params.clone()).raw().await {
         Err(err)
             if variety == Variety::Regular && api_error_has_hint(&err, 400, "switch_to_amo") =>
@@ -744,8 +747,9 @@ async fn place_with_amo_fallback(
                 .place_order(Variety::Amo, params.tag("switch_to_amo"))
                 .raw()
                 .await
+                .map(|value| (value, true))
         }
-        result => result,
+        result => result.map(|value| (value, false)),
     }
 }
 
@@ -759,8 +763,9 @@ pub fn spawn_place_order(
         let result = place_with_amo_fallback(&client, variety, params)
             .await
             .map_err(api_write_err)
-            .map(|value| OrderReply {
+            .map(|(value, switched_to_amo)| OrderReply {
                 order_id: response_id(&value, "order_id").unwrap_or_else(|| "unknown".to_string()),
+                switched_to_amo,
                 slice_problems: crate::app::render::slice_problems(&value),
             });
         send(&tx, DataEvent::OrderPlaced(result)).await;
@@ -1667,6 +1672,7 @@ mod tests {
                     reply,
                     super::OrderReply {
                         order_id: expected.to_string(),
+                        switched_to_amo: false,
                         slice_problems: None,
                     },
                     "{data}"
@@ -1877,7 +1883,7 @@ mod tests {
                 .body(r#"{"status":"success","data":{"order_id":"amo-1"}}"#);
         });
 
-        let order = place_with_amo_fallback(
+        let (order, switched_to_amo) = place_with_amo_fallback(
             &connect_client(&server),
             Variety::Regular,
             OrderParams::new()
@@ -1888,6 +1894,7 @@ mod tests {
         .expect("converted order");
 
         assert_eq!(order["order_id"], "amo-1");
+        assert!(switched_to_amo);
         regular.assert_calls(1);
         amo.assert_calls(1);
     }
@@ -1926,6 +1933,7 @@ mod tests {
                 reply,
                 super::OrderReply {
                     order_id: "1914227164488687616".to_string(),
+                    switched_to_amo: true,
                     slice_problems: Some(
                         "1 of 5 slices failed; Slice 4 failed: Insufficient funds. Required margin is 228365.92 but available margin is 228358.50. (MarginException)"
                             .to_string()

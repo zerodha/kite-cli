@@ -2579,15 +2579,18 @@ fn invalid_order_and_market_arguments_fail_before_a_request() {
         vec!["--iceberg-legs", "1"],
         vec!["--iceberg-legs", "51"],
         vec!["--tag", "has space"],
+        vec!["--quantity", "0"],
     ] {
         let mut args = PLACE.to_vec();
-        if extra[0] == "--price" {
-            let index = args.iter().position(|value| *value == "--price").unwrap();
+        // A repeated flag also exits 2, whatever its value.
+        if let Some(index) = args.iter().position(|value| *value == extra[0]) {
             args.drain(index..index + 2);
         }
         args.extend(extra);
         let result = setup.run(binary, &args, true);
         assert_eq!(result.status.code(), Some(2), "{args:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains("invalid value"), "{args:?}: {stderr}");
     }
 }
 

@@ -124,10 +124,8 @@ impl Setup {
 fn isolated_env(command: &mut Command) -> &mut Command {
     command.env_clear();
     #[cfg(windows)]
-    for name in ["SYSTEMROOT"] {
-        if let Some(value) = std::env::var_os(name) {
-            command.env(name, value);
-        }
+    if let Some(value) = std::env::var_os("SYSTEMROOT") {
+        command.env("SYSTEMROOT", value);
     }
     command
 }

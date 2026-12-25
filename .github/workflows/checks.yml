@@ -82,10 +82,9 @@ jobs:
           # Cargo.toml sets the dependency features, which Cargo.lock does not record.
           key: deps-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
           restore-keys: deps-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
-      # Builds every target, so it also replaces a separate `cargo check`.
-      - run: cargo test --workspace --locked --no-run
-      - run: "cargo test --workspace --locked --lib -- tui:: app::runtime::"
-      - run: cargo test --workspace --locked --test cli_output
+      # Code behind `cfg(windows)` or `cfg(target_os)` is only linted where it builds.
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
       # Only main saves: a pull request cannot read another one's cache, and the limit is 10 GB.
       - name: Drop our own crate from the cache
         if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'

@@ -191,6 +191,8 @@ $ kite --json request get /quote/ltp -q i=NSE:INFY
 | `kite portfolio positions` | `GET /portfolio/positions` |
 | `kite portfolio auctions` | `GET /portfolio/holdings/auctions` |
 | `kite portfolio convert` | `PUT /portfolio/positions` |
+| `kite portfolio summary` | `GET /portfolio/holdings`, `GET /portfolio/positions`, `GET /orders`, `GET /user/margins` |
+| `kite options chain` | `GET /quote` |
 | `kite market quote`, `ohlc`, `ltp` | `GET /quote`, `GET /quote/ohlc`, `GET /quote/ltp` |
 | `kite historical candles` | `GET /instruments/historical/:instrument_token/:interval` |
 | `kite margins orders`, `basket`, `charges` | `POST /margins/orders`, `POST /margins/basket`, `POST /charges/orders` |
@@ -221,6 +223,7 @@ Short aliases are provided for interactive convenience. In scripts, prefer the c
 | `market quote` | `market full` |
 | `gtt` | `gtts` |
 | `gtt list` | `gtt ls` |
+| `watchlist list` | `watchlist ls` |
 | `mf` | `mutual-funds` |
 | `mf orders` | `mf orderbook` |
 | `mf holdings` | `mf h` |

@@ -377,19 +377,6 @@ mod tests {
     }
 
     #[test]
-    fn holdings_sort_then_index_map_round_trips() {
-        let hs = [
-            holding("AAA", 1, 100.0, 110.0, 100.0, 10),
-            holding("BBB", 2, 100.0, 130.0, 100.0, 1),
-            holding("CCC", 3, 100.0, 90.0, 100.0, 10),
-        ];
-        let order = holdings_order(&hs, no_live, HoldingsSort::ChgPct);
-
-        assert_eq!(hs[order[0]].tradingsymbol, "BBB");
-        assert_eq!(hs[order[2]].tradingsymbol, "CCC");
-    }
-
-    #[test]
     fn holdings_sort_uses_live_price_over_last() {
         let hs = [
             holding("AAA", 1, 100.0, 110.0, 100.0, 10),

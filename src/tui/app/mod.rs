@@ -47,8 +47,6 @@ use crate::tui::price_trail::PriceTrails;
 use crate::tui::settings;
 use crate::tui::split::SplitRatios;
 #[cfg(test)]
-use crate::tui::ticket::PendingAction;
-#[cfg(test)]
 use crate::tui::ticket::TicketField;
 use crate::tui::ui;
 #[cfg(test)]

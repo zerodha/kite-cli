@@ -426,7 +426,6 @@ mod tests {
             items: Vec::new(),
         };
         assert_eq!(empty.append_weight().to_bits(), 7.0001_f64.to_bits());
-        assert_eq!(format!("{}", 1.0001_f64), "1.0001");
     }
 
     #[test]

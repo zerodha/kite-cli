@@ -65,7 +65,7 @@ Common reads:
   kite orders list
 
 Safety:
-  Order, GTT, alert, portfolio-convert, and raw write commands dry-run by default.
+  Order, GTT, alert, watchlist, portfolio-convert, and raw write commands dry-run by default.
   Add --confirm only when you intend to send a live write to Kite.
 ```
 

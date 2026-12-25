@@ -99,7 +99,7 @@ error: request failed: error sending request: client error (Connect): tcp connec
 
 - **CLI** — Verify your internet connection and check any custom `KITE_API_ROOT` or `api_root` value using `kite config show`. `kite doctor` reports this as `✗ Kite API   request failed`.
 - **TUI** — On transient network failures, the TUI keeps the last known data on screen, displays a status toast, and retries automatically. The WebSocket ticker reconnects with exponential backoff while showing `◌ reconnecting` in the header.
-- **Tick streaming (`kite stream ticks`)** — Automatically reconnects if dropped. If it cannot establish an initial connection before `--timeout-seconds` elapses, it exits with `0 ticks in 30.0s`; verify `ticker_url` with `kite config show`.
+- **Tick streaming (`kite stream ticks`)** — Automatically reconnects if dropped. If it cannot establish an initial connection before `--timeout-seconds` elapses, it exits with code `1` and an error that starts with `ticker never connected`; verify `ticker_url` with `kite config show`.
 
 ## Instrument cache issues
 

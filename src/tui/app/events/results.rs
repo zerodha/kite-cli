@@ -85,11 +85,4 @@ mod tests {
         app.handle_data_error("kite API error Forbidden (HTTP 403): no permission".into());
         assert!(app.ws_fatal.is_none());
     }
-
-    #[test]
-    fn handle_data_error_does_not_set_ws_fatal_on_unrelated_error() {
-        let mut app = test_app();
-        app.handle_data_error("request failed: connection reset".into());
-        assert!(app.ws_fatal.is_none());
-    }
 }

@@ -702,7 +702,7 @@ The following actions open a confirmation modal showing the exact parameters or 
 | `~/.config/kite/tui.json` | Theme, preferences, pane border splits, refresh settings, workspace focus, and open watchlist per user ID |
 | `~/.config/kite/notes.json` | Local trading notes and scratchpad entries |
 | `~/.config/kite/config.json` | Saved session credentials written by the sign-in screen (see [Configuration](configuration.md)) |
-| `~/.cache/kite/instruments.json` | Cached exchange instrument master |
+| `~/.cache/kite/instruments.json`, `instruments.bin` | Cached exchange instrument master, and a faster copy built from it |
 | `~/.cache/kite/update.json` | Latest release seen and when it was checked (see [Update notice](#update-notice)) |
 
 Every file save writes to a temporary file in the same directory and atomically renames it into place, ensuring an interrupted write never leaves a corrupted or truncated file. `notes.json` is only rewritten when note contents actually change. Symlinked configuration, settings, and notes files are respected (writes replace the resolved target file, while broken symlinks report an error).

@@ -597,6 +597,38 @@ mod tests {
     }
 
     #[test]
+    fn disclosed_quantity_is_unavailable_on_equity_derivatives() {
+        let parse = |exchange, extra| {
+            let input = format!(
+                "kite orders place --exchange {exchange} --tradingsymbol TEST \
+                 --transaction-type BUY --product MIS --quantity 100 \
+                 --order-type LIMIT --price 100 {extra}"
+            );
+            let Some(Commands::Orders {
+                command: OrdersCommands::Place(args),
+            }) = Cli::try_parse_from(input.split_whitespace())
+                .unwrap()
+                .command
+            else {
+                panic!("expected orders place")
+            };
+            validate_order_place(&args)
+        };
+        for exchange in ["NFO", "bfo"] {
+            let err = parse(exchange, "--disclosed-quantity 25").unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "--disclosed-quantity is not supported on NFO or BFO"
+            );
+            parse(exchange, "").unwrap();
+            parse(exchange, "--disclosed-quantity 0").unwrap();
+        }
+        for exchange in ["NSE", "BSE", "CDS", "BCD", "MCX"] {
+            parse(exchange, "--disclosed-quantity 25").unwrap();
+        }
+    }
+
+    #[test]
     fn order_flags_that_contradict_each_other_are_refused() {
         for (extra, message) in [
             (

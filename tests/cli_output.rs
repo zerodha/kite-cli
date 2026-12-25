@@ -3140,9 +3140,9 @@ fn a_chain_too_long_for_one_request_still_shows_the_strikes_near_spot() {
         })
         .collect();
     fs::write(cache, json!(master).to_string()).unwrap();
-    let spot = Arc::new(Mutex::new(150));
+    let spots = Arc::new(Mutex::new(std::collections::VecDeque::from([150])));
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let (price, log) = (spot.clone(), requests.clone());
+    let (prices, log) = (spots.clone(), requests.clone());
     setup.server.mock(|when, then| {
         when.method(GET).path("/quote");
         then.respond_with(move |request| {
@@ -3156,7 +3156,12 @@ fn a_chain_too_long_for_one_request_still_shows_the_strikes_near_spot() {
                 .into_iter()
                 .map(|key| (key, json!({"last_price": 5, "oi": 1})))
                 .collect();
-            data["NSE:NIFTY 50"]["last_price"] = json!(*price.lock().unwrap());
+            let mut prices = prices.lock().unwrap();
+            data["NSE:NIFTY 50"]["last_price"] = json!(if prices.len() > 1 {
+                prices.pop_front().unwrap()
+            } else {
+                prices[0]
+            });
             HttpMockResponse::builder()
                 .status(200)
                 .body(json!({"status": "success", "data": data}).to_string())
@@ -3184,12 +3189,42 @@ fn a_chain_too_long_for_one_request_still_shows_the_strikes_near_spot() {
     assert_eq!(chain("2"), [148, 149, 150, 151, 152]);
     assert_eq!(requests.lock().unwrap().len(), 1);
 
-    *spot.lock().unwrap() = 3;
+    *spots.lock().unwrap() = [3].into();
     assert_eq!(chain("2"), [1, 2, 3, 4, 5]);
+    {
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(requests.iter().all(|(_, count)| *count <= 500));
+        assert!(requests[2].0 - requests[1].0 >= Duration::from_secs(1));
+    }
+
+    // Every one of the first three replies moves spot outside the requested
+    // window. A final stable price lets an unbounded implementation return
+    // success in finite time, so a regression cannot hang this test.
+    *spots.lock().unwrap() = [3, 297, 3, 3, 3].into();
+    let out = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &["options", "chain", "NIFTY", "--strikes", "2"],
+        true,
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(data["ok"], false);
+    assert!(
+        data["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("spot moved outside the quoted strikes"),
+        "{data}"
+    );
     let requests = requests.lock().unwrap();
-    assert_eq!(requests.len(), 3);
-    assert!(requests.iter().all(|(_, count)| *count <= 500));
-    assert!(requests[2].0 - requests[1].0 >= Duration::from_secs(1));
+    assert_eq!(requests.len(), 6);
+    assert!(requests[3..].iter().all(|(_, count)| *count <= 500));
+    assert!(
+        requests[3..]
+            .windows(2)
+            .all(|w| w[1].0 - w[0].0 >= Duration::from_secs(1))
+    );
 }
 
 #[test]

@@ -23,6 +23,8 @@ const MAX_QUERY: usize = 12_000;
 /// Strikes quoted past each side of the window while watching, so that a move
 /// in spot rarely needs a second request.
 const SPARE_STRIKES: usize = 5;
+/// Stop chasing a moving spot after two requests to recenter the window.
+const MAX_RECENTERS: usize = 2;
 
 /// What the last snapshot of a chain showed.
 #[derive(Default)]
@@ -167,6 +169,7 @@ async fn snapshot(
     width: usize,
     seen: &mut Seen,
 ) -> Result<Value> {
+    let mut recenters = 0;
     let (quotes, spot, atm, shown) = loop {
         let asked = strikes_to_quote(seen.atm, width, &chain.rows);
         let mut keys = vec![spot_key.to_string()];
@@ -191,6 +194,11 @@ async fn snapshot(
         if asked.start <= shown.start && shown.end <= asked.end {
             break (quotes, spot, atm, shown);
         }
+        ensure!(
+            recenters < MAX_RECENTERS,
+            "spot moved outside the quoted strikes; try again"
+        );
+        recenters += 1;
         tokio::time::sleep_until(next_quote).await;
     };
     let window = &chain.rows[shown.clone()];

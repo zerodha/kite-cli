@@ -158,7 +158,7 @@ fn matches_string_field(item: &Value, field: &str, expected: Option<&str>) -> bo
 }
 
 async fn lot_size(rt: &Runtime, exchange: &str, tradingsymbol: &str) -> Result<u32> {
-    let store = crate::instruments::load(&rt.app_uuid()?)
+    let store = crate::instruments::load(rt.demo_root(), &rt.app_uuid()?)
         .await
         .map_err(anyhow::Error::msg)?;
     store

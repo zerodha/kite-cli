@@ -91,13 +91,14 @@ pub async fn handle(rt: &Runtime, command: MfCommands) -> Result<Output> {
 }
 
 async fn mf_instruments_csv(rt: &Runtime) -> Result<RawResponse> {
-    Ok(KiteConnect::builder("unused")
+    let mut builder = KiteConnect::builder("unused")
         .user_agent(crate::app::http::user_agent())
-        .header("X-Kite-App-UUID", rt.app_uuid()?)
-        .build()?
-        .mf_instruments()
-        .response()
-        .await?)
+        .header("X-Kite-App-UUID", rt.app_uuid()?);
+    // Demo mode answers from its own server; it must never reach Kite.
+    if let Some(root) = rt.demo_root() {
+        builder = builder.base_url(root);
+    }
+    Ok(builder.build()?.mf_instruments().response().await?)
 }
 
 async fn instruments(rt: &Runtime, args: MfInstrumentDumpArgs) -> Result<Output> {

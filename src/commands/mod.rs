@@ -27,13 +27,18 @@ use std::io::{self, IsTerminal};
 /// Returns an error if command validation, configuration, or execution fails.
 pub async fn run(cli: Cli) -> Result<Output> {
     let rt = Runtime::from_cli(&cli);
-    if rt.is_demo() {
+    // In text output the banner sits above every table; JSON output carries a
+    // "demo" field, so a machine reading stdout still hears it on stderr.
+    if rt.is_demo() && rt.json {
         eprintln!(
             "DEMO MODE: every value comes from sample data in this binary; no Kite account is used and no order can be sent."
         );
     }
 
     let Some(command) = cli.command else {
+        if rt.is_demo() {
+            bail!("{NO_TUI_IN_DEMO}");
+        }
         if rt.json || !io::stdin().is_terminal() {
             eprintln!("no command given; run `kite --help` or run interactively for setup");
             std::process::exit(2);
@@ -50,7 +55,7 @@ pub async fn run(cli: Cli) -> Result<Output> {
         return Ok(Output::None);
     };
 
-    match command {
+    let output = match command {
         Commands::Options { command } => options::handle(&rt, command).await,
         Commands::Completions { shell } => {
             use clap::CommandFactory;
@@ -91,8 +96,63 @@ pub async fn run(cli: Cli) -> Result<Output> {
         Commands::Mf { command } => mf::handle(&rt, command).await,
         Commands::Stream { command } => stream::handle(&rt, command).await,
         Commands::Watchlist { command } => watchlist::handle(&rt, command).await,
-        Commands::Tui(args) => stream::tui(&rt, args).await,
+        Commands::Tui(args) => {
+            if rt.is_demo() {
+                bail!("{NO_TUI_IN_DEMO}");
+            }
+            stream::tui(&rt, args).await
+        }
         Commands::Request { command } => request::handle(&rt, command).await,
+    }?;
+    Ok(if rt.is_demo() {
+        demo_output(output)
+    } else {
+        output
+    })
+}
+
+const NO_TUI_IN_DEMO: &str = "demo mode has no live ticker, so the terminal UI is unavailable; run a command such as `kite --demo portfolio holdings`";
+
+/// Marks demo output so no reader can mistake it for live data: a `demo` field
+/// on an object payload, and a banner line above every table.
+fn demo_output(output: Output) -> Output {
+    const BANNER: &str = "DEMO DATA - sample values from this binary, not live market data";
+    fn mark(value: &mut serde_json::Value) {
+        if let serde_json::Value::Object(map) = value {
+            map.insert("demo".into(), serde_json::Value::Bool(true));
+        }
+    }
+    match output {
+        Output::Json(mut value) => {
+            mark(&mut value);
+            Output::Json(value)
+        }
+        Output::View(mut value, renderer) => {
+            mark(&mut value);
+            Output::View(
+                value,
+                Box::new(move |value, doc| {
+                    doc.warn(BANNER);
+                    renderer(value, doc);
+                }),
+            )
+        }
+        Output::Check {
+            passed,
+            mut value,
+            renderer,
+        } => {
+            mark(&mut value);
+            Output::Check {
+                passed,
+                value,
+                renderer: Box::new(move |value, doc| {
+                    doc.warn(BANNER);
+                    renderer(value, doc);
+                }),
+            }
+        }
+        other => other,
     }
 }
 
@@ -164,6 +224,7 @@ mod tests {
     /// Demo mode must never look like a live write, even with --confirm.
     #[tokio::test]
     async fn demo_mode_refuses_a_confirmed_write() {
+        let _env = crate::app::runtime::TestEnv::clear().await;
         let cli = Cli::parse_from([
             "kite",
             "--demo",
@@ -194,14 +255,58 @@ mod tests {
         );
     }
 
+    /// Demo mode has no session, so an auth command is refused instead of
+    /// clearing the real saved access token.
+    #[tokio::test]
+    async fn demo_mode_refuses_auth_commands() {
+        let _env = crate::app::runtime::TestEnv::clear().await;
+        for args in [
+            vec!["kite", "--demo", "auth", "logout"],
+            vec!["kite", "--demo", "auth", "login", "AB1234"],
+        ] {
+            let Err(error) = run(Cli::parse_from(args)).await else {
+                panic!("demo mode ran an auth command");
+            };
+            assert!(
+                error.to_string().contains("demo mode has no Kite session"),
+                "{error}"
+            );
+        }
+    }
+
+    /// The terminal UI needs a live ticker, which demo mode does not have.
+    #[tokio::test]
+    async fn demo_mode_refuses_the_terminal_ui() {
+        let _env = crate::app::runtime::TestEnv::clear().await;
+        let Err(error) = run(Cli::parse_from(["kite", "--demo", "tui"])).await else {
+            panic!("demo mode opened the terminal UI");
+        };
+        assert!(error.to_string().contains("no live ticker"), "{error}");
+    }
+
+    /// Demo output is labelled in JSON, not only in tables.
+    #[tokio::test]
+    async fn demo_mode_marks_json_output() {
+        let _env = crate::app::runtime::TestEnv::clear().await;
+        let Output::View(value, _) = run(Cli::parse_from([
+            "kite", "--demo", "--json", "user", "profile",
+        ]))
+        .await
+        .unwrap() else {
+            panic!("expected a view");
+        };
+        assert_eq!(value["demo"], true);
+        assert_eq!(value["user_id"], "DEMO");
+    }
+
     /// Demo mode answers from the server it starts, so it needs no config file
     /// and must not create one.
     #[tokio::test]
     async fn demo_mode_reads_no_config() {
-        let dir = std::env::temp_dir().join(format!("kite-demo-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("config.json");
-        let cli = Cli::parse_from([
+        let _env = crate::app::runtime::TestEnv::clear().await;
+        let path = std::env::temp_dir().join("kite-demo-absent/config.json");
+        assert!(!path.exists(), "the test config path must not exist");
+        let Output::View(value, _) = run(Cli::parse_from([
             "kite",
             "--demo",
             "--json",
@@ -209,14 +314,14 @@ mod tests {
             path.to_str().unwrap(),
             "portfolio",
             "holdings",
-        ]);
-        let Output::View(value, _) = run(cli).await.unwrap() else {
-            panic!("expected JSON");
+        ]))
+        .await
+        .unwrap() else {
+            panic!("expected a view");
         };
         assert_eq!(value.as_array().unwrap().len(), 2);
         assert_eq!(value[0]["tradingsymbol"], "INFY");
         assert!(!path.exists(), "demo mode wrote a config file");
-        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

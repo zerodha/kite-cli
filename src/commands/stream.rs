@@ -213,7 +213,7 @@ async fn resolve_tokens(
     let mut tokens = stream_tokens(args);
     let mut labels = std::collections::HashMap::new();
     if !args.instruments.is_empty() {
-        let store = crate::instruments::load(&rt.app_uuid()?)
+        let store = crate::instruments::load(rt.demo_root(), &rt.app_uuid()?)
             .await
             .map_err(anyhow::Error::msg)?;
         for requested in &args.instruments {

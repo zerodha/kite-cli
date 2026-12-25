@@ -32,7 +32,7 @@ pub async fn handle(rt: &Runtime, command: MarketCommands) -> Result<Output> {
         MarketCommands::Instruments(args) => instruments_dump(rt, args).await,
         MarketCommands::Cache { command } => cache(rt, command).await,
         MarketCommands::Search(args) => {
-            let store = instruments::load(&rt.app_uuid()?)
+            let store = instruments::load(rt.demo_root(), &rt.app_uuid()?)
                 .await
                 .map_err(anyhow::Error::msg)?;
             let search_query = qualify_search(&args.query, args.exchange.as_deref());
@@ -50,7 +50,7 @@ pub async fn handle(rt: &Runtime, command: MarketCommands) -> Result<Output> {
             ))
         }
         MarketCommands::Resolve(args) => {
-            let store = instruments::load(&rt.app_uuid()?)
+            let store = instruments::load(rt.demo_root(), &rt.app_uuid()?)
                 .await
                 .map_err(anyhow::Error::msg)?;
             let matches = store.resolve(&args.symbol, args.exchange.as_deref(), args.limit);
@@ -122,7 +122,7 @@ async fn cache(rt: &Runtime, command: MarketCacheCommands) -> Result<Output> {
         }
         MarketCacheCommands::Refresh => {
             let _status = render::Status::start("Refreshing instrument cache…", rt.json);
-            let store = instruments::refresh(&rt.app_uuid()?)
+            let store = instruments::refresh(rt.demo_root(), &rt.app_uuid()?)
                 .await
                 .map_err(anyhow::Error::msg)?;
             let path = instruments::cache_path();
@@ -170,7 +170,7 @@ fn instrument_records(value: &serde_json::Value, doc: &mut render::Doc) {
 }
 
 async fn instruments_dump(rt: &Runtime, args: InstrumentDumpArgs) -> Result<Output> {
-    let store = instruments::load(&rt.app_uuid()?)
+    let store = instruments::load(rt.demo_root(), &rt.app_uuid()?)
         .await
         .map_err(anyhow::Error::msg)?;
 

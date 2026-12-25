@@ -72,7 +72,7 @@ async fn positions(
             "invalid position arrays"
         );
         value["groups"] = if has_rows {
-            let store = instruments::load(&rt.app_uuid()?)
+            let store = instruments::load(rt.demo_root(), &rt.app_uuid()?)
                 .await
                 .map_err(anyhow::Error::msg)?;
             render::grouped_positions(&value, &store, grouping)
@@ -86,7 +86,7 @@ async fn positions(
             render::positions(value, None, doc);
         }));
     };
-    let store = instruments::load(&rt.app_uuid()?).await;
+    let store = instruments::load(rt.demo_root(), &rt.app_uuid()?).await;
     Ok(Output::view(value, move |value, doc| match store {
         Ok(store) => render::positions(value, Some((&store, grouping)), doc),
         Err(err) => {

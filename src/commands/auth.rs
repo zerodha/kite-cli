@@ -9,6 +9,9 @@ use serde_json::json;
 use std::io::{self, IsTerminal, Write};
 
 pub async fn handle(rt: &Runtime, command: AuthCommands) -> Result<Output> {
+    if rt.is_demo() {
+        bail!("demo mode has no Kite session: there is nothing to sign in to or revoke");
+    }
     match command {
         AuthCommands::Login { user_id } => {
             let creds = rt.resolve_credentials()?;

@@ -63,7 +63,7 @@ async fn chain(
 ) -> Result<Output> {
     let name = underlying.trim().to_ascii_uppercase();
     let today = today_ist();
-    let store = instruments::load(&rt.app_uuid()?)
+    let store = instruments::load(rt.demo_root(), &rt.app_uuid()?)
         .await
         .map_err(anyhow::Error::msg)?;
     let exact = (!expiry.eq_ignore_ascii_case("nearest")).then_some(expiry);

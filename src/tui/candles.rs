@@ -353,7 +353,7 @@ mod tests {
     }
 
     /// Folds one tick and returns the volume of the current candle.
-    fn fold(store: &mut CandleStore, interval: ChartInterval, total: u64, roll: Roll) -> u64 {
+    fn fold(store: &mut CandleStore, interval: ChartInterval, total: u64, roll: &Roll) -> u64 {
         let total = (total > 0).then_some(total);
         store.fold_tick(INFY, 105.0, total, |key, _| {
             if key == interval {
@@ -378,7 +378,7 @@ mod tests {
             (5_030, 0),
         ] {
             let mut store = stocked();
-            let mut fold = |total, roll| fold(&mut store, ChartInterval::M5, total, roll);
+            let mut fold = |total, roll: Roll| fold(&mut store, ChartInterval::M5, total, &roll);
             assert_eq!(fold(5_000, Roll::Extend), 0, "loaded volume is kept");
             assert_eq!(fold(5_040, Roll::Extend), 40);
             assert_eq!(fold(opening, Roll::Open(NEXT_BAR)), volume);
@@ -390,7 +390,7 @@ mod tests {
     fn the_first_candle_of_a_day_counts_all_of_it() {
         for opening in [30, 0] {
             let mut store = stocked();
-            let mut fold = |total, roll| fold(&mut store, ChartInterval::M5, total, roll);
+            let mut fold = |total, roll: Roll| fold(&mut store, ChartInterval::M5, total, &roll);
             fold(50_000, Roll::Extend);
             assert_eq!(fold(opening, Roll::Open(NEXT_DAY)), opening);
             assert_eq!(fold(45, Roll::Extend), 45);
@@ -400,7 +400,7 @@ mod tests {
     #[test]
     fn a_daily_candle_shows_the_total_of_its_day() {
         let mut store = stocked();
-        let mut fold = |total, roll| fold(&mut store, ChartInterval::Day, total, roll);
+        let mut fold = |total, roll: Roll| fold(&mut store, ChartInterval::Day, total, &roll);
         assert_eq!(fold(5_000, Roll::Extend), 5_000);
         assert_eq!(fold(4_990, Roll::Extend), 5_000, "stale");
         assert_eq!(fold(0, Roll::Open(NEXT_DAY)), 0);
@@ -410,9 +410,9 @@ mod tests {
     #[test]
     fn trades_during_a_connection_gap_go_to_no_single_candle() {
         let mut store = stocked();
-        fold(&mut store, ChartInterval::M5, 5_000, Roll::Extend);
+        fold(&mut store, ChartInterval::M5, 5_000, &Roll::Extend);
         store.forget_volume_totals();
-        let mut fold = |total, roll| fold(&mut store, ChartInterval::M5, total, roll);
+        let mut fold = |total, roll: Roll| fold(&mut store, ChartInterval::M5, total, &roll);
         assert_eq!(fold(8_000, Roll::Open(NEXT_BAR)), 0);
         assert_eq!(fold(8_010, Roll::Extend), 10);
     }

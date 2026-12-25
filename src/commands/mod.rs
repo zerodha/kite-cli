@@ -182,12 +182,12 @@ mod tests {
                 "/portfolio/positions",
             ),
             (
-                "gtt place --condition-json {} --orders-json []",
+                r#"gtt place --condition-json {"trigger_values":[100]} --orders-json [{}]"#,
                 "POST",
                 "/gtt/triggers",
             ),
             (
-                "gtt modify --trigger-id 123 --type single --condition-json {} --orders-json []",
+                r#"gtt modify --trigger-id 123 --type single --condition-json {"trigger_values":[100]} --orders-json [{}]"#,
                 "PUT",
                 "/gtt/triggers/123",
             ),

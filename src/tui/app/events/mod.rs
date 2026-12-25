@@ -294,11 +294,14 @@ impl App {
                 self.holdings_error = Some(err.clone());
                 self.handle_data_error(err);
             }
+            DataEvent::Profile(Err(err)) => {
+                self.profile_failed = true;
+                self.handle_data_error(err);
+            }
             DataEvent::Positions(Err(err))
             | DataEvent::MfHoldings(Err(err))
             | DataEvent::Orders(Err(err))
             | DataEvent::Margins(Err(err))
-            | DataEvent::Profile(Err(err))
             | DataEvent::Gtts(Err(err)) => self.handle_data_error(err),
             DataEvent::Auctions(Err(err)) => {
                 self.bids.auctions_error = Some(err.clone());

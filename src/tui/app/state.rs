@@ -108,6 +108,7 @@ impl App {
             update_available: None,
             funds: None,
             profile: None,
+            profile_failed: false,
             instruments: None,
             instruments_error: None,
             instrument_master_day: today_ist(),

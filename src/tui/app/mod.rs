@@ -291,6 +291,8 @@ pub struct App {
     pub funds: Option<Funds>,
 
     pub profile: Option<Profile>,
+    /// Whether the last read of `profile` failed, so none is in flight.
+    profile_failed: bool,
     pub instruments: Option<Arc<InstrumentStore>>,
     pub instruments_error: Option<String>,
 

@@ -124,7 +124,7 @@ Required flags: `--exchange`, `--tradingsymbol`, `--transaction-type`, `--order-
 - `LIMIT` and `SL` orders need a positive `--price`. `SL` and `SL-M` orders need a positive `--trigger-price`.
 - An `SL` order's `--trigger-price` cannot be higher than its `--price` on a `BUY`, or lower than it on a `SELL`, because Kite rejects it. The TUI order ticket refuses the same orders, including an open order modified into `SL`.
 - Iceberg legs (`--iceberg-legs`) must be between `2` and `50`. `--variety iceberg` needs `--iceberg-legs`, and the iceberg flags need `--variety iceberg`. Without `--iceberg-quantity`, the CLI sends what Kite web does: the quantity split across the legs, rounded up to whole lots of the instrument.
-- `--validity TTL` needs `--validity-ttl`, and `--validity-ttl` needs `--validity TTL`.
+- `--validity TTL` needs `--validity-ttl`, and `--validity-ttl` needs `--validity TTL`, on `orders modify` too.
 - `--variety auction` needs `--auction-number`.
 - For `MARKET` and `SL-M` orders, use `--market-protection -1` for automatic protection or specify `1` to `100` percent. [Market protection](https://kite.trade/docs/connect/v3/orders/#market-protection)
 - For a regular NSE or BSE `MARKET` order in the closing auction, use `--market-protection 0` to omit protection. Kite checks the instrument and order entry window. [Closing auction API rules](https://kite.trade/forum/discussion/16440/closing-auction-session-cas-revised-timings-and-api-changes)

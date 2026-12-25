@@ -630,16 +630,22 @@ pub(crate) fn qty_field(value: &Value, key: &str) -> Cell {
         .map_or_else(|| nullable_price(&value[key], ""), qty)
 }
 pub(crate) fn change(value: f64) -> Cell {
-    if format::price(value) == "0.00" {
-        "0.00".into()
+    price_change(value, "")
+}
+
+pub(crate) fn price_change(value: f64, exchange: &str) -> Cell {
+    let mut cell = price(value, exchange);
+    if matches!(cell.text.as_str(), "0.00" | "0.0000") {
+        return cell;
+    }
+    if value > 0.0 {
+        cell.text.insert(0, '+');
+        cell.tone(Tone::Good)
     } else {
-        Cell::from(format::signed_price(value)).tone(if value > 0.0 {
-            Tone::Good
-        } else {
-            Tone::Bad
-        })
+        cell.tone(Tone::Bad)
     }
 }
+
 pub(crate) fn change_pct(value: f64) -> Cell {
     if value.abs() < 0.005 {
         "0.00%".into()
@@ -1589,7 +1595,7 @@ pub(crate) fn tick_line(
         .last_price
         .zip(tick.close)
         .map(|(last, close)| last - close);
-    let change = delta.map_or_else(|| "–".into(), change);
+    let change = delta.map_or_else(|| "–".into(), |value| price_change(value, exchange));
     let percent = delta
         .zip(tick.close)
         .filter(|(_, close)| *close > 0.0)
@@ -1831,6 +1837,26 @@ mod tests {
             String::from_utf8(stdout).unwrap(),
             "05:30:00  NSE:INFY      1,573.15       +5.35    +0.34%     11,75,986    2,56,511    3,60,503\n"
         );
+    }
+
+    #[test]
+    fn currency_tick_changes_keep_segment_precision() {
+        for (token, symbol, last, expected) in [
+            (259, "token=259", 83.0025, "+0.0025"),
+            (262, "token=262", 82.9975, "-0.0025"),
+            (259, "CDS:USDINR", 83.0, "0.0000"),
+            (262, "BCD:USDINR", 83.0125, "+0.0125"),
+            (257, "NSE:INFY", 83.25, "+0.25"),
+        ] {
+            let mut tick = kiteconnect::ticker::Tick::default();
+            tick.instrument_token = token;
+            tick.last_price = Some(last);
+            tick.close = Some(83.0);
+            let mut out = Vec::new();
+            tick_line(&mut out, &tick, symbol, 12, 0, Term::default()).unwrap();
+            let line = String::from_utf8(out).unwrap();
+            assert_eq!(line.split_whitespace().nth(3), Some(expected), "{line}");
+        }
     }
 
     #[test]

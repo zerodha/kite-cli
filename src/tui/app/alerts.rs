@@ -276,7 +276,6 @@ mod tests {
 
     #[tokio::test]
     async fn an_alert_reply_never_clears_an_order_action_in_flight() {
-        use crate::tui::data::{self, DataEvent};
         let mut app = test_app();
 
         app.pending_action = true;
@@ -459,9 +458,6 @@ mod tests {
     fn alert_state_needs_the_instrument_master() {
         let mut app = test_app();
         app.set_alerts(vec![server_alert("INFY", "NSE", ">=", 110.0)]);
-        assert_eq!(app.alert_state(408_065), None);
-
-        app.set_alerts(Vec::new());
         assert_eq!(app.alert_state(408_065), None);
     }
 

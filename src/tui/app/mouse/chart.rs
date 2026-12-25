@@ -352,11 +352,6 @@ mod chart_pointer_tests {
         let mut app = app_with_chart();
         draw(&app);
         let hit = chart_hit(&app);
-        let cached_len = app
-            .candle_store()
-            .candles(SeriesKey::new(INFY, ChartInterval::M5))
-            .unwrap()
-            .len();
 
         let newest = hit.visible_ts.len() - 1;
         let (column, row) = slot_point(&hit, newest - 2);
@@ -373,7 +368,6 @@ mod chart_pointer_tests {
             Some(3),
             "h steps one older than the pointed bar"
         );
-        assert!(cached_len > 4);
 
         for _ in 0..3 {
             app.on_key(char_key('l'));

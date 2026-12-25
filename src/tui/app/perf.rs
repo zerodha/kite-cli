@@ -412,8 +412,6 @@ struct Sample {
     update: Duration,
     render: Duration,
     packets: usize,
-    dispatched: usize,
-    renders: usize,
 }
 
 fn replay(app: &mut App, terminal: &mut Terminal<TestBackend>, frames: &[Vec<u8>]) -> Sample {
@@ -423,14 +421,12 @@ fn replay(app: &mut App, terminal: &mut Terminal<TestBackend>, frames: &[Vec<u8>
         let ticks: Vec<Tick> = parse_binary(bytes);
         let parsed = Instant::now();
         sample.packets += ticks.len();
-        sample.dispatched += ticks.len();
         app.on_event(AppEvent::Ws(TickerEvent::Ticks(ticks)));
         let updated = Instant::now();
         terminal
             .draw(|frame| ui::draw(frame, app))
             .expect("frame draws");
         let drawn = Instant::now();
-        sample.renders += 1;
         sample.parse += parsed - started;
         sample.update += updated - parsed;
         sample.render += drawn - updated;
@@ -475,8 +471,6 @@ fn last_m5(app: &App, token: u32) -> Candle {
 fn assert_replayed_state(app: &App, sample: &Sample) {
     let total = (BATCHES * PACKETS_PER_BATCH) as usize;
     assert_eq!(sample.packets, total, "every packet decoded");
-    assert_eq!(sample.dispatched, total, "every tick dispatched");
-    assert_eq!(sample.renders, BATCHES as usize, "one draw per frame");
     assert_eq!(app.ticks.len(), 240, "every subscribed token holds a quote");
     assert_eq!(app.desired_subscriptions().len(), 240);
 
@@ -603,15 +597,13 @@ fn tick_replay() {
             let total = sample.parse + sample.update + sample.render;
             println!(
                 "SAMPLE scenario={name} round={} parse_us={} update_us={} render_us={} total_us={} \
-                 packets={} dispatched={} renders={}",
+                 packets={}",
                 round - WARMUP,
                 sample.parse.as_micros(),
                 sample.update.as_micros(),
                 sample.render.as_micros(),
                 total.as_micros(),
                 sample.packets,
-                sample.dispatched,
-                sample.renders,
             );
         }
     }

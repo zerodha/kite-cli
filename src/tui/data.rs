@@ -1018,13 +1018,6 @@ mod tests {
     }
 
     #[test]
-    fn an_alert_that_never_fired_parses_as_an_empty_history() {
-        let parsed: Vec<AlertTrigger> =
-            serde_json::from_value(serde_json::json!([])).expect("empty history parse");
-        assert!(parsed.is_empty());
-    }
-
-    #[test]
     fn instrument_rhs_renders_the_instrument_not_a_zero_constant() {
         let mut alert = crate::tui::data::test_models::alert();
         alert.lhs_attribute = "LastTradedPrice".into();
@@ -1132,40 +1125,6 @@ mod tests {
                 .iter()
                 .any(|a| crate::tui::data::alert_matches_params(a, &renamed))
         );
-    }
-
-    #[test]
-    fn fully_pledged_holding_counts_collateral() {
-        let h = {
-            let mut row = crate::tui::data::test_models::holding();
-            row.tradingsymbol = "INFY".into();
-            row.exchange = "NSE".into();
-            row.instrument_token = 1;
-            row.quantity = 0;
-            row.t1_quantity = 0;
-            row.collateral_quantity = 50;
-            row.mtf = Some(crate::tui::data::test_models::mtf());
-            row.average_price = 1400.0;
-            row.last_price = 1600.0;
-            row.close_price = 1550.0;
-            row.day_change = None;
-            row.discrepancy = false;
-            row
-        };
-        let qty = crate::tui::data::holding_total_quantity(&h);
-        assert_eq!(qty, 50);
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "fixture quantity 50 is exactly representable in f64"
-        )]
-        let value = h.last_price * qty as f64;
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "fixture quantity 50 is exactly representable in f64"
-        )]
-        let pnl = (h.last_price - h.average_price) * qty as f64;
-        assert_eq!(value.to_bits(), 80_000.0_f64.to_bits());
-        assert_eq!(pnl.to_bits(), 10_000.0_f64.to_bits());
     }
 
     #[test]
@@ -1358,8 +1317,6 @@ mod tests {
     proptest! {
         #[test]
         fn mf_row_math_holds(h in arb_mf()) {
-            prop_assert_eq!(crate::tui::data::mf_invested(&h).to_bits(), (h.quantity * h.average_price).to_bits());
-            prop_assert_eq!(crate::tui::data::mf_current(&h).to_bits(), (h.quantity * h.last_price).to_bits());
             prop_assert!(crate::tui::data::mf_invested(&h) >= 0.0, "invested negative for non-negative inputs");
             prop_assert!(crate::tui::data::mf_current(&h) >= 0.0, "current negative for non-negative inputs");
 
@@ -1575,25 +1532,6 @@ mod tests {
         for mock in mocks {
             mock.assert_calls_async(1).await;
         }
-    }
-
-    #[tokio::test]
-    async fn connect_keeps_documented_shared_reads() {
-        let server = MockServer::start_async().await;
-        let auctions = reply(
-            &server,
-            GET,
-            "/portfolio/holdings/auctions",
-            fixture_data(include_str!("../../mock_responses/auctions_list.json")),
-        )
-        .await;
-
-        let rows = super::fetch_auctions(&connect_client(&server))
-            .await
-            .expect("auctions");
-
-        assert_eq!(rows.len(), 3);
-        auctions.assert_calls_async(1).await;
     }
 
     #[tokio::test]

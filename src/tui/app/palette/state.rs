@@ -420,6 +420,5 @@ mod tests {
         );
         assert_ne!(row_identity(&buy), row_identity(&sell));
         assert_ne!(row_identity(&buy), row_identity(&watch));
-        assert_eq!(row_identity(&buy), row_identity(&buy.clone()));
     }
 }

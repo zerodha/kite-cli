@@ -28,6 +28,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Cancelling several orders, or deleting several GTTs, in the TUI is faster. Each request started 100 ms after the reply to the one before; now they start 110 ms apart, or when the reply comes if that is later.
 - `kite doctor` checks your session and looks for a new release at the same time, and `kite market instruments` reads only the rows it prints.
 - `kite portfolio summary` is about three times faster: it asks for holdings, positions, orders and margins at once instead of one after another. Commands that make several requests share one connection instead of opening a new one for each.
+- The Windows installer finishes in about 1 second instead of 8 on Windows PowerShell, which spent most of the download redrawing its progress bar.
 
 ### Fixed
 
@@ -43,6 +44,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite orders place` and the TUI order ticket refuse an SL order whose trigger is past its price, higher on a BUY or lower on a SELL, before sending it. Kite rejected these, and the dry run and the review had shown them as valid.
 - The installers refuse to install when `kite` (`kite.exe` on Windows) in the install directory is itself a directory. They used to put the program inside it and report success.
 - The `52wk` bar in the TUI's zoomed Depth pane covers 52 weeks. It covered about 36, so it could miss the real high or low. An instrument with a shorter history shows the weeks it covers, such as `23wk`. The `1D` chart loads 365 days instead of 250.
+- `wl RENAME` in capitals in the TUI command palette offers the space before the new name, as `wl rename` does.
+- Clicking `>` in a TUI form, such as the TTL minutes of an order ticket, moves to the next value. Only the space before it worked.
+- The selected-alert panel in the TUI shows the `… N more` line when an alert places more than 5 orders. The line was cut off.
+- Pressing `a` on Holdings in the TUI asks Kite for your account profile again if it did not load at start. It used to say that the authorisation status was still loading until you restarted.
+- A TUI watchlist change that times out or loses its connection now says that its outcome is unknown and asks you to check the watchlist. It used to say `retrying automatically`, but the change was never sent again.
+- A confirmed write that fails with a 5xx, such as `NetworkException` or `DataException`, or with a response that cannot be read now says its outcome is unknown, as a dropped connection already did, and `--json` marks the error with `"outcome": "unknown"`. Kite may have placed such an order, so check the order book before retrying. The TUI uses the same rule.
 
 ### Security
 

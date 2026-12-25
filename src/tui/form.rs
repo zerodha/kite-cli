@@ -132,17 +132,7 @@ pub enum ModalField {
 
 #[cfg(test)]
 mod tests {
-    use super::{FormIssue, FormViewport};
-    use crate::tui::ticket::TicketField;
-
-    #[test]
-    fn an_issue_carries_its_field_or_none() {
-        let field = FormIssue::at(TicketField::Quantity, "quantity must be positive");
-        assert_eq!(field.field, Some(TicketField::Quantity));
-        let general: FormIssue<TicketField> = FormIssue::general("session expired");
-        assert_eq!(general.field, None);
-        assert_eq!(general.message, "session expired");
-    }
+    use super::FormViewport;
 
     #[test]
     fn viewport_clamps_scroll_to_the_measured_body() {

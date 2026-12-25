@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -12,6 +14,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "scripts/install.sh"
 TAG = "v0.1.0"
+# NixOS keeps the installer's tools outside /usr/bin and /bin.
+TOOLS = [shutil.which(tool) for tool in ("awk", "cp", "gzip", "rm", "sha256sum", "shasum", "tar")]
+SYSTEM_PATH = ":".join(dict.fromkeys(["/usr/bin", "/bin", *(os.path.dirname(tool) for tool in TOOLS if tool)]))
 
 
 class InstallTests(unittest.TestCase):
@@ -80,7 +85,7 @@ class InstallTests(unittest.TestCase):
             if directory_target:
                 (install_dir / "kite").mkdir()
             env = {
-                "PATH": f"{commands}:{install_dir}:/usr/bin:/bin" if use_default_destination else f"{commands}:/usr/bin:/bin",
+                "PATH": f"{commands}:{install_dir}:{SYSTEM_PATH}" if use_default_destination else f"{commands}:{SYSTEM_PATH}",
                 "HOME": str(home),
                 "TMPDIR": str(root),
                 "FIXTURE_RELEASES": str(fixture_releases),

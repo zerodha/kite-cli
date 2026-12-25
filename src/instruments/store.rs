@@ -198,9 +198,10 @@ impl InstrumentStore {
         self.table.by_token(token).map(|row| self.row(row))
     }
 
+    /// The first `count` instruments, in master order.
     #[must_use]
-    pub fn into_vec(self) -> Vec<Instrument> {
-        (0..self.len())
+    pub fn first(&self, count: usize) -> Vec<Instrument> {
+        (0..count.min(self.len()))
             .map(|row| self.table.instrument(row))
             .collect()
     }

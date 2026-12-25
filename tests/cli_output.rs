@@ -2833,16 +2833,9 @@ fn option_chain_selects_atm_and_checks_expiry() {
         json!([leg(1, "CE", 100), leg(2, "PE", 100), leg(3, "CE", 110)]).to_string(),
     )
     .unwrap();
-    let spot = setup.server.mock(|when, then| {
-        when.method(GET)
-            .path("/quote/ltp")
-            .query_param("i", "NSE:NIFTY 50");
-        then.status(200)
-            .json_body(json!({"status":"success","data":{"NSE:NIFTY 50":{"last_price":102}}}));
-    });
-    setup.server.mock(|when,then|{
-        when.method(GET).path("/quote").query_param("i","NFO:NIFTY100CE").query_param("i","NFO:NIFTY100PE");
-        then.status(200).json_body(json!({"status":"success","data":{"NFO:NIFTY100CE":{"oi":20,"last_price":5,"volume":123,"depth":{"buy":[{"price":4}],"sell":[{"price":6}]}},"NFO:NIFTY100PE":{"oi":30,"last_price":3}}}));
+    let quotes = setup.server.mock(|when,then|{
+        when.method(GET).path("/quote").query_param("i","NSE:NIFTY 50").query_param("i","NFO:NIFTY100CE").query_param("i","NFO:NIFTY100PE");
+        then.status(200).json_body(json!({"status":"success","data":{"NSE:NIFTY 50":{"last_price":102},"NFO:NIFTY100CE":{"oi":20,"last_price":5,"volume":123,"depth":{"buy":[{"price":4}],"sell":[{"price":6}]}},"NFO:NIFTY100PE":{"oi":30,"last_price":3}}}));
     });
     let bad = setup.run(
         kite,
@@ -2850,9 +2843,10 @@ fn option_chain_selects_atm_and_checks_expiry() {
         true,
     );
     assert!(!bad.status.success());
-    spot.assert_calls(0);
+    quotes.assert_calls(0);
     let out = setup.run(kite, &["options", "chain", "nifty", "--strikes", "0"], true);
     assert!(out.status.success(), "{out:?}");
+    quotes.assert_calls(1);
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["rows"].as_array().unwrap().len(), 1);
     assert_eq!(v["window_pcr"], 1.5);
@@ -2871,10 +2865,7 @@ fn option_chain_selects_atm_and_checks_expiry() {
 }
 
 #[test]
-fn sensex50_uses_bse_spot_and_paces_decimal_quotes() {
-    use std::sync::{Arc, OnceLock};
-    use std::time::{Duration, Instant};
-
+fn sensex50_uses_bse_spot_and_decimal_quotes() {
     let setup = Setup::new();
     let cache = setup.cache_path();
     fs::create_dir_all(cache.parent().unwrap()).unwrap();
@@ -2887,48 +2878,18 @@ fn sensex50_uses_bse_spot_and_paces_decimal_quotes() {
         })
     };
     fs::write(cache, json!([leg(1, "CE"), leg(2, "PE")]).to_string()).unwrap();
-    let last = Arc::new(OnceLock::new());
-    let observed = last.clone();
-    let spot = setup.server.mock(|when, then| {
-        when.method(GET)
-            .path("/quote/ltp")
-            .query_param("i", "BSE:SNSX50");
-        then.respond_with(move |_| {
-            observed.get_or_init(Instant::now);
-            HttpMockResponse::builder()
-                .status(200)
-                .body(
-                    json!({"status":"success","data":{"BSE:SNSX50":{"last_price":100}}})
-                        .to_string(),
-                )
-                .build()
-        });
-    });
     let quotes = setup.server.mock(|when, then| {
         when.method(GET)
             .path("/quote")
+            .query_param("i", "BSE:SNSX50")
             .query_param("i", "BFO:SENSEX50100CE")
             .query_param("i", "BFO:SENSEX50100PE");
-        then.respond_with(move |_| {
-            if last
-                .get()
-                .is_none_or(|t| t.elapsed() < Duration::from_secs(1))
-            {
-                return HttpMockResponse::builder().status(429).build();
-            }
-            HttpMockResponse::builder()
-                .status(200)
-                .body(
-                    json!({
-                        "status": "success", "data": {
-                            "BFO:SENSEX50100CE": {"oi": 1200.0, "last_price": 5},
-                            "BFO:SENSEX50100PE": {"oi": 1500.0, "last_price": 3}
-                        }
-                    })
-                    .to_string(),
-                )
-                .build()
-        });
+        then.status(200)
+            .json_body(json!({"status": "success", "data": {
+                "BSE:SNSX50": {"last_price": 100},
+                "BFO:SENSEX50100CE": {"oi": 1200.0, "last_price": 5},
+                "BFO:SENSEX50100PE": {"oi": 1500.0, "last_price": 3}
+            }}));
     });
     let out = setup.run(
         Path::new(env!("CARGO_BIN_EXE_kite")),
@@ -2936,12 +2897,87 @@ fn sensex50_uses_bse_spot_and_paces_decimal_quotes() {
         true,
     );
     assert!(out.status.success(), "{out:?}");
-    spot.assert_calls(1);
     quotes.assert_calls(1);
     let data: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(data["rows"][0]["call"]["oi"], 1200.0);
     assert_eq!(data["rows"][0]["put"]["oi"], 1500.0);
     assert_eq!(data["window_pcr"], 1.25);
+}
+
+/// One quote request takes 500 instruments, so a longer chain starts from its
+/// middle. When spot is elsewhere, a second request a second later finds it.
+#[test]
+fn a_chain_too_long_for_one_request_still_shows_the_strikes_near_spot() {
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    let setup = Setup::new();
+    let cache = setup.cache_path();
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    let master: Vec<_> = (1..=300)
+        .flat_map(|strike| {
+            ["CE", "PE"].map(|kind| {
+                json!({
+                    "instrument_token": strike * 2 + i32::from(kind == "PE"),
+                    "tradingsymbol": format!("NIFTY{strike}{kind}"), "name": "NIFTY",
+                    "exchange": "NFO", "segment": "NFO-OPT", "instrument_type": kind,
+                    "strike": strike, "expiry_date": "2099-01-01", "lot_size": 50,
+                    "tick_size": 0.05
+                })
+            })
+        })
+        .collect();
+    fs::write(cache, json!(master).to_string()).unwrap();
+    let spot = Arc::new(Mutex::new(150));
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let (price, log) = (spot.clone(), requests.clone());
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/quote");
+        then.respond_with(move |request| {
+            let keys: Vec<String> = request
+                .query_params()
+                .iter()
+                .map(|(_, key)| key.clone())
+                .collect();
+            log.lock().unwrap().push((Instant::now(), keys.len()));
+            let mut data: serde_json::Map<_, _> = keys
+                .into_iter()
+                .map(|key| (key, json!({"last_price": 5, "oi": 1})))
+                .collect();
+            data["NSE:NIFTY 50"]["last_price"] = json!(*price.lock().unwrap());
+            HttpMockResponse::builder()
+                .status(200)
+                .body(json!({"status": "success", "data": data}).to_string())
+                .build()
+        });
+    });
+    let chain = |strikes: &str| -> Vec<i64> {
+        let out = setup.run(
+            Path::new(env!("CARGO_BIN_EXE_kite")),
+            &["options", "chain", "NIFTY", "--strikes", strikes],
+            true,
+        );
+        assert!(out.status.success(), "{out:?}");
+        let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let rows = data["rows"].as_array().unwrap();
+        assert!(rows.iter().all(|row| row["call"]["last_price"] == 5.0));
+        rows.iter()
+            .map(|row| {
+                let strike = row["strike"].as_f64().unwrap();
+                format!("{strike}").parse().unwrap()
+            })
+            .collect()
+    };
+
+    assert_eq!(chain("2"), [148, 149, 150, 151, 152]);
+    assert_eq!(requests.lock().unwrap().len(), 1);
+
+    *spot.lock().unwrap() = 3;
+    assert_eq!(chain("2"), [1, 2, 3, 4, 5]);
+    let requests = requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(requests.iter().all(|(_, count)| *count <= 500));
+    assert!(requests[2].0 - requests[1].0 >= Duration::from_secs(1));
 }
 
 #[test]
@@ -3018,7 +3054,7 @@ fn failed_watch(
     };
     let calls = AtomicUsize::new(0);
     setup.server.mock(|when, then| {
-        when.method(GET).path("/quote/ltp");
+        when.method(GET).path("/quote");
         then.respond_with(move |_| {
             if limited && calls.fetch_add(1, Ordering::SeqCst) > 0 {
                 return respond(
@@ -3027,19 +3063,13 @@ fn failed_watch(
                         "error_type": "NetworkException"}),
                 );
             }
-            respond(
-                200,
-                json!({"status": "success", "data": {"NSE:NIFTY 50": {"last_price": 100}}}),
-            )
-        });
-    });
-    setup.server.mock(|when, then| {
-        when.method(GET).path("/quote");
-        then.respond_with(move |_| {
             after_snapshot();
             respond(
                 200,
-                json!({"status": "success", "data": {"NFO:NIFTY100CE": {"oi": 1, "last_price": 5}}}),
+                json!({"status": "success", "data": {
+                    "NSE:NIFTY 50": {"last_price": 100},
+                    "NFO:NIFTY100CE": {"oi": 1, "last_price": 5}
+                }}),
             )
         });
     });

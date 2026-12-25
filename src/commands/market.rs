@@ -173,12 +173,12 @@ async fn instruments_dump(rt: &Runtime, args: InstrumentDumpArgs) -> Result<Outp
     let store = instruments::load(&rt.app_uuid()?)
         .await
         .map_err(anyhow::Error::msg)?;
-    let mut records = store.into_vec();
 
     if let Some(out) = args.out {
         let file =
             fs::File::create(&out).with_context(|| format!("failed to write {}", out.display()))?;
         let mut writer = BufWriter::new(file);
+        let records = store.first(store.len());
         serde_json::to_writer_pretty(&mut writer, &records)
             .context("failed to serialize instruments JSON")?;
         writer
@@ -196,18 +196,18 @@ async fn instruments_dump(rt: &Runtime, args: InstrumentDumpArgs) -> Result<Outp
         ));
     }
 
-    let truncated = args.limit > 0 && records.len() > args.limit;
-    if args.limit > 0 {
-        records.truncate(args.limit);
-    }
+    let shown = match args.limit {
+        0 => store.len(),
+        limit => limit.min(store.len()),
+    };
 
     Ok(Output::view(
         json!({
             "endpoint": "/instruments.json",
             "format": "json",
             "limit": args.limit,
-            "truncated": truncated,
-            "records": records,
+            "truncated": shown < store.len(),
+            "records": store.first(shown),
         }),
         instrument_records,
     ))

@@ -23,38 +23,41 @@ pub async fn doctor(rt: &Runtime, no_live: bool) -> Result<Output> {
         setup.push("run `kite auth login`".to_string());
     }
 
-    let (api, api_ok) = match (no_live, configured, has_session) {
-        (true, _, _) => (json!({ "checked": false, "reason": "skipped" }), true),
-        (false, false, _) => (
-            json!({ "checked": false, "reason": "not configured" }),
+    let session_check = async {
+        if no_live {
+            return Err("skipped");
+        }
+        if !configured {
+            return Err("not configured");
+        }
+        if !has_session {
+            return Err("not logged in");
+        }
+        Ok(rt
+            .with_session(|api| api.call(Request::get("/user/margins")).raw())
+            .await)
+    };
+    let (checked, update) = tokio::join!(session_check, update_check(no_live));
+    let (api, api_ok) = match checked {
+        Err(reason) => (json!({ "checked": false, "reason": reason }), true),
+        Ok(Ok(_)) => (
+            json!({ "checked": true, "ok": true, "endpoint": "/user/margins" }),
             true,
         ),
-        (false, true, false) => (json!({ "checked": false, "reason": "not logged in" }), true),
-        (false, true, true) => match rt
-            .with_session(|api| api.call(Request::get("/user/margins")).raw())
-            .await
-        {
-            Ok(_) => (
-                json!({ "checked": true, "ok": true, "endpoint": "/user/margins" }),
-                true,
-            ),
-            Err(err) => {
-                if err
-                    .downcast_ref::<kiteconnect::Error>()
-                    .is_some_and(kiteconnect::Error::is_session_expired)
-                    || err.to_string() == "session expired; run `kite auth login`"
-                {
-                    setup.push("run `kite auth login`".to_string());
-                }
-                (
-                    json!({ "checked": true, "ok": false, "endpoint": "/user/margins", "error": format_error(&err) }),
-                    false,
-                )
+        Ok(Err(err)) => {
+            if err
+                .downcast_ref::<kiteconnect::Error>()
+                .is_some_and(kiteconnect::Error::is_session_expired)
+                || err.to_string() == "session expired; run `kite auth login`"
+            {
+                setup.push("run `kite auth login`".to_string());
             }
-        },
+            (
+                json!({ "checked": true, "ok": false, "endpoint": "/user/margins", "error": format_error(&err) }),
+                false,
+            )
+        }
     };
-
-    let update = update_check(no_live).await;
 
     let passed = setup.is_empty() && api_ok;
     Ok(Output::check(

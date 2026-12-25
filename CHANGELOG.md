@@ -23,6 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The daily instrument download takes about 1 second on a busy machine, where it could take 5 seconds or more.
 - TUI charts draw candle bodies to an eighth of a row. Every price used to round to a whole row, so bodies looked too tall and small moves looked alike.
 - A TUI chart loads as soon as you select another row. It always waited 300 ms; now it waits only while you move quickly through a list.
+- `kite options chain` no longer waits a second before it shows prices. It reads spot and the contracts in one request instead of two.
+- The TUI opens at once. It used to show nothing until Kite answered, for up to 15 seconds on a bad connection.
+- Cancelling several orders, or deleting several GTTs, in the TUI is faster. Each request started 100 ms after the reply to the one before; now they start 110 ms apart, or when the reply comes if that is later.
+- `kite doctor` checks your session and looks for a new release at the same time, and `kite market instruments` reads only the rows it prints.
 - `kite portfolio summary` is about three times faster: it asks for holdings, positions, orders and margins at once instead of one after another. Commands that make several requests share one connection instead of opening a new one for each.
 
 ### Fixed

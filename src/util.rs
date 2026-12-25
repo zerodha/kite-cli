@@ -182,6 +182,9 @@ pub fn validate_order_place(args: &OrderPlaceArgs) -> Result<()> {
 /// # Errors
 /// Returns an error if the flags describe a change Kite cannot accept as written.
 pub fn validate_order_modify(args: &OrderModifyArgs) -> Result<()> {
+    if args.validity_ttl.is_some() && args.validity.as_deref() != Some("TTL") {
+        bail!("--validity-ttl requires --validity TTL");
+    }
     if args.market_protection == Some(0)
         && !matches!(args.order_type.as_deref(), Some("MARKET" | "SL-M"))
     {
@@ -709,6 +712,20 @@ mod tests {
             ("--order-type MARKET --price 0 --market-protection=-1", None),
             ("--order-type MARKET --market-protection 0", None),
             ("--order-type LIMIT --price 99 --trigger-price 0", None),
+            (
+                "--validity-ttl 5",
+                Some("--validity-ttl requires --validity TTL"),
+            ),
+            (
+                "--validity DAY --validity-ttl 5",
+                Some("--validity-ttl requires --validity TTL"),
+            ),
+            (
+                "--validity IOC --validity-ttl 5",
+                Some("--validity-ttl requires --validity TTL"),
+            ),
+            ("--validity TTL --validity-ttl 5", None),
+            ("--validity ttl --validity-ttl 5", None),
         ] {
             let args = "kite orders modify --order-id 1"
                 .split_whitespace()

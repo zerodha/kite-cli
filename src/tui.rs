@@ -65,6 +65,7 @@ pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
         match exit {
             SessionExit::Quit => return Ok(()),
             SessionExit::Relogin => {
+                refuse_expired_env_token()?;
                 login::run_login(rt, LoginReason::Expired).await?;
             }
             SessionExit::Logout => {
@@ -81,6 +82,16 @@ pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
             SessionExit::Restart => {}
         }
     }
+}
+
+/// Signing in saves a token that `KITE_ACCESS_TOKEN` still overrides, so the
+/// next session would expire at once and ask for a password again.
+fn refuse_expired_env_token() -> Result<()> {
+    anyhow::ensure!(
+        !Runtime::token_comes_from_env(),
+        "the session in `KITE_ACCESS_TOKEN` has expired; set a new token, or unset it and run `kite auth login`"
+    );
+    Ok(())
 }
 
 async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
@@ -510,6 +521,22 @@ mod tests {
         assert!(matches!(exit, SessionExit::Quit));
         assert_ne!(app.ws_fatal.as_deref(), Some(app::SESSION_EXPIRED));
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_expired_env_token_is_named_instead_of_asking_for_a_password() {
+        let _env = crate::app::runtime::TestEnv::clear().await;
+        assert!(
+            refuse_expired_env_token().is_ok(),
+            "a saved session signs in"
+        );
+
+        unsafe { std::env::set_var("KITE_ACCESS_TOKEN", "expired") };
+        let error = refuse_expired_env_token().unwrap_err();
+        assert_eq!(
+            crate::app::errors::format_error(&error),
+            "the session in `KITE_ACCESS_TOKEN` has expired; set a new token, or unset it and run `kite auth login`"
+        );
     }
 
     #[tokio::test]

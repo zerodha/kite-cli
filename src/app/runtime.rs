@@ -234,6 +234,13 @@ impl Runtime {
         self.save_config(&config)
     }
 
+    /// Whether `KITE_ACCESS_TOKEN` is set. It wins over the saved token, so a
+    /// sign-in cannot replace it.
+    #[must_use]
+    pub fn token_comes_from_env() -> bool {
+        resolve_config_value("KITE_ACCESS_TOKEN", None, None).is_some()
+    }
+
     /// The access token saved in the config file, ignoring `KITE_ACCESS_TOKEN`.
     ///
     /// # Errors

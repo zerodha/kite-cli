@@ -34,7 +34,7 @@ With `--json`:
 - **Cause** — Kite access tokens expire daily around **06:00 IST**, or earlier if you sign out from another session. `kite` does not renew tokens automatically.
 - **Fix** — Run `kite auth login`.
 - **Still failing after login?** — Check whether `KITE_ACCESS_TOKEN` is set in your environment (`kite config show`), as it overrides the token saved in `config.json` (see [Configuration — `KITE_ACCESS_TOKEN`](configuration.md#kite_access_token)).
-- **In the TUI** — The status bar displays `○ auth expired` and automatically opens the sign-in screen.
+- **In the TUI** — The status bar displays `○ auth expired` and automatically opens the sign-in screen. If the token comes from `KITE_ACCESS_TOKEN`, the TUI exits and asks you to replace or unset it.
 
 ## Not logged in
 

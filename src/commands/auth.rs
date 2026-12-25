@@ -2,11 +2,12 @@ use crate::app::logout::end_session;
 use crate::app::output::Output;
 use crate::app::render::{self, Doc, Term};
 use crate::app::runtime::{Runtime, SESSION_FIELDS};
-use crate::app_api::trusted::{TrustedAuth, TwofaChallenge, twofa_hint, twofa_label};
+use crate::app_api::trusted::{Session, TrustedAuth, TwofaChallenge, twofa_hint, twofa_label};
 use crate::cli::AuthCommands;
 use anyhow::{Context, Result, bail};
 use serde_json::json;
 use std::io::{self, IsTerminal, Write};
+use std::path::Path;
 
 pub async fn handle(rt: &Runtime, command: AuthCommands) -> Result<Output> {
     match command {
@@ -97,6 +98,16 @@ async fn interactive_login(rt: &Runtime, user_id_arg: Option<String>) -> Result<
         auth.twofa(&challenge, twofa_type, &code).await?
     };
     let path = rt.save_session(&session)?;
+    logged_in(&session, &path).write(
+        &mut io::stdout().lock(),
+        Term::stdout(),
+        &mut io::stderr().lock(),
+        Term::stderr(),
+    )?;
+    Ok(())
+}
+
+fn logged_in(session: &Session, path: &Path) -> Doc {
     let display_name = session.user_name.as_deref().unwrap_or(&session.user_id);
     let mut doc = Doc::default();
     doc.success(&format!(
@@ -106,13 +117,12 @@ async fn interactive_login(rt: &Runtime, user_id_arg: Option<String>) -> Result<
     doc.line(vec![
         format!("  Session saved to {}", path.display()).into(),
     ]);
-    doc.write(
-        &mut io::stdout().lock(),
-        Term::stdout(),
-        &mut io::stderr().lock(),
-        Term::stderr(),
-    )?;
-    Ok(())
+    if Runtime::token_comes_from_env() {
+        doc.warn(
+            "KITE_ACCESS_TOKEN is set, so kite still uses that token; unset it to use this session",
+        );
+    }
+    doc
 }
 
 /// Asks for the method, when there is a choice, and its code. Returns both.
@@ -235,6 +245,30 @@ mod tests {
     use crate::app::runtime::ConfigFile;
     use crate::cli::Cli;
     use clap::Parser;
+
+    #[tokio::test]
+    async fn a_login_that_an_env_token_overrides_says_so() {
+        let _env = crate::app::runtime::TestEnv::clear().await;
+        let session = Session {
+            user_id: "AB1234".into(),
+            access_token: "new".into(),
+            user_name: None,
+        };
+        let warning = || {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            logged_in(&session, Path::new("config.json"))
+                .write(&mut out, Term::default(), &mut err, Term::default())
+                .unwrap();
+            String::from_utf8(err).unwrap()
+        };
+        assert_eq!(warning(), "");
+
+        unsafe { std::env::set_var("KITE_ACCESS_TOKEN", "older") };
+        assert_eq!(
+            warning(),
+            "warning: KITE_ACCESS_TOKEN is set, so kite still uses that token; unset it to use this session\n"
+        );
+    }
 
     /// Answers the method and code prompts, then submits the result. Returns
     /// everything shown and the number of OTPs requested.

@@ -105,7 +105,8 @@ When compiling from source with `cargo build` or `cargo install`, these environm
 
 Setting `KITE_ACCESS_TOKEN` in your environment instructs `kite` to use that token instead of reading `access_token` from `config.json`—useful when sharing a token obtained by another tool without writing a config file.
 
-- If you run `kite auth login` while `KITE_ACCESS_TOKEN` is set in your shell, login writes the new token to `config.json`, but `KITE_ACCESS_TOKEN` continues to take precedence until you `unset KITE_ACCESS_TOKEN`.
+- If you run `kite auth login` while `KITE_ACCESS_TOKEN` is set in your shell, login writes the new token to `config.json`, but `KITE_ACCESS_TOKEN` continues to take precedence until you `unset KITE_ACCESS_TOKEN`. Login prints a warning about it.
+- When the token in `KITE_ACCESS_TOKEN` expires, the TUI exits and says so instead of opening the sign-in screen, because signing in would not replace it.
 - `kite auth logout` only revokes and removes the token stored in `config.json`; it does not revoke `KITE_ACCESS_TOKEN`.
 - `kite doctor` and `kite config show` report the active token from `KITE_ACCESS_TOKEN` (redacted by default).
 

@@ -39,6 +39,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Editing a saved basket order in the TUI no longer replaces a product its exchange does not offer, such as `CNC` on NFO. The form chose another product and saved it without a message; now it does not open and says why.
 - Choosing SELL before OCO in a new TUI GTT ticket now sets the stop-loss limit to its trigger price. It used to keep the suggested BUY price. A limit you entered stays unchanged.
 - Editing a GTT in the TUI keeps its product. A BSE `MTF` GTT was changed to `CNC`, and an F&O `MIS` GTT to `NRML`. A GTT whose legs have different products is refused instead of changed.
+- `kite gtt place` and `kite gtt modify` refuse a GTT without one trigger value and one order per leg: one of each for a single GTT, two for a two-leg GTT. The dry run had shown these as valid, even with an empty condition and no orders.
 - TUI GTT tickets for BSE stocks accept `MTF`, as NSE ones do, and a new equity GTT has a Product control to choose `CNC` or `MTF`. A GTT opened from a BSE holding's MTF shares used `CNC`.
 - Mouse wheel scrolling in the `Ctrl-K` command palette no longer stalls when a section header or separator line moves under the cursor.
 - A watchlist change is refused when Kite sends a list or instrument without an ID, and an ID with unusual characters can no longer lead the request to another Kite API route.
@@ -57,7 +58,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Pressing `a` on Holdings in the TUI asks Kite for your account profile again if it did not load at start. It used to say that the authorisation status was still loading until you restarted.
 - A TUI watchlist change that times out or loses its connection now says that its outcome is unknown and asks you to check the watchlist. It used to say `retrying automatically`, but the change was never sent again.
 - A confirmed write that fails with a 5xx, such as `NetworkException` or `DataException`, or with a response that cannot be read now says its outcome is unknown, as a dropped connection already did, and `--json` marks the error with `"outcome": "unknown"`. Kite may have placed such an order, so check the order book before retrying. The TUI uses the same rule.
-- `kite gtt place` and `kite gtt modify` refuse a GTT without one trigger value and one order per leg: one of each for a single GTT, two for a two-leg GTT. The dry run had shown these as valid, even with an empty condition and no orders.
 - `kite orders list` and `kite orders get` show `MKT` as the price of an SL-M order that has not filled, as they do for a MARKET order. They showed `0.00`.
 
 ### Security

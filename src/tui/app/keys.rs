@@ -81,7 +81,7 @@ impl App {
 
         if key.code == KeyCode::Char('r') && key.modifiers == KeyModifiers::CONTROL {
             self.instruments_error = None;
-            data::spawn_load_instruments(self.uuid.clone(), self.events_tx.clone());
+            data::spawn_load_instruments(self.uuid.clone(), None, self.events_tx.clone());
             return;
         }
         if self.modals.is_empty()
@@ -644,6 +644,11 @@ pub(in crate::tui::app) mod tests {
         let mut app = test_app();
         app.on_key(char_key(Preset::Orders.key()));
         assert_eq!(app.workspace(), Preset::Orders);
+        assert_eq!(
+            Preset::Orders.panes(),
+            [PaneId::OrdersBook, PaneId::OrdersGtt, PaneId::OrdersAlerts],
+            "Alerts sits below GTT, beside the order book"
+        );
 
         app.on_key(char_key('1'));
         assert_eq!(app.workspace(), Preset::Overview);
@@ -653,6 +658,11 @@ pub(in crate::tui::app) mod tests {
             app.focused_pane(),
             PaneId::OrdersAlerts,
             "A must switch to the alerts pane"
+        );
+        assert!(
+            app.modals.is_empty(),
+            "A must no longer open a modal: {:?}",
+            app.modals.last()
         );
     }
 

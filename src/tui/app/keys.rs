@@ -1,6 +1,7 @@
 use super::charts::now_epoch;
 use super::{App, Modal, ToastLevel};
 use crate::tui::data;
+use crate::tui::ticket::{NumberEdit, pasted_number};
 use crate::tui::workspace::PaneId;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -16,25 +17,24 @@ impl App {
             }
             return;
         }
-        let editable = match self.modals.last() {
-            Some(Modal::Search(_) | Modal::Palette(_) | Modal::ThemePicker(_)) => true,
-            Some(Modal::Ticket(state)) => !state.focused().is_choice(),
-            Some(Modal::PositionConvert(state)) => {
-                state.focus == crate::tui::ticket::ConversionField::Quantity
+        if let Some((current, edit)) = self.focused_number() {
+            match pasted_number(&current, edit, text) {
+                Some(number) => {
+                    for character in number.chars() {
+                        self.press(KeyCode::Char(character));
+                    }
+                }
+                None => self.toast(
+                    ToastLevel::Error,
+                    "nothing pasted: the text is not a number this field takes",
+                ),
             }
-            Some(Modal::Alert(state)) => {
-                state.stage == super::AlertFormStage::Edit
-                    && state.focus == super::AlertFormFocus::Level
-            }
-            Some(Modal::AtoItem(state)) => matches!(
-                state.focus,
-                super::AtoItemFocus::Quantity
-                    | super::AtoItemFocus::Price
-                    | super::AtoItemFocus::Trigger
-            ),
-            _ => false,
-        };
-        if editable {
+            return;
+        }
+        if matches!(
+            self.modals.last(),
+            Some(Modal::Search(_) | Modal::Palette(_) | Modal::ThemePicker(_))
+        ) {
             for character in text
                 .split(['\r', '\n'])
                 .next()
@@ -42,9 +42,21 @@ impl App {
                 .chars()
                 .filter(|character| !character.is_control())
             {
-                self.on_key(KeyEvent::new(KeyCode::Char(character), KeyModifiers::NONE));
+                self.press(KeyCode::Char(character));
             }
         }
+    }
+
+    /// The text a key would add to in the focused number field, and how.
+    fn focused_number(&mut self) -> Option<(String, NumberEdit)> {
+        let (buffer, edit) = match self.modals.last_mut()? {
+            Modal::Ticket(state) => state.focused_number(),
+            Modal::PositionConvert(state) => state.focused_number(),
+            Modal::AtoItem(state) => state.focused_number(),
+            Modal::Alert(state) => return state.focused_number(),
+            _ => None,
+        }?;
+        Some((buffer.clone(), edit))
     }
 
     pub(in crate::tui::app) fn press(&mut self, code: KeyCode) {

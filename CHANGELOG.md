@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The day return in the TUI's Overview, Holdings and MF totals is right when Kite sends no previous close for a holding. The holding's day P&L was counted without its previous value, so the percentage came out too high.
 - The dry run of `kite request post` and `kite request put` shows every value of a repeated `--form` field, in the order they are sent. It showed only the last one, while `--confirm` sent them all. With `--json`, `body.form` is then a list of `[key, value]` pairs, like `query`; other dry runs keep their object.
 - Pasting text that is not a valid number into a TUI number field no longer enters a different number. Pasting `10.00` into Quantity entered 1000; now the field stays as it was and a message says why.
+- Choosing `OCO` in a TUI GTT ticket keeps the trigger, limit and quantity you had, as the target or the stop loss, whichever side of the last price the trigger is on. Only the other leg is suggested, and going back to `single` brings back the leg you started with. A saved target was replaced by a suggested stop loss that kept the target's limit.
 - A `BUY` OCO GTT on NSE or BSE is refused before the review in the TUI, and in `kite gtt place` and `kite gtt modify`. Kite takes a `BUY` OCO only for F&O contracts.
 
 ## [0.3.0] - 2026-12-26

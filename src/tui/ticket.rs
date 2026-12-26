@@ -273,9 +273,11 @@ pub struct TicketState {
     pub qty: String,
     pub price: String,
     pub trigger: String,
-    /// Only an untouched suggestion follows the stop loss when switching to OCO.
+    /// Only an untouched suggestion follows its trigger when switching to OCO.
     pub gtt_price_is_default: bool,
     pub gtt_oco: bool,
+    /// Whether the single GTT's own leg is the target of the OCO, not its stop loss.
+    pub gtt_single_is_target: bool,
     pub gtt_trailing: bool,
     pub trailing_points: String,
     pub trigger2: String,
@@ -630,10 +632,9 @@ impl TicketState {
         };
         let side = if next == 1 { Side::Sell } else { Side::Buy };
         if self.gtt_oco && side != self.side {
-            std::mem::swap(&mut self.trigger, &mut self.trigger2);
-            std::mem::swap(&mut self.price, &mut self.price2);
+            self.swap_gtt_legs();
+            self.gtt_single_is_target = !self.gtt_single_is_target;
             self.gtt_price_is_default = false;
-            std::mem::swap(&mut self.qty, &mut self.qty2);
         }
         self.side = side;
         if self.side == Side::Buy {
@@ -641,40 +642,79 @@ impl TicketState {
         }
     }
 
+    /// Swaps the stop loss and the target. A single GTT has only the first.
+    fn swap_gtt_legs(&mut self) {
+        std::mem::swap(&mut self.trigger, &mut self.trigger2);
+        std::mem::swap(&mut self.price, &mut self.price2);
+        std::mem::swap(&mut self.qty, &mut self.qty2);
+        self.issue = None;
+    }
+
     fn select_gtt_type(&mut self, intent: ControlIntent, seed: GttSeed) {
         let Some(next) = intent.pick(usize::from(self.gtt_oco), 2) else {
             return;
         };
-        self.gtt_oco = next == 1;
-        if self.gtt_oco && self.qty2.trim().is_empty() {
+        let was_oco = std::mem::replace(&mut self.gtt_oco, next == 1);
+        if was_oco != self.gtt_oco && self.gtt_single_is_target {
+            self.swap_gtt_legs();
+        }
+        if !self.gtt_oco {
+            return;
+        }
+        if self.qty2.trim().is_empty() {
             self.qty2 = self.qty.clone();
         }
-        if !self.gtt_oco || !self.trigger2.trim().is_empty() {
+        if was_oco && !self.trigger2.trim().is_empty() {
             return;
         }
         let Some(ltp) = seed.ltp else { return };
         let below = self.side == Side::Sell;
-        let stoploss_percent = if below { -seed.percent } else { seed.percent };
-        let stoploss = gtt_seed_trigger(ltp, stoploss_percent, self.tick_size).unwrap_or_default();
-        let target = gtt_seed_trigger(ltp, -stoploss_percent, self.tick_size).unwrap_or_default();
-        let wrong_side = |trigger: f64| {
+        let is_target = |trigger: f64| {
             if below {
                 trigger >= ltp
             } else {
                 trigger <= ltp
             }
         };
-        if self.trigger.trim().is_empty() || self.trigger.parse::<f64>().is_ok_and(wrong_side) {
-            self.trigger = stoploss;
+        // The single leg keeps its values and becomes the leg its trigger is already
+        // on the side of. Only the other one is suggested.
+        let single = if self.gtt_single_is_target {
+            &self.trigger2
+        } else {
+            &self.trigger
+        };
+        if let Ok(trigger) = single.parse::<f64>()
+            && is_target(trigger) != self.gtt_single_is_target
+        {
+            self.swap_gtt_legs();
+            self.gtt_single_is_target = !self.gtt_single_is_target;
         }
-        self.trigger2 = target;
-        if self.gtt_price_is_default {
-            self.price.clone_from(&self.trigger);
-            self.gtt_price_is_default = false;
+        let stoploss_percent = if below { -seed.percent } else { seed.percent };
+        for (target, percent, trigger, price) in [
+            (false, stoploss_percent, &mut self.trigger, &mut self.price),
+            (
+                true,
+                -stoploss_percent,
+                &mut self.trigger2,
+                &mut self.price2,
+            ),
+        ] {
+            let is_single = target == self.gtt_single_is_target;
+            // The other leg can be left from an earlier OCO, before the single one moved.
+            let misplaced = trigger
+                .parse::<f64>()
+                .is_ok_and(|trigger| is_target(trigger) != target);
+            if trigger.trim().is_empty() || misplaced {
+                *trigger = gtt_seed_trigger(ltp, percent, self.tick_size).unwrap_or_default();
+                if misplaced {
+                    price.clear();
+                }
+            }
+            if price.trim().is_empty() || (is_single && self.gtt_price_is_default) {
+                price.clone_from(trigger);
+            }
         }
-        if self.price2.trim().is_empty() {
-            self.price2 = self.trigger2.clone();
-        }
+        self.gtt_price_is_default = false;
     }
 
     /// The text of a number field, and how a key changes it.

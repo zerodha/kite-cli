@@ -24,6 +24,7 @@ fn ticket() -> TicketState {
         trigger: String::new(),
         gtt_price_is_default: false,
         gtt_oco: false,
+        gtt_single_is_target: false,
         gtt_trailing: false,
         trailing_points: String::new(),
         trigger2: String::new(),

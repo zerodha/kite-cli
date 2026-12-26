@@ -217,3 +217,64 @@ fn a_target_limit_moved_by_a_side_change_is_not_replaced() {
     assert_eq!(state.trigger, "95.00");
     assert_eq!(state.price, "97.00");
 }
+
+/// The trigger, limit and quantity of the first and the second leg.
+fn legs(state: &TicketState) -> [[&str; 3]; 2] {
+    [
+        [&state.trigger, &state.price, &state.qty],
+        [&state.trigger2, &state.price2, &state.qty2],
+    ]
+}
+
+#[test]
+fn a_single_gtt_keeps_its_leg_through_oco_and_back() {
+    let seed = GttSeed {
+        ltp: Some(1500.0),
+        percent: 5.0,
+    };
+    let above = ["1650.00", "1645.00", "20"];
+    let below = ["1400.00", "1395.00", "20"];
+    // The stop loss of a SELL is below the LTP, and of a BUY above it.
+    for (side, single, oco) in [
+        (Side::Sell, above, [["1425.00", "1425.00", "20"], above]),
+        (Side::Sell, below, [below, ["1575.00", "1575.00", "20"]]),
+        (Side::Buy, above, [above, ["1425.00", "1425.00", "20"]]),
+        (Side::Buy, below, [["1575.00", "1575.00", "20"], below]),
+    ] {
+        let mut state = gtt_ticket();
+        state.kind = TicketKind::Gtt { modify: Some(501) };
+        state.side = side;
+        [state.trigger, state.price, state.qty] = single.map(String::from);
+        for _ in 0..2 {
+            state.select(TicketField::GttType, ControlIntent::Next, seed);
+            assert_eq!(legs(&state), oco, "{side:?} {single:?}");
+            state.select(TicketField::GttType, ControlIntent::Previous, seed);
+            assert_eq!(legs(&state)[0], single, "{side:?} {single:?}");
+        }
+    }
+}
+
+#[test]
+fn an_oco_leg_left_on_the_wrong_side_is_suggested_again() {
+    let seed = GttSeed {
+        ltp: Some(1500.0),
+        percent: 5.0,
+    };
+    let mut state = gtt_ticket();
+    state.side = Side::Sell;
+    [state.trigger, state.price] = ["1650.00", "1645.00"].map(String::from);
+    state.select(TicketField::GttType, ControlIntent::Option(1), seed);
+    state.trigger = "1450.00".into();
+    state.select(TicketField::GttType, ControlIntent::Option(0), seed);
+    state.select(TicketField::GttType, ControlIntent::Option(1), seed);
+    assert_eq!(state.trigger, "1450.00", "an edited stop loss stays");
+
+    // The single leg moves below the LTP, where the edited stop loss was.
+    state.select(TicketField::GttType, ControlIntent::Option(0), seed);
+    [state.trigger, state.price] = ["1400.00", "1395.00"].map(String::from);
+    state.select(TicketField::GttType, ControlIntent::Option(1), seed);
+    assert_eq!(
+        legs(&state).map(|[trigger, price, _]| [trigger, price]),
+        [["1400.00", "1395.00"], ["1575.00", "1575.00"]]
+    );
+}

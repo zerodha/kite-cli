@@ -402,7 +402,7 @@ async fn sell_oco_defaults_are_independent_of_selection_order() {
 }
 
 #[tokio::test]
-async fn switching_to_oco_keeps_an_edited_limit() {
+async fn switching_to_oco_keeps_an_edited_limit_with_its_trigger() {
     use KeyCode::{BackTab, Backspace, Char, Down, Right, Tab};
 
     // Type the last price over 105.00, or step the suggestion down one tick.
@@ -418,9 +418,10 @@ async fn switching_to_oco_keeps_an_edited_limit() {
         for key in [BackTab, BackTab, Right] {
             app.press(key);
         }
+        // A SELL that waits for a rise to 105 is the target, so the stop loss is new.
         let ticket = open_ticket_state(&app);
-        assert_eq!(ticket.trigger, "95.00");
-        assert_eq!(ticket.price, expected);
+        assert_eq!((&*ticket.trigger2, &*ticket.price2), ("105.00", expected));
+        assert_eq!((&*ticket.trigger, &*ticket.price), ("95.00", "95.00"));
     }
 }
 

@@ -24,7 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The cursor in a TUI watchlist stays where you moved it after you reorder a row or add one. It jumped back to that row when the list was saved, so `d` could remove the wrong instrument.
 - `kite watchlist add` puts the instrument in the first group when that group is empty. It used the first group that had an instrument.
 - A new contract can be added to a watchlist that still holds the expired contract whose token it got, in `kite watchlist add` and in the TUI. Kite reuses these tokens, and the new contract was taken for the old one.
-- Enabling an ATO alert in the TUI shows every order in full, and which instrument the condition watches. An order that the TUI cannot edit, such as an `MTF` one, showed only `Kept as saved`.
+- Enabling an ATO alert in the TUI shows every order in full, and which instrument the condition watches. An order that the TUI cannot edit, such as an `MTF` one, showed only `Kept as saved`, and a long contract name was cut before its strike.
 - The option chain marks an ATM strike only when it has a price for the underlying. It marked the middle strike instead, so an MCX chain could show an ATM far from the price.
 - The TUI shows the P&L of your mutual funds. Kite sends a P&L of 0 for every fund, so each one, and the total, showed `+0.00`. The TUI now works it out from the units, average and NAV, as `kite mf holdings` does.
 - The day P&L of a TUI holding without a previous close follows the live price. It stayed at the figure from the last refresh, so a holding that had fallen could still show a gain. Its day change percentage, and that of a fund without a previous NAV, now agrees with the total, also in `kite portfolio holdings`.

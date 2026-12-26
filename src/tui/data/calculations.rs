@@ -106,13 +106,33 @@ pub fn holding_live_pnl(row: &Holding, live_ltp: Option<f64>) -> f64 {
     reason = "display P&L retains existing f64 quantity rounding"
 )]
 pub fn holding_live_day_pnl(row: &Holding, live_ltp: Option<f64>) -> f64 {
+    let change = holding_day_change(row, live_ltp).or(row.day_change);
+    change.unwrap_or(0.0) * holding_total_quantity(row) as f64
+}
+
+/// The move since the previous close, or `None` when that is unknown. Without
+/// a close price, Kite's day change still says what it was at the last refresh.
+fn holding_day_change(row: &Holding, live_ltp: Option<f64>) -> Option<f64> {
     let mark = holding_mark(row, live_ltp);
-    let change = if mark != 0.0 && row.close_price > 0.0 {
-        mark - row.close_price
+    if mark == 0.0 {
+        return None;
+    }
+    if row.close_price > 0.0 {
+        return Some(mark - row.close_price);
+    }
+    row.day_change
+        .filter(|change| *change != 0.0 && row.last_price > 0.0)
+        .map(|change| change + (mark - row.last_price))
+}
+
+pub fn holding_day_pct(row: &Holding, live_ltp: Option<f64>) -> Option<f64> {
+    let change = holding_day_change(row, live_ltp)?;
+    let close = if row.close_price > 0.0 {
+        row.close_price
     } else {
-        row.day_change.unwrap_or(0.0)
+        holding_mark(row, live_ltp) - change
     };
-    change * holding_total_quantity(row) as f64
+    (close > 0.0).then(|| change / close * 100.0)
 }
 
 pub fn mf_invested(row: &MfHolding) -> f64 {
@@ -121,6 +141,11 @@ pub fn mf_invested(row: &MfHolding) -> f64 {
 
 pub fn mf_current(row: &MfHolding) -> f64 {
     row.quantity * row.last_price
+}
+
+/// Kite sends a `pnl` of 0 for every fund, so this works it out.
+pub fn mf_pnl(row: &MfHolding) -> f64 {
+    row.quantity * (row.last_price - row.average_price)
 }
 
 pub fn mf_return_pct(row: &MfHolding) -> Option<f64> {
@@ -139,9 +164,7 @@ pub fn mf_previous_nav(row: &MfHolding) -> Option<f64> {
 }
 
 pub fn mf_day_change_pct(row: &MfHolding) -> Option<f64> {
-    row.close_price
-        .is_some_and(|price| price != 0.0)
-        .then(|| row.day_change_percentage.unwrap_or(0.0))
+    mf_previous_nav(row).map(|previous| (row.last_price - previous) / previous * 100.0)
 }
 
 pub fn order_is_open(row: &Order) -> bool {

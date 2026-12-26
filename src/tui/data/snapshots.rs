@@ -19,7 +19,7 @@ impl Resource {
     pub async fn fetch(
         self,
         client: &KiteConnect,
-        etag: Option<String>,
+        etag: Option<kiteconnect::EntityTag>,
         requests: &AtomicU64,
     ) -> AppEvent {
         match self {
@@ -78,15 +78,15 @@ impl Resource {
     async fn read<T>(
         self,
         call: Call<T>,
-        etag: Option<String>,
+        etag: Option<kiteconnect::EntityTag>,
         event: impl FnOnce(Result<T, String>) -> DataEvent,
     ) -> AppEvent {
         let call = match &etag {
-            Some(tag) => call.if_none_match(tag),
+            Some(tag) => call.if_none_match(tag.clone()),
             None => call,
         };
         match call.with_etag().await {
-            Ok((value, Some(etag))) if !etag.is_empty() => AppEvent::Validated {
+            Ok((value, Some(etag))) => AppEvent::Validated {
                 resource: self,
                 etag,
                 data: Some(event(Ok(value))),

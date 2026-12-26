@@ -11,7 +11,7 @@ use crate::tui::{
     workspace::{Band, PaneId, Resolved},
 };
 use std::cell::Cell;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 const IDLE: Duration = Duration::from_secs(300);
@@ -54,11 +54,25 @@ pub(in crate::tui) struct AccountStatus {
     pub(in crate::tui) stale: Option<String>,
 }
 
+// Only a postback with an instrument token narrows the affected positions.
+// Unknown changes, local writes and reconnects cover the entire book.
+#[derive(PartialEq)]
+enum Changes {
+    All,
+    Instruments(HashSet<u32>),
+}
+
+impl Changes {
+    fn excludes(&self, token: u32) -> bool {
+        matches!(self, Self::Instruments(tokens) if token != 0 && !tokens.contains(&token))
+    }
+}
+
 #[derive(Default, PartialEq)]
 enum ReadState {
     #[default]
     Idle,
-    Pending,
+    Pending(Changes),
     BeforeGap,
 }
 
@@ -68,9 +82,10 @@ struct Snapshot {
     updated: Option<u64>,
     // Each resource has one fixed GET per App session. The book in App is the
     // cached value. Never share validators across logins or query variants.
-    etag: Option<String>,
+    etag: Option<kiteconnect::EntityTag>,
     read: ReadState,
-    dirty: bool,
+    dirty: Option<Changes>,
+    manual: bool,
     // Retrying resets the failure count, but only a successful read clears staleness.
     stale: bool,
     failures: u8,
@@ -83,13 +98,33 @@ impl Snapshot {
     }
 
     fn invalidate(&mut self, when: Instant) {
+        self.invalidate_for(when, 0);
+    }
+
+    fn invalidate_for(&mut self, when: Instant, token: u32) {
         // An event can neither postpone a pending read nor bypass failure backoff.
         if self.failures > 2 && !self.inflight() && self.due.is_some_and(|at| when >= at) {
             self.retry(when);
-        } else if !self.dirty {
+        } else if self.dirty.is_none() {
             self.due = Some(when);
-            self.dirty = true;
         }
+        if token == 0 {
+            self.dirty = Some(Changes::All);
+        } else if let Changes::Instruments(tokens) = self
+            .dirty
+            .get_or_insert_with(|| Changes::Instruments(HashSet::new()))
+        {
+            tokens.insert(token);
+        }
+    }
+
+    fn affects(&self, token: u32) -> bool {
+        self.dirty.as_ref().is_some_and(|c| !c.excludes(token))
+            || match &self.read {
+                ReadState::Idle => false,
+                ReadState::Pending(changes) => !changes.excludes(token),
+                ReadState::BeforeGap => true,
+            }
     }
 
     fn retry(&mut self, now: Instant) {
@@ -99,32 +134,33 @@ impl Snapshot {
 
     fn ready(&self, now: Instant) -> bool {
         !self.inflight()
-            && (self.dirty || self.fetched.is_none())
+            && (self.dirty.is_some() || self.fetched.is_none())
             && self.failures <= 2
             && self.due.is_none_or(|at| now >= at)
     }
 
     fn begin(&mut self) {
-        self.read = ReadState::Pending;
-        self.dirty = false;
+        self.read = ReadState::Pending(self.dirty.take().unwrap_or(Changes::All));
+        self.manual = false;
         self.due = None;
     }
 
     // Reads are single-flight, so each success advances the book. Preserve
     // any invalidation received since dispatch for one trailing read.
     fn complete(&mut self, now: Instant, success: bool) {
-        let follow_up = self.inflight() && self.dirty;
+        if !self.inflight() {
+            self.dirty = None;
+        }
         self.stale = !success || self.read == ReadState::BeforeGap;
         self.read = ReadState::Idle;
         if success {
-            self.dirty = follow_up;
             self.fetched = Some(now);
             if !self.stale {
                 self.updated = Some(now_epoch());
             }
             self.failures = 0;
         } else {
-            self.dirty = true;
+            self.dirty = Some(Changes::All);
             self.failures = self.failures.saturating_add(1);
             self.due = Some(now + Duration::from_secs(if self.failures == 1 { 2 } else { 10 }));
         }
@@ -189,9 +225,10 @@ fn alert_session_open(exchange: &str, epoch: u64) -> bool {
 type Demand = [bool; ALL.len()];
 
 pub(super) struct Refresh {
-    slots: [Snapshot; ALL.len()],
+    slots: Box<[Snapshot; ALL.len()]>,
     recent_orders: VecDeque<(String, OrderState)>,
     starts: VecDeque<Instant>,
+    manual_movers: bool,
     visible: Cell<Demand>,
     previous: Demand,
     intervals: PollIntervals,
@@ -205,9 +242,10 @@ pub(super) struct Refresh {
 impl Refresh {
     pub(super) fn new(intervals: PollIntervals) -> Self {
         Self {
-            slots: Default::default(),
+            slots: Box::default(),
             recent_orders: VecDeque::new(),
             starts: VecDeque::new(),
+            manual_movers: false,
             visible: Cell::default(),
             previous: Default::default(),
             intervals,
@@ -237,22 +275,26 @@ impl Refresh {
 
     fn invalidate_all(&mut self, now: Instant) {
         self.recent_orders.clear();
-        for slot in &mut self.slots {
+        for slot in &mut *self.slots {
             slot.invalidate(now);
         }
     }
 
-    fn may_start(&mut self, now: Instant) -> bool {
+    fn reserve(&mut self, now: Instant, count: usize) -> bool {
         self.starts
             .retain(|at| now.saturating_duration_since(*at) < Duration::from_secs(1));
-        self.starts.len() < STARTS_PER_SECOND
+        if self.starts.len() + count > STARTS_PER_SECOND {
+            return false;
+        }
+        self.starts.extend(std::iter::repeat_n(now, count));
+        true
     }
 
     /// Forgets a postback that the order book has moved on from. An update went
     /// missing in between, so the same postback again would be news.
     fn reconcile_orders(&mut self, orders: &[data::Order]) {
         // A read with an update still pending may be older than that update.
-        if self.slots[Orders as usize].dirty {
+        if self.slots[Orders as usize].dirty.is_some() {
             return;
         }
         self.recent_orders.retain(|(id, seen)| {
@@ -309,8 +351,14 @@ impl Refresh {
         let visible = self.visible.get();
         for resource in ALL {
             let i = resource as usize;
-            let hidden = matches!(resource, Holdings | Mf) && self.slots[i].fetched.is_none();
-            if !visible[i] && !hidden {
+            let slot = &self.slots[i];
+            if slot.manual {
+                due[i] = !slot.inflight();
+                continue;
+            }
+            let initial =
+                matches!(resource, Holdings | Mf) && slot.fetched.is_none() && slot.failures <= 2;
+            if !visible[i] && !initial {
                 continue;
             }
             let age = self.slots[i].fetched.map(|at| now.duration_since(at));
@@ -323,7 +371,7 @@ impl Refresh {
                         || (elapsed >= self.interval(resource, now, live, true) && open(resource))
                 });
             let slot = &mut self.slots[i];
-            if !slot.inflight() && !slot.dirty && expired {
+            if !slot.inflight() && slot.dirty.is_none() && expired {
                 slot.invalidate(now);
             }
             // An outage must not leave a book stale until the next key press.
@@ -414,11 +462,16 @@ impl App {
     // Never replay a trading key after a refresh. The selected row may have
     // moved, disappeared or changed quantity while the request was in flight.
     pub(super) fn ticket_ready(&mut self, resource: Resource) -> bool {
+        let token = if resource == Positions {
+            self.selected_position_in(PaneId::PortfolioPositions)
+                .map_or(0, |row| row.instrument_token)
+        } else {
+            0
+        };
         let limit = self.refresh.age_limit(resource);
         let slot = &mut self.refresh.slots[resource as usize];
         if !slot.stale
-            && !slot.dirty
-            && !slot.inflight()
+            && !slot.affects(token)
             && slot
                 .updated
                 .is_none_or(|at| now_epoch().abs_diff(at) < limit.as_secs())
@@ -427,7 +480,7 @@ impl App {
         }
         if !slot.inflight() {
             slot.retry(Instant::now());
-            slot.dirty = true;
+            slot.dirty.get_or_insert(Changes::All);
         }
         self.toast(
             super::ToastLevel::Info,
@@ -448,7 +501,7 @@ impl App {
             // A clock change is not evidence of an account change. Warn without
             // scheduling reads. A request started before sleep can also be old.
             self.refresh.recent_orders.clear();
-            for slot in &mut self.refresh.slots {
+            for slot in &mut *self.refresh.slots {
                 if slot.fetched.is_some() {
                     slot.stale = true;
                 }
@@ -482,12 +535,20 @@ impl App {
         let live = self.ws_state == WsState::Connected;
         let due = self.refresh.due(now, live, open);
         let mut pending = ALL;
-        pending.sort_by_key(|&r| self.refresh.slots[r as usize].due);
+        pending.sort_by_key(|&r| {
+            let slot = &self.refresh.slots[r as usize];
+            (!slot.manual, slot.due)
+        });
         for r in pending {
             // A book that has to wait stays due for the next pass.
-            if due[r as usize] && self.refresh.may_start(now) {
-                self.request_snapshot(r);
+            if due[r as usize] && self.refresh.reserve(now, 1) {
+                self.dispatch_snapshot(r);
             }
+        }
+        // An Overview refresh can fetch presets and both gainers and losers.
+        if self.refresh.manual_movers && self.refresh.reserve(now, 3) {
+            self.refresh.manual_movers = false;
+            self.refresh_movers();
         }
     }
 
@@ -506,8 +567,13 @@ impl App {
     }
 
     pub(super) fn order_changed(&mut self) {
+        self.order_changed_for(0);
+    }
+
+    fn order_changed_for(&mut self, token: u32) {
         let at = Instant::now() + COALESCE;
-        for r in [Orders, Positions, Margins] {
+        self.refresh.slots[Positions as usize].invalidate_for(at, token);
+        for r in [Orders, Margins] {
             self.refresh.slots[r as usize].invalidate(at);
         }
     }
@@ -546,7 +612,7 @@ impl App {
         recent.push_front((order.order_id, state));
         recent.truncate(256);
         self.toast(super::ToastLevel::Info, message);
-        self.order_changed();
+        self.order_changed_for(order.instrument_token);
         let at = Instant::now() + COALESCE;
         if new_fill && delivery {
             self.refresh.slots[Holdings as usize].invalidate(at);
@@ -561,13 +627,17 @@ impl App {
 
     pub(super) fn request_snapshot(&mut self, resource: Resource) {
         let slot = &mut self.refresh.slots[resource as usize];
-        if slot.inflight() {
-            // That read may predate what the trader wants to see: read once more after it.
-            slot.invalidate(Instant::now());
-            return;
-        }
+        slot.manual = true;
+        slot.invalidate(Instant::now());
+    }
+
+    pub(super) fn request_movers(&mut self) {
+        self.refresh.manual_movers = true;
+    }
+
+    fn dispatch_snapshot(&mut self, resource: Resource) {
+        let slot = &mut self.refresh.slots[resource as usize];
         slot.begin();
-        self.refresh.starts.push_back(Instant::now());
         let client = self.client.clone();
         let tx = self.events_tx.clone();
         let etag = slot.etag.clone();
@@ -581,7 +651,7 @@ impl App {
     pub(super) fn validated_snapshot(
         &mut self,
         resource: Resource,
-        etag: String,
+        etag: kiteconnect::EntityTag,
         data: Option<DataEvent>,
     ) {
         let i = resource as usize;
@@ -590,7 +660,7 @@ impl App {
             let superseded = matches!(&event, DataEvent::Alerts {sequence, ..} if *sequence <= self.alerts_applied);
             self.on_data(event);
             let slot = &mut self.refresh.slots[i];
-            if !superseded && !slot.stale && !slot.dirty {
+            if !superseded && !slot.stale && slot.dirty.is_none() {
                 slot.etag = Some(etag);
             }
         } else {
@@ -670,7 +740,7 @@ mod tests {
         state.last_input = now;
         state.visible.set([true; ALL.len()]);
         assert_eq!(state.due(now, true, |_| false), [true; ALL.len()]);
-        for slot in &mut state.slots {
+        for slot in &mut *state.slots {
             slot.begin();
             slot.complete(now, true);
         }
@@ -697,7 +767,7 @@ mod tests {
         for r in ALL {
             assert_eq!(due[r as usize], r != Mf);
         }
-        for slot in &mut state.slots {
+        for slot in &mut *state.slots {
             slot.begin();
             slot.complete(now, true);
         }
@@ -766,6 +836,7 @@ mod tests {
         let now = Instant::now();
         app.refresh = loaded(now);
         app.request_snapshot(Orders);
+        app.refresh_accounts();
         assert!(app.refresh.slots[Orders as usize].inflight());
         app.request_snapshot(Orders);
         app.request_snapshot(Orders);
@@ -799,7 +870,7 @@ mod tests {
             frame: String::new(),
         }));
         for r in [Orders, Positions, Margins, Holdings, Gtt] {
-            assert!(app.refresh.slots[r as usize].dirty, "{r:?}");
+            assert!(app.refresh.slots[r as usize].dirty.is_some(), "{r:?}");
         }
     }
 
@@ -914,12 +985,12 @@ mod tests {
     fn early_handshake_needs_only_the_initial_snapshot() {
         let mut app = test_app();
         app.on_event(AppEvent::Ws(TickerEvent::Connected));
-        assert!(!app.refresh.slots.iter().any(|s| s.dirty));
+        assert!(!app.refresh.slots.iter().any(|s| s.dirty.is_some()));
         render(&app, 135, 36);
         let now = Instant::now();
         let due = app.refresh.due(now, true, |_| false);
         assert!(due[Orders as usize] && due[Positions as usize]);
-        for slot in &mut app.refresh.slots {
+        for slot in &mut *app.refresh.slots {
             slot.begin();
             slot.complete(now, true);
         }
@@ -1194,7 +1265,7 @@ mod tests {
                 app.refresh
                     .slots
                     .iter()
-                    .all(|s| s.stale && !s.inflight() && !s.dirty)
+                    .all(|s| s.stale && !s.inflight() && s.dirty.is_none())
             );
             assert!(app.funds_stale());
         }
@@ -1216,24 +1287,112 @@ mod tests {
     }
 
     #[test]
+    fn unrelated_fills_do_not_block_a_fresh_exit() {
+        use crate::tui::app::{
+            Modal,
+            test_support::{char_key, position},
+        };
+        let mut app = test_app();
+        app.list_contracts_for_test(&[("NSE", "HELD", 1)]);
+        app.set_pane(PaneId::PortfolioPositions);
+        let mut book = data::test_models::positions();
+        let mut row = position("HELD", 1, 5, 0.0, 100.0, 100.0);
+        row.exchange = "NSE".into();
+        row.product = "CNC".into();
+        book.net = vec![row];
+        app.on_data(DataEvent::Positions(Ok(book.clone())));
+        for n in 1..=30 {
+            let mut fill = sample_order("UPDATE");
+            fill.tradingsymbol = "OTHER".into();
+            fill.filled_quantity = f64::from(n);
+            app.order_update(fill);
+            if n > 1 {
+                app.on_data(DataEvent::Positions(Ok(book.clone())));
+            }
+            app.on_key(char_key('x'));
+            assert!(matches!(app.modals.pop(), Some(Modal::Ticket(_))));
+            app.refresh.slots[Positions as usize].begin();
+            assert!(app.ticket_ready(Positions));
+        }
+        let mut fill = sample_order("COMPLETE");
+        fill.instrument_token = 1;
+        app.order_update(fill);
+        app.on_data(DataEvent::Positions(Ok(book.clone())));
+        app.on_key(char_key('x'));
+        assert!(app.modals.is_empty());
+        app.refresh.slots[Positions as usize].begin();
+        assert!(!app.ticket_ready(Positions));
+        app.on_data(DataEvent::Positions(Ok(book)));
+        assert!(app.ticket_ready(Positions));
+    }
+
+    #[test]
+    fn hidden_holdings_stop_after_the_initial_retries() {
+        let start = Instant::now();
+        for r in [Holdings, Mf] {
+            let mut state =
+                Refresh::new(crate::tui::settings::Settings::default().poll_intervals());
+            let i = r as usize;
+            for second in [0, 2, 12] {
+                let at = start + Duration::from_secs(second);
+                assert!(state.due(at, true, |_| false)[i]);
+                state.slots[i].begin();
+                state.slots[i].complete(at, false);
+            }
+            let later = start + IDLE * 3;
+            state.input(later);
+            assert!(!state.due(later, true, |_| true)[i]);
+            let mut visible = state.visible.get();
+            visible[i] = true;
+            state.visible.set(visible);
+            assert!(state.due(later, true, |_| true)[i]);
+        }
+    }
+
+    #[tokio::test]
+    async fn repeated_manual_reads_share_the_scheduled_budget() {
+        let server = httpmock::MockServer::start_async().await;
+        let now = Instant::now();
+        let mut app = app_at(&server, now, NOON);
+        app.refresh.starts.extend([now; STARTS_PER_SECOND]);
+        app.refresh.visible.set([false; ALL.len()]);
+        for _ in 0..3 {
+            app.request_snapshot(Alerts);
+            app.refresh_at(now + COALESCE, NOON);
+            assert!(!app.refresh.slots[Alerts as usize].inflight());
+        }
+        let later = now + Duration::from_secs(1);
+        app.refresh_at(later, NOON);
+        assert!(app.refresh.slots[Alerts as usize].inflight());
+        app.refresh.slots[Alerts as usize].complete(later, true);
+        app.refresh_at(later, NOON);
+        assert_eq!(app.refresh.starts.len(), 1);
+    }
+
+    #[test]
     fn trading_keys_refresh_only_the_book_the_ticket_uses() {
         for (pane, key, book) in [
             (PaneId::PortfolioPositions, 'x', Positions),
             (PaneId::PortfolioHoldings, 's', Holdings),
             (PaneId::PortfolioHoldings, 'g', Holdings),
             (PaneId::OrdersBook, 'm', Orders),
+            (PaneId::OrdersGtt, 'm', Gtt),
+            (PaneId::InvestBids, 's', Auctions),
             (PaneId::TradingOrders, 'm', Orders),
         ] {
             let mut app = test_app();
             app.refresh = loaded(Instant::now());
             app.set_pane(pane);
+            if book == Auctions {
+                app.bids_pane.set_section(bids::Section::Auctions);
+            }
             let at = now_epoch() - 600;
             app.refresh.slots[book as usize].updated = Some(at);
             assert_eq!(app.account_status().updated, Some(at));
             app.key_pane(pane, super::super::test_support::char_key(key));
             assert!(app.modals.is_empty());
             for r in ALL {
-                assert_eq!(app.refresh.slots[r as usize].dirty, r == book);
+                assert_eq!(app.refresh.slots[r as usize].dirty.is_some(), r == book);
             }
         }
     }
@@ -1243,14 +1402,14 @@ mod tests {
         let mut app = test_app();
         let now = Instant::now();
         app.refresh = loaded(now);
-        for r in [Positions, Holdings, Orders] {
+        for r in [Positions, Holdings, Orders, Auctions, Gtt] {
             let i = r as usize;
             app.refresh.slots[i].updated = Some(now_epoch() - 600);
             assert!(!app.ticket_ready(r));
-            assert!(app.refresh.slots[i].dirty);
+            assert!(app.refresh.slots[i].dirty.is_some());
             app.refresh.slots[i].begin();
             assert!(!app.ticket_ready(r));
-            assert!(!app.refresh.slots[i].dirty);
+            assert!(app.refresh.slots[i].dirty.is_none());
             app.refresh.slots[i].complete(now, false);
             assert!(!app.ticket_ready(r));
             app.refresh.slots[i].begin();
@@ -1290,13 +1449,13 @@ mod tests {
         read(&mut app, priced(100.0));
         app.order_update(priced(100.0));
         assert!(
-            !app.refresh.slots[Orders as usize].dirty,
+            app.refresh.slots[Orders as usize].dirty.is_none(),
             "the read agrees, so this is a duplicate"
         );
 
         read(&mut app, priced(110.0));
         app.order_update(priced(100.0));
-        assert!(app.refresh.slots[Orders as usize].dirty);
+        assert!(app.refresh.slots[Orders as usize].dirty.is_some());
     }
 
     #[tokio::test]

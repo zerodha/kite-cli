@@ -20,7 +20,7 @@ pub enum AppEvent {
     Data(DataEvent),
     Validated {
         resource: crate::tui::data::Resource,
-        etag: String,
+        etag: kiteconnect::EntityTag,
         // None means the server returned 304 for this validator.
         data: Option<DataEvent>,
     },

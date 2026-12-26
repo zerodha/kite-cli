@@ -721,13 +721,13 @@ You can run several TUI instances at once in separate terminals or tmux panes. T
 
 When you focus an account pane, the header shows its last successful refresh in IST if there is room. An older date means the data came from a previous day. The live indicator refers to the price feed. Press `r` to refresh the view (`R` on Alerts).
 
-When Kite returns an `ETag`, the TUI keeps it with the account book in memory. The next refresh sends `If-None-Match`. If Kite replies with HTTP 304, the TUI keeps the rows and updates the time. This still counts as one request. Signing out or switching accounts clears the cache.
+The TUI keeps each account book and its ETag in memory. It sends Kite’s `X-ETag` back as `X-If-None-Match` on the next refresh. It also supports standard `ETag` and `If-None-Match` headers. An HTTP 304 or a successful response with `X-Status: 304` keeps the rows and updates the time. This still counts as one request. Signing out or switching accounts clears the cache.
 
 After sleep or the daily cutoff at 07:00 IST, the TUI marks cached books stale. This alone sends no requests. A WebSocket reconnect or a scheduled check can still refresh the view.
 
-Before opening a position ticket or conversion, selling holdings, creating a GTT from holdings or modifying an order, the TUI checks the source book. If the book is stale, has a pending update or has reached its `poll_secs` age, the TUI waits for a refresh. Review the updated row and press the key again.
+Before opening a position ticket or conversion, selling holdings or auction shares, creating a GTT from holdings or modifying an order or GTT, the TUI checks the source book. If the book is stale, has a pending update affecting the row or has reached its `poll_secs` age, the TUI waits for a refresh. Review the updated row and press the key again. An order update for a different instrument lets you exit a position while its snapshot is still fresh.
 
-The TUI loads holdings and MF holdings at startup. It checks alerts for notifications and funds for the header. Other scheduled reads depend on the panes on screen. At most eight scheduled reads start per second, with the oldest due request first. The TUI refreshes a book when:
+The TUI loads holdings and MF holdings at startup. It checks alerts for notifications and funds for the header. Other scheduled reads depend on the panes on screen. Manual and scheduled account reads share a limit of eight starts per second. Manual requests go first. Repeated requests for the same book while it waits share one read. The TUI refreshes a book when:
 
 - an order, GTT or alert changes, from the TUI or through a WebSocket order update
 - you open a pane and its data is older than `poll_secs`
@@ -744,7 +744,7 @@ The TUI loads holdings and MF holdings at startup. It checks alerts for notifica
 
 The first input after a break refreshes any data on screen that is older than `poll_secs`.
 
-If a refresh fails, the header marks the book as stale next to the connection state, and hides the available funds if they are the stale part. The funds breakdown (`F`) keeps the last amounts and says that they are out of date. The TUI tries again after 2 and 10 seconds, and repeats all three attempts every five minutes until one succeeds.
+If a refresh fails, the header marks the book as stale next to the connection state, and hides the available funds if they are the stale part. The funds breakdown (`F`) keeps the last amounts and says that they are out of date. The TUI retries after 2 seconds and then 10 seconds. It repeats the attempts every five minutes while the book is in use. If the initial holdings or MF holdings load fails all three times, retries pause while the book is hidden.
 
 ### Update notice
 

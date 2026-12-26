@@ -231,7 +231,7 @@ impl App {
                 self.request_snapshot(Resource::Holdings);
                 self.request_snapshot(Resource::Orders);
                 self.request_snapshot(Resource::Gtt);
-                self.refresh_movers();
+                self.request_movers();
             }
             PaneId::PortfolioPositions => {
                 self.request_snapshot(Resource::Positions);
@@ -443,6 +443,8 @@ mod tests {
 
         app.on_key(tab);
         app.on_key(char_key('r'));
+        app.ws_state = crate::tui::event::WsState::Connected;
+        app.refresh_accounts();
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             let event = tokio::time::timeout_at(deadline, events_rx.recv())

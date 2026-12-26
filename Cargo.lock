@@ -1506,7 +1506,7 @@ dependencies = [
 [[package]]
 name = "kiteconnect"
 version = "1.0.2"
-source = "git+https://github.com/rhnvrm/kiteconnect-rs?rev=3e986f88a8068ebcc720c653f3ba507f11778da6#3e986f88a8068ebcc720c653f3ba507f11778da6"
+source = "git+https://github.com/rhnvrm/kiteconnect-rs?rev=bf5cacf09baa89a29a864f5ca0c8e0ab500a8c70#bf5cacf09baa89a29a864f5ca0c8e0ab500a8c70"
 dependencies = [
  "chrono",
  "csv",

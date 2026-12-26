@@ -29,7 +29,7 @@ workspace = true
 
 [dependencies]
 # Temporary pin until zerodha/kiteconnect-rs#46 is released.
-kiteconnect = { git = "https://github.com/rhnvrm/kiteconnect-rs", rev = "3e986f88a8068ebcc720c653f3ba507f11778da6" }
+kiteconnect = { git = "https://github.com/rhnvrm/kiteconnect-rs", rev = "bf5cacf09baa89a29a864f5ca0c8e0ab500a8c70" }
 anyhow.workspace = true
 clap = { version = "4.6.6", features = ["derive"] }
 crossterm = { version = "0.29.0", features = ["event-stream"] }

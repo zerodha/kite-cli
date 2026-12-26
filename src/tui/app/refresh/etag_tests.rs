@@ -7,7 +7,7 @@ use tokio::sync::mpsc::Receiver;
 const TAG: &str = r#"W/"orders-1""#;
 
 async fn read(app: &mut App, rx: &mut Receiver<AppEvent>, resource: Resource) {
-    app.request_snapshot(resource);
+    app.dispatch_snapshot(resource);
     app.on_event(rx.recv().await.unwrap());
 }
 
@@ -89,7 +89,10 @@ async fn changed_tags_replace_the_book_and_untagged_responses_stop_revalidation(
         mock.assert_async().await;
         mock.delete_async().await;
         assert_eq!(app.orders_gen, generation + 1);
-        assert_eq!(app.refresh.slots[Orders as usize].etag.as_deref(), received);
+        assert_eq!(
+            app.refresh.slots[Orders as usize].etag,
+            received.map(|s| kiteconnect::EntityTag::Http(s.into()))
+        );
     }
 }
 
@@ -137,7 +140,7 @@ async fn a_write_during_alert_revalidation_keeps_the_follow_up_unconditional() {
         .await;
     let (mut app, mut rx) = mock_app(&server);
     read(&mut app, &mut rx, Alerts).await;
-    app.request_snapshot(Alerts);
+    app.dispatch_snapshot(Alerts);
     let reply = rx.recv().await.unwrap();
     app.changed(Alerts);
     app.on_event(reply);
@@ -190,21 +193,30 @@ async fn every_book_revalidates_its_own_snapshot_after_a_failed_read() {
         let tag = format!(r#""{resource:?}""#);
         let initial = server
             .mock_async(|when, then| {
-                when.method(GET).path(path).header_missing("if-none-match");
-                then.header("etag", tag.as_str()).body(body);
+                when.method(GET)
+                    .path(path)
+                    .header_missing("x-if-none-match");
+                then.header("x-etag", tag.as_str()).body(body);
             })
             .await;
         read(&mut app, &mut rx, resource).await;
         initial.assert_async().await;
         let i = resource as usize;
-        assert_eq!(app.refresh.slots[i].etag.as_ref(), Some(&tag));
+        assert_eq!(
+            app.refresh.slots[i].etag,
+            Some(kiteconnect::EntityTag::Kite(tag.clone()))
+        );
         for status in [503, 304] {
             let mock = server
                 .mock_async(|when, then| {
                     when.method(GET)
                         .path(path)
-                        .header("if-none-match", tag.as_str());
-                    then.status(status);
+                        .header("x-if-none-match", tag.as_str());
+                    if status == 304 {
+                        then.header("x-status", "304");
+                    } else {
+                        then.status(status);
+                    }
                 })
                 .await;
             read(&mut app, &mut rx, resource).await;
@@ -212,7 +224,7 @@ async fn every_book_revalidates_its_own_snapshot_after_a_failed_read() {
             mock.delete_async().await;
             let slot = &app.refresh.slots[i];
             assert_eq!(slot.stale, status == 503, "{resource:?}");
-            assert_eq!(slot.etag.as_ref(), Some(&tag));
+            assert_eq!(slot.etag, Some(kiteconnect::EntityTag::Kite(tag.clone())));
             if resource == Margins {
                 assert_eq!(app.available_funds().is_some(), status == 304);
             }

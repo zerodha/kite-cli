@@ -171,11 +171,19 @@ impl App {
             return;
         }
         for &(token, price) in prices {
-            if !self.ltp_is_live(token)
-                && let Some(tick) = self.ticks.get_mut(&token)
-            {
-                ticks::take_polled_price(tick, price);
+            if self.ltp_is_live(token) {
+                continue;
             }
+            let Some(tick) = self.ticks.get_mut(&token) else {
+                continue;
+            };
+            // Two books can hold the same instrument, and the slower answer is older.
+            let newest = self.polled_at.entry(token).or_insert(asked_at);
+            if asked_at < *newest {
+                continue;
+            }
+            *newest = asked_at;
+            ticks::take_polled_price(tick, price);
         }
     }
 
@@ -329,6 +337,14 @@ mod tests {
             "the day's range covers the new price"
         );
         assert!(tick.depth.is_none() && tick.last_trade_time.is_none());
+
+        let asked_first = Instant::now();
+        assert_eq!(poll(&mut app, 120.0), (120.0, -200.0));
+        app.on_data(DataEvent::PolledPrices {
+            asked_at: asked_first,
+            prices: vec![(TOKEN, 80.0)],
+        });
+        assert_eq!(app.live_ltp(TOKEN), Some(120.0), "a slower, older book");
 
         app.on_ws(TickerEvent::Connected);
         assert_eq!(poll(&mut app, 122.0), (122.0, -220.0), "no new tick yet");

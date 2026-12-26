@@ -243,6 +243,8 @@ pub struct App {
     stale_ltps: HashSet<u32>,
     /// When the ticker was last connected, if it dropped.
     ticker_lost_at: Option<Instant>,
+    /// When the last polled price taken for each instrument was asked for.
+    polled_at: HashMap<u32, Instant>,
     flash: HashMap<u32, (Instant, i8)>,
     pub price_trails: PriceTrails,
 

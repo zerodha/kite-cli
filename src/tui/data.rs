@@ -11,6 +11,7 @@ use kiteconnect::{
     Request, Variety,
 };
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -167,11 +168,17 @@ pub struct OrderHistoryRequest {
     pub seq: u64,
 }
 
+/// Lower and upper circuit limits by instrument token.
+pub type CircuitLimits = HashMap<u32, (f64, f64)>;
+
+/// The most instruments one quote request takes.
+pub const MAX_QUOTES: usize = 500;
+
 #[derive(Debug)]
 pub enum DataEvent {
     Circuits {
-        token: u32,
-        result: Result<Option<(f64, f64)>, String>,
+        tokens: Vec<u32>,
+        result: Result<CircuitLimits, String>,
     },
     Positions(Result<PositionsData, String>),
     Holdings(Result<Vec<Holding>, String>),
@@ -295,26 +302,28 @@ fn response_id(value: &Value, key: &str) -> Option<String> {
     }
 }
 
-pub async fn fetch_circuits(
-    client: &KiteConnect,
-    token: u32,
-) -> Result<Option<(f64, f64)>, String> {
-    let data = client.quote(&[&token.to_string()]).await.map_err(api_err)?;
-    let Some(quote) = data.values().next() else {
-        return Ok(None);
-    };
-    let lower = quote.lower_circuit_limit;
-    let upper = quote.upper_circuit_limit;
-    Ok(match (lower, upper) {
-        (Some(lower), Some(upper)) if lower > 0.0 && upper > 0.0 => Some((lower, upper)),
-        _ => None,
-    })
+/// Reads the limits of every instrument that has them. The rows are read one at
+/// a time, so that one odd row does not lose the limits of the others.
+pub async fn fetch_circuits(client: &KiteConnect, tokens: &[u32]) -> Result<CircuitLimits, String> {
+    let tokens: Vec<_> = tokens.iter().map(u32::to_string).collect();
+    let tokens: Vec<_> = tokens.iter().map(String::as_str).collect();
+    let data = client.quote(&tokens).raw().await.map_err(api_err)?;
+    let quotes = data.as_object().ok_or("bad /quote payload")?;
+    Ok(quotes
+        .values()
+        .filter_map(|quote| {
+            let token = u32::try_from(quote["instrument_token"].as_u64()?).ok()?;
+            let lower = quote["lower_circuit_limit"].as_f64()?;
+            let upper = quote["upper_circuit_limit"].as_f64()?;
+            (lower > 0.0 && upper > 0.0).then_some((token, (lower, upper)))
+        })
+        .collect())
 }
 
-pub fn spawn_fetch_circuits(client: KiteConnect, tx: mpsc::Sender<AppEvent>, token: u32) {
+pub fn spawn_fetch_circuits(client: KiteConnect, tx: mpsc::Sender<AppEvent>, tokens: Vec<u32>) {
     tokio::spawn(async move {
-        let result = fetch_circuits(&client, token).await;
-        send(&tx, DataEvent::Circuits { token, result }).await;
+        let result = fetch_circuits(&client, &tokens).await;
+        send(&tx, DataEvent::Circuits { tokens, result }).await;
     });
 }
 
@@ -2038,12 +2047,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn regular_order_does_not_retry_after_transport_failure() {
+    async fn regular_order_does_not_follow_or_retry_a_redirect() {
         let server = MockServer::start();
+        let other = MockServer::start();
+        let followed = other.mock(|when, then| {
+            when.any_request();
+            then.status(200)
+                .header("content-type", "application/json")
+                .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
+        });
         let regular = server.mock(|when, then| {
             when.method(POST).path("/orders/regular");
             then.status(307)
-                .header("location", "http://127.0.0.1:1/orders/regular");
+                .header("location", other.url("/orders/regular"));
         });
         let amo = server.mock(|when, then| {
             when.method(POST).path("/orders/amo");
@@ -2058,9 +2074,38 @@ mod tests {
             OrderParams::new(),
         )
         .await
-        .expect_err("transport failure must propagate");
+        .expect_err("a redirect must be an error");
 
-        assert!(err.to_string().contains("request failed"));
+        assert!(crate::app::errors::write_outcome_unknown(&err), "{err:?}");
+        regular.assert_calls(1);
+        followed.assert_calls(0);
+        amo.assert_calls(0);
+    }
+
+    #[tokio::test]
+    async fn regular_order_does_not_retry_after_transport_failure() {
+        let server = MockServer::start();
+        let regular = server.mock(|when, then| {
+            when.method(POST).path("/orders/regular");
+            then.status(200).delay(Duration::from_secs(2));
+        });
+        let amo = server.mock(|when, then| {
+            when.method(POST).path("/orders/amo");
+            then.status(200)
+                .header("content-type", "application/json")
+                .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
+        });
+        let client = KiteConnect::builder("key")
+            .base_url(server.base_url())
+            .timeout(Duration::from_millis(300))
+            .build()
+            .unwrap();
+
+        let err = place_with_amo_fallback(&client, Variety::Regular, OrderParams::new())
+            .await
+            .expect_err("a timeout must propagate");
+
+        assert!(matches!(err, Error::Transport(_)), "{err:?}");
         regular.assert_calls(1);
         amo.assert_calls(0);
     }

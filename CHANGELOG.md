@@ -31,12 +31,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The TUI downloads a missing or stale instrument list while you sign in, so search and option chains are ready sooner. Closing the TUI during the download no longer leaves a partial file of up to about 100 MB in the cache folder.
 - `kite doctor` checks your session and looks for a new release at the same time, and `kite market instruments` reads only the rows it prints.
 - `kite portfolio summary` is about three times faster: it asks for holdings, positions, orders and margins at once instead of one after another. Commands that make several requests share one connection instead of opening a new one for each.
+- The TUI reads circuit limits for the whole watchlist in one request, so they show as soon as you select a row. It used to ask once per row, and a row whose request failed showed no limits until the next reconnect.
 - The TUI asks Kite for IPOs, applications and other bids only when the Bids pane is on screen, and only for the section you open. It used to load every section at the start of each session.
 - The Windows installer finishes in about 1 second instead of 8 on Windows PowerShell, which spent most of the download redrawing its progress bar.
 - Large results print faster, for example `kite --json market instruments --limit 0` to a file, a pipe or the terminal.
 
 ### Fixed
 
+- `kite` stops with an error when Kite's server answers with a redirect. It used to follow one to any host: a password or an order could be sent again to a second server, and a redirected write was reported as submitted although nothing had accepted it. A redirected write now says that its outcome is unknown.
 - The TUI shows CDS and BCD prices with four decimal places. A bid of `83.1200` and an ask of `83.1225` both used to appear as `83.12`, and a new price alert started from the rounded price.
 - `market quote`, `market ohlc` and `stream ticks` show price changes on CDS and BCD with four decimal places. A move of `+0.0025` used to appear as `0.00`.
 - A new order, GTT or basket order in the TUI opens only when the instrument's exact tick and lot sizes are known. Before the instrument list loaded, a ticket used a tick of 0.05, a lot of 1 and no freeze limit, and kept them after the list arrived.

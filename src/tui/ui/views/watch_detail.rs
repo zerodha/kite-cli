@@ -212,8 +212,8 @@ mod watch_detail_tests {
         let mut app = watch_app();
         deliver_tick(&mut app);
         app.on_event(AppEvent::Data(crate::tui::data::DataEvent::Circuits {
-            token: INFY,
-            result: Ok(Some((100.0, 200.0))),
+            tokens: vec![INFY],
+            result: Ok([(INFY, (100.0, 200.0))].into()),
         }));
         app.set_workspace(Preset::Trading);
         app.focus_pane_for_test(PaneId::TradingDepth);

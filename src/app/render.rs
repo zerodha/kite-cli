@@ -872,7 +872,7 @@ pub(crate) fn error(error: &anyhow::Error, doc: &mut Doc) {
         .downcast_ref::<kiteconnect::Error>()
         .is_some_and(needs_cdsl_authorisation)
     {
-        doc.hint("run `kite tui` and press `a` on Holdings to authorise them, then place the order again");
+        doc.hint("run `kite portfolio authorise` to authorise them, then place the order again");
     }
 }
 

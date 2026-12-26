@@ -299,6 +299,11 @@ pub enum PortfolioCommands {
     /// Short-term positions, returned as net/day groups.
     #[command(alias = "pos")]
     Positions(PositionsArgs),
+    /// Get a link to authorise your holdings at CDSL, so that you can sell them.
+    #[command(
+        after_long_help = "Accounts without a DDPI or POA need this before a sell. Open the link in a browser and enter your CDSL TPIN and OTP there. The command itself authorises nothing."
+    )]
+    Authorise,
     /// Holdings available in current auctions.
     Auctions,
     /// Convert the margin product of an open position. Dry-runs unless --confirm is provided.

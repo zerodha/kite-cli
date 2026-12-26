@@ -140,6 +140,8 @@ impl App {
             hit: RefCell::new(ui::HitMap::default()),
             books: pane_state::Books::default(),
             watch_pane,
+            watch_cycled: None,
+            watch_read_due: None,
             bids_pane: pane_state::BidsPane::default(),
             trading_chart: chart(1, ChartBinding::SelectionOf(PaneId::TradingWatch)),
             derivatives_chain: pane_state::ChainPane::default(),

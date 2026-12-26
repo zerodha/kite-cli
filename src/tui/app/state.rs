@@ -140,6 +140,8 @@ impl App {
             order_history_seq: 0,
             last_postback_refresh: None,
             postback_refresh_due: false,
+            postback_holdings_due: false,
+            books_asked_at: HashMap::new(),
             hit: RefCell::new(ui::HitMap::default()),
             books: pane_state::Books::default(),
             watch_pane,

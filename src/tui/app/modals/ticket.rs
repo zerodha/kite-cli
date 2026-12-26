@@ -5,9 +5,8 @@ use super::ticket_seed::known_order_type;
 use crate::tui::data;
 use crate::tui::form::{ControlIntent, FormIssue};
 use crate::tui::ticket::{
-    ClosingRow, GttSeed, ModifyTarget, PendingAction, SeenOrder, TicketField, TicketIssue,
-    TicketState, build_confirm, gtt_default_trigger_percent, refresh_modify_quantity,
-    require_above_fill,
+    ClosingRow, GttSeed, PendingAction, SeenOrder, TicketIssue, TicketState, build_confirm,
+    gtt_default_trigger_percent, refresh_modify_quantity, require_above_fill,
 };
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -47,21 +46,22 @@ impl App {
     }
 
     fn check_ticket_source(&self, state: &mut TicketState) -> Result<(), TicketIssue> {
-        if let Some(target) = &mut state.modify {
-            self.check_modified_order(target)?;
-        }
+        self.check_modified_order(state)?;
         require_above_fill(state)?;
         self.check_closed_row(state)
     }
 
-    fn check_modified_order(&self, target: &mut ModifyTarget) -> Result<(), TicketIssue> {
-        let Some(order) = self
-            .orders
+    fn check_modified_order(&self, state: &mut TicketState) -> Result<(), TicketIssue> {
+        let (Some(target), Some(orders)) = (&mut state.modify, &self.orders) else {
+            return Ok(());
+        };
+        let Some(order) = orders
             .iter()
-            .flatten()
             .find(|order| order.order_id == target.order_id)
         else {
-            return Ok(());
+            return Err(FormIssue::general(
+                "the order is not in the order book now. Review again after the next refresh",
+            ));
         };
         if !data::order_is_open(order) {
             return Err(FormIssue::general(format!(
@@ -77,15 +77,12 @@ impl App {
             return Ok(());
         }
         target.order_type = known_order_type(order);
-        let field = if target.quantity_editable {
-            TicketField::Quantity
-        } else {
-            TicketField::OrderType
-        };
-        Err(FormIssue::at(
-            field,
-            format!("the order is {terms} now. Check your entries and review again"),
-        ))
+        if !target.quantity_editable {
+            state.qty = order.quantity.to_string();
+        }
+        Err(FormIssue::general(format!(
+            "the order is {terms} now. Check your entries and review again"
+        )))
     }
 
     fn check_closed_row(&self, state: &mut TicketState) -> Result<(), TicketIssue> {
@@ -133,10 +130,9 @@ impl App {
             return Ok(());
         };
         *seen = now;
-        Err(FormIssue::at(
-            TicketField::Quantity,
-            format!("the {name} went from {before} to {now}. Check the quantity and review again"),
-        ))
+        Err(FormIssue::general(format!(
+            "the {name} went from {before} to {now}. Check the quantity and review again"
+        )))
     }
 
     /// Shows new fills in the review of a modify that is open.
@@ -153,7 +149,7 @@ impl App {
                 .find(|order| order.order_id == *order_id)
         {
             target.seen.filled = SeenOrder::of(order).filled;
-            refresh_modify_quantity(review, target.seen.filled);
+            refresh_modify_quantity(review, &ticket.qty, target.seen.filled);
         }
     }
 
@@ -224,8 +220,8 @@ impl App {
 mod tests {
     use super::super::super::test_support::{
         H, W, char_key, char_key_code, edit_ticket, holding, listed_app, ltp_tick, master_inst,
-        open_and_review, open_ticket_state, position, render, sample_order, set_non_default_fields,
-        test_app,
+        open_and_review, open_ticket_state, position, render, sample_order, screen,
+        set_non_default_fields, test_app,
     };
     use super::super::super::{App, ExecItem, Modal, PRODUCTS, Side, segment_class};
     use crate::instruments::{OptionLeg, OptionRow};
@@ -910,13 +906,6 @@ mod tests {
     #[tokio::test]
     async fn an_order_update_shows_its_fill_in_the_open_review() {
         let (mut app, order) = reviewed_modify();
-        let quantity = |app: &App| match app.modals.last() {
-            Some(Modal::Confirm(review)) => {
-                let (_, value) = review.lines.iter().find(|(row, _)| row == "Qty").unwrap();
-                value.clone()
-            }
-            _ => panic!("the review stays open"),
-        };
         for (filled, shown) in [
             (3.0, "10 (3 filled, 7 left)"),
             (8.0, "10 (8 filled, 2 left)"),
@@ -928,10 +917,114 @@ mod tests {
             app.on_ws(kiteconnect::ticker::TickerEvent::OrderUpdate(Box::new(
                 update,
             )));
-            assert_eq!(quantity(&app), shown);
+            assert_eq!(review_quantity(&app), shown);
         }
         enter(&mut app);
         assert!(app.pending_action, "a fill alone does not stop a modify");
+    }
+
+    fn review_quantity(app: &App) -> &str {
+        let Some(Modal::Confirm(review)) = app.modals.last() else {
+            panic!("the review stays open");
+        };
+        let (_, value) = review.lines.iter().find(|(row, _)| row == "Qty").unwrap();
+        value
+    }
+
+    fn order_update(app: &mut App, order: &Order) {
+        app.on_ws(kiteconnect::ticker::TickerEvent::OrderUpdate(Box::new(
+            order.clone(),
+        )));
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_comes_late_does_not_undo_a_newer_one() {
+        let at = |time: &str| format!("2026-09-24T09:15:{time}").parse().ok();
+        // A poll asked for before the fill answers after it.
+        let (mut app, order) = reviewed_modify();
+        let mut update = order.clone();
+        update.filled_quantity = 8.0;
+        order_update(&mut app, &update);
+        app.on_data(DataEvent::Orders(Ok(vec![order.clone()])));
+        assert_eq!(review_quantity(&app), "10 (8 filled, 2 left)");
+
+        // An order update that is older than the last refresh.
+        let (mut app, order) = reviewed_modify();
+        let mut newer = order.clone();
+        newer.quantity = 4.0;
+        newer.exchange_update_timestamp = at("03");
+        app.on_data(DataEvent::Orders(Ok(vec![newer])));
+        let mut late = order;
+        late.status = "UPDATE".to_string();
+        late.exchange_update_timestamp = at("02");
+        order_update(&mut app, &late);
+        enter(&mut app);
+        assert!(!app.pending_action);
+        assert!(ticket_issue(&app).unwrap().starts_with("the order is 4 "));
+
+        // Two overlapping reads of the positions.
+        let mut app = exit_ticket(10);
+        enter(&mut app);
+        let asked_at = std::time::Instant::now();
+        let later = asked_at + std::time::Duration::from_millis(1);
+        for (asked_at, quantity) in [(later, 0), (asked_at, 10)] {
+            let mut book = app.positions.clone().unwrap();
+            book.net[0].quantity = quantity;
+            app.on_data(DataEvent::Refreshed {
+                asked_at,
+                book: Box::new(DataEvent::Positions(Ok(book))),
+            });
+        }
+        enter(&mut app);
+        assert!(!app.pending_action, "the older answer brought 10 back");
+        assert!(ticket_issue(&app).unwrap().contains("from 10 to 0"));
+    }
+
+    #[tokio::test]
+    async fn an_order_that_left_the_book_is_not_modified() {
+        let (mut app, _) = reviewed_modify();
+        app.on_data(DataEvent::Orders(Ok(Vec::new())));
+        enter(&mut app);
+        assert!(!app.pending_action);
+        assert!(
+            ticket_issue(&app)
+                .unwrap()
+                .contains("not in the order book")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_modify_with_a_fixed_quantity_shows_the_change_and_the_fill() {
+        for (variety, price) in [("iceberg", "101"), ("co", "101")] {
+            let mut order = sample_order("OPEN");
+            order.variety = variety.to_string();
+            order.quantity = 10.0;
+            order.price = 100.0;
+            let mut app = listed_app();
+            app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
+            app.on_data(DataEvent::Orders(Ok(vec![order.clone()])));
+            app.open_modify_ticket(&order);
+            edit_ticket(&mut app, |state| state.price = price.to_string());
+            enter(&mut app);
+            assert_eq!(review_quantity(&app), "10 (unchanged)", "{variety}");
+            order.filled_quantity = 3.0;
+            order_update(&mut app, &order);
+            assert_eq!(review_quantity(&app), "10 (unchanged, 3 filled)");
+
+            order.quantity = 7.0;
+            order.price = 102.0;
+            app.on_data(DataEvent::Orders(Ok(vec![order])));
+            enter(&mut app);
+            for (width, height) in [(80, 10), (W, H)] {
+                let text = screen(&app, width, height);
+                assert!(
+                    text.contains("the order is 7 LIMIT @ 102 now."),
+                    "{variety} at {width}x{height}:\n{text}"
+                );
+            }
+            enter(&mut app);
+            assert_eq!(review_quantity(&app), "7 (unchanged, 3 filled)");
+        }
     }
 
     #[tokio::test]

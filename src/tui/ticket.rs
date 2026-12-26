@@ -574,11 +574,9 @@ impl TicketState {
     pub fn show_issue(&mut self, issue: TicketIssue) {
         if let Some(field) = issue.field {
             self.focus_field(field);
-        } else if self.is_gtt() {
-            // The latest price applies to the whole GTT. Its error follows the last row.
-            self.viewport.scroll_to_end();
         } else {
-            self.viewport.request_reveal();
+            // It is about the whole ticket, so it follows the last row.
+            self.viewport.scroll_to_end();
         }
         self.issue = Some(issue);
     }
@@ -1834,11 +1832,11 @@ fn order_review(
     );
     push(
         "Qty",
-        match (params.quantity, modify) {
-            (Some(qty), Some(target)) => modify_quantity(qty, target.seen.filled),
-            (Some(qty), None) => qty.to_string(),
-            (None, _) => kept(&state.qty),
-        },
+        modify_quantity(
+            params.quantity,
+            &state.qty,
+            modify.map_or(0, |target| target.seen.filled),
+        ),
     );
     if let Some(order_type) = params.order_type {
         push(
@@ -1888,21 +1886,25 @@ fn order_review(
     lines
 }
 
-fn modify_quantity(quantity: i64, filled: u64) -> String {
-    if filled == 0 {
-        return quantity.to_string();
+/// The quantity an order gets, or keeps when the request sends none.
+fn modify_quantity(sent: Option<i64>, kept: &str, filled: u64) -> String {
+    match (sent, filled) {
+        (Some(quantity), 0) => quantity.to_string(),
+        (Some(quantity), _) => {
+            let left = quantity.cast_unsigned().saturating_sub(filled);
+            format!("{quantity} ({filled} filled, {left} left)")
+        }
+        (None, 0) => format!("{kept} (unchanged)"),
+        (None, _) => format!("{kept} (unchanged, {filled} filled)"),
     }
-    let left = quantity.cast_unsigned().saturating_sub(filled);
-    format!("{quantity} ({filled} filled, {left} left)")
 }
 
 /// Brings an open modify review up to date with what has filled since.
-pub fn refresh_modify_quantity(review: &mut ConfirmState, filled: u64) {
+pub fn refresh_modify_quantity(review: &mut ConfirmState, kept: &str, filled: u64) {
     if let PendingAction::Modify { params, .. } = &review.action
-        && let Some(quantity) = params.quantity
         && let Some((_, value)) = review.lines.iter_mut().find(|(row, _)| row == "Qty")
     {
-        *value = modify_quantity(quantity, filled);
+        *value = modify_quantity(params.quantity, kept, filled);
     }
 }
 

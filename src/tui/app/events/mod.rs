@@ -73,6 +73,16 @@ impl App {
             DataEvent::PolledPrices { asked_at, prices } => {
                 self.take_polled_prices(asked_at, &prices);
             }
+            DataEvent::Refreshed { asked_at, book } => {
+                let shown = self
+                    .books_asked_at
+                    .entry(std::mem::discriminant(&*book))
+                    .or_insert(asked_at);
+                if asked_at >= *shown {
+                    *shown = asked_at;
+                    self.on_data(*book);
+                }
+            }
             DataEvent::Positions(Ok(positions)) => {
                 self.positions = Some(positions);
                 self.regroup_positions();
@@ -121,7 +131,8 @@ impl App {
                 self.mf_gen += 1;
                 self.reconcile_book(Book::Mf);
             }
-            DataEvent::Orders(Ok(orders)) => {
+            DataEvent::Orders(Ok(mut orders)) => {
+                self.keep_newer_orders(&mut orders);
                 self.reconcile_marked_orders(&orders);
                 self.orders = Some(orders);
                 self.orders_gen += 1;

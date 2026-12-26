@@ -5,14 +5,25 @@ use crate::tui::event::WsState;
 use crate::tui::format;
 use crate::tui::ticks;
 use kiteconnect::ticker::{CloseReason, Tick, TickerEvent};
-use std::collections::HashSet;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// Whether the ticker keeps this instrument's price current. A tick from before a
 /// dropped connection only says what the price was then.
 fn ltp_is_live(ws_state: WsState, stale: &HashSet<u32>, token: u32) -> bool {
     ws_state == WsState::Connected && !stale.contains(&token)
+}
+
+/// Whether an order was read before `shown`. Fills only grow, and a closed
+/// order never opens again.
+fn is_behind(order: &Order, shown: &Order) -> bool {
+    order.filled_quantity < shown.filled_quantity
+        || (data::order_is_open(order) && !data::order_is_open(shown))
+        || order
+            .exchange_update_timestamp
+            .zip(shown.exchange_update_timestamp)
+            .is_some_and(|(order, shown)| order < shown)
 }
 
 impl App {
@@ -44,7 +55,6 @@ impl App {
                     format!("order update: {} {}", value.tradingsymbol, value.status),
                 );
                 self.take_order_update(*value);
-                self.postback_refresh_due = true;
                 self.refresh_after_postback();
             }
             TickerEvent::InvalidOrderUpdate { error, .. } => {
@@ -69,32 +79,56 @@ impl App {
 
     /// Puts an order update in the book, as the refresh after it can be late.
     fn take_order_update(&mut self, update: Order) {
-        let Some(mut orders) = self.orders.take() else {
+        self.postback_refresh_due = true;
+        // A sale changes what Holdings has left to sell.
+        self.postback_holdings_due |= matches!(update.product.as_str(), "CNC" | "MTF");
+        let Some(orders) = &mut self.orders else {
             return;
         };
-        if let Some(row) = orders
+        let Some(row) = orders
             .iter_mut()
             .find(|row| row.order_id == update.order_id)
-            // A refresh may have passed this update on the way.
-            && data::order_is_open(row)
-            && update.filled_quantity >= row.filled_quantity
-        {
-            // A partial fill or a modify can come as UPDATE, which is not an
-            // order status.
-            if update.status != "UPDATE" {
-                row.status = update.status;
-                row.status_message = update.status_message;
-            }
-            row.order_type = update.order_type;
-            row.quantity = update.quantity;
-            row.price = update.price;
-            row.trigger_price = update.trigger_price;
-            row.average_price = update.average_price;
-            row.filled_quantity = update.filled_quantity;
-            row.pending_quantity = update.pending_quantity;
-            row.cancelled_quantity = update.cancelled_quantity;
+            .filter(|row| data::order_is_open(row) && !is_behind(&update, row))
+        else {
+            return;
+        };
+        // A partial fill or a modify can come as UPDATE, which is not an order
+        // status.
+        if update.status != "UPDATE" {
+            row.status = update.status;
+            row.status_message = update.status_message;
         }
-        self.on_data(DataEvent::Orders(Ok(orders)));
+        row.order_type = update.order_type;
+        row.quantity = update.quantity;
+        row.price = update.price;
+        row.trigger_price = update.trigger_price;
+        row.average_price = update.average_price;
+        row.filled_quantity = update.filled_quantity;
+        row.pending_quantity = update.pending_quantity;
+        row.cancelled_quantity = update.cancelled_quantity;
+        row.exchange_update_timestamp = update
+            .exchange_update_timestamp
+            .or(row.exchange_update_timestamp);
+        if let Some(orders) = self.orders.take() {
+            self.on_data(DataEvent::Orders(Ok(orders)));
+        }
+    }
+
+    /// An order update can pass a refresh that was asked for before it.
+    pub(super) fn keep_newer_orders(&self, orders: &mut [Order]) {
+        let known: HashMap<&str, &Order> = self
+            .orders
+            .iter()
+            .flatten()
+            .map(|order| (order.order_id.as_str(), order))
+            .collect();
+        for order in orders {
+            if let Some(shown) = known.get(order.order_id.as_str())
+                && is_behind(order, shown)
+            {
+                *order = Order::clone(shown);
+            }
+        }
     }
 
     /// Order updates come in bursts, so they share a refresh every 2 seconds.
@@ -104,11 +138,15 @@ impl App {
         let recent = self
             .last_postback_refresh
             .is_some_and(|at| now.duration_since(at) < Duration::from_secs(2));
-        if self.postback_refresh_due && !recent {
-            self.postback_refresh_due = false;
-            self.last_postback_refresh = Some(now);
-            data::spawn_refresh_orders(self.client.clone(), self.events_tx.clone());
-            data::spawn_refresh_positions(self.client.clone(), self.events_tx.clone());
+        if !self.postback_refresh_due || recent {
+            return;
+        }
+        self.postback_refresh_due = false;
+        self.last_postback_refresh = Some(now);
+        data::spawn_refresh_orders(self.client.clone(), self.events_tx.clone());
+        data::spawn_refresh_positions(self.client.clone(), self.events_tx.clone());
+        if std::mem::take(&mut self.postback_holdings_due) {
+            data::spawn_refresh_holdings(self.client.clone(), self.events_tx.clone());
         }
     }
 
@@ -270,7 +308,9 @@ mod tests {
                 let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
                     .await
                     .expect("the refresh is sent");
-                if matches!(event, Some(AppEvent::Data(DataEvent::Orders(_)))) {
+                if let Some(AppEvent::Data(DataEvent::Refreshed { book, .. })) = event
+                    && matches!(*book, DataEvent::Orders(_))
+                {
                     return;
                 }
             }

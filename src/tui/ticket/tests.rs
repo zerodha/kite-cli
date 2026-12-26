@@ -286,11 +286,8 @@ fn a_review_shows_every_value_the_request_sends_and_nothing_else() {
         let review = build_confirm(&state, None, 0).unwrap();
         let form = wire_form(&review.action);
         let shown = |row: &str| {
-            review
-                .lines
-                .iter()
-                .find(|(key, _)| key == row)
-                .map(|(_, value)| value.as_str())
+            let line = review.lines.iter().find(|(key, _)| key == row);
+            line.map(|(_, value)| value.as_str())
         };
         for (key, value) in &form {
             let row = ROWS

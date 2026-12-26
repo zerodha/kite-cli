@@ -161,7 +161,7 @@ async fn enabling_ato_requires_a_rendered_basket_review() {
         review
             .lines
             .iter()
-            .any(|(label, _)| label.contains("GOLDBEES"))
+            .any(|(_, order)| order.contains("GOLDBEES"))
     );
     assert!(!app.pending_action);
     app.on_event(AppEvent::Paste("y\n".into()));

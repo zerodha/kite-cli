@@ -1,5 +1,6 @@
 use super::super::modals::cancellation::batch_review_lines;
 use super::super::{App, Modal, ToastLevel};
+use crate::tui::alerts::{AtoBasketDraft, DraftItem};
 use crate::tui::data::{self, Alert};
 use crate::tui::ticket::{ConfirmState, PendingAction};
 use crossterm::event::{KeyCode, KeyEvent};
@@ -145,6 +146,57 @@ impl App {
             .display_row(display, |i| alerts.get(i).map(alert_key))
     }
 
+    /// Enabling an ATO alert arms live orders, so it shows them first.
+    fn open_ato_enable_confirm(&mut self, alert: &data::Alert) {
+        let Some(basket) = &alert.basket else {
+            self.toast(
+                ToastLevel::Error,
+                "ATO basket is unavailable; review it on Kite before enabling",
+            );
+            return;
+        };
+        let draft = AtoBasketDraft::from_fetched(&basket.items);
+        let orders: Option<Vec<_>> = draft.items().iter().map(DraftItem::full_summary).collect();
+        let Some(orders) = orders else {
+            self.toast(
+                ToastLevel::Error,
+                "Kite sent an ATO order without its details; review it on Kite before enabling",
+            );
+            return;
+        };
+        let mut lines = vec![(
+            "Condition".to_string(),
+            format!(
+                "{} {}",
+                data::alert_label(alert),
+                data::alert_condition(alert)
+            ),
+        )];
+        lines.extend(
+            draft
+                .items()
+                .iter()
+                .zip(orders)
+                .enumerate()
+                .map(|(index, (item, order))| {
+                    // The value wraps. A contract's name does not fit as a label.
+                    let text = format!("{} {order}", item.label());
+                    (format!("Order {}", index + 1), text)
+                }),
+        );
+        self.modals
+            .push(Modal::Confirm(Box::new(ConfirmState::plain(
+                format!("Enable ATO alert: {}", alert.name),
+                lines,
+                PendingAction::SetAlertStatus {
+                    uuid: alert.uuid.clone(),
+                    label: data::alert_label(alert),
+                    status: kiteconnect::AlertStatus::Enabled,
+                    alert_type: alert.alert_type,
+                },
+            ))));
+    }
+
     pub(in crate::tui::app) fn key_alerts(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => self.alert_history = None,
@@ -187,40 +239,7 @@ impl App {
                         };
                         if data::alert_is_ato(&alert) && status == kiteconnect::AlertStatus::Enabled
                         {
-                            let Some(basket) = &alert.basket else {
-                                self.toast(
-                                    ToastLevel::Error,
-                                    "ATO basket is unavailable; review it on Kite before enabling",
-                                );
-                                return;
-                            };
-                            let draft =
-                                crate::tui::alerts::AtoBasketDraft::from_fetched(&basket.items);
-                            let mut lines = vec![(
-                                "Condition".to_string(),
-                                format!(
-                                    "{} {}",
-                                    data::alert_label(&alert),
-                                    data::alert_condition(&alert)
-                                ),
-                            )];
-                            lines.extend(
-                                draft
-                                    .items()
-                                    .iter()
-                                    .map(|item| (item.label(), item.full_summary())),
-                            );
-                            self.modals
-                                .push(Modal::Confirm(Box::new(ConfirmState::plain(
-                                    format!("Enable ATO alert: {}", alert.name),
-                                    lines,
-                                    PendingAction::SetAlertStatus {
-                                        uuid: alert.uuid.clone(),
-                                        label: data::alert_label(&alert),
-                                        status,
-                                        alert_type: alert.alert_type,
-                                    },
-                                ))));
+                            self.open_ato_enable_confirm(&alert);
                         } else {
                             self.alert_status_pending.insert(alert.uuid.clone());
                             self.begin_write();
@@ -287,9 +306,43 @@ mod tests {
         assert_eq!(
             review.lines.last().unwrap(),
             &(
-                "NSE:INFY".to_string(),
-                "BUY 10 MTF LIMIT @ 1400 disclosed quantity 2 gtt target 5 DAY".to_string()
+                "Order 2".to_string(),
+                "NSE:INFY BUY 10 MTF LIMIT @ 1400 disclosed quantity 2 gtt target 5% DAY"
+                    .to_string()
             )
+        );
+    }
+
+    #[test]
+    fn an_ato_confirmation_tells_two_strikes_apart_and_needs_the_details() {
+        let mut app = test_app();
+        app.set_pane(PaneId::OrdersAlerts);
+        let mut alert = ato_alert();
+        alert.status = AlertStatus::Disabled;
+        let items = &mut alert.basket.as_mut().unwrap().items;
+        for symbol in ["NIFTY27JAN24000CE", "NIFTY27JAN24000PE"] {
+            let mut order = super::super::super::test_support::basket_item(2, symbol, 20_000);
+            order.exchange = "NFO".into();
+            items.push(order);
+        }
+        app.set_alerts(vec![alert.clone()]);
+        app.on_key(char_key('r'));
+        let text = screen(&app, 120, 30);
+        assert!(text.contains("NFO:NIFTY27JAN24000CE"), "{text}");
+        assert!(text.contains("NFO:NIFTY27JAN24000PE"), "{text}");
+        app.modals.clear();
+
+        let items = &mut alert.basket.as_mut().unwrap().items;
+        items[1].params = serde_json::Value::Null;
+        app.set_alerts(vec![alert]);
+        app.on_key(char_key('r'));
+        assert!(app.modals.is_empty(), "an unknown order can be enabled");
+        assert!(
+            app.toasts()
+                .back()
+                .unwrap()
+                .text
+                .contains("without its details")
         );
     }
 

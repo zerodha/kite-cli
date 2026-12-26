@@ -251,7 +251,14 @@ pub fn is_listed_as(exchange: &str, symbol: &str, token: u32, instrument: &Instr
         .expiry
         .as_deref()
         .is_some_and(|expiry| !expiry.is_empty());
-    (token == instrument.instrument_token && !contract)
+    let same_token = token == instrument.instrument_token;
+    // Kite can leave out a row's exchange.
+    let exchange = if exchange.is_empty() && same_token {
+        &instrument.exchange
+    } else {
+        exchange
+    };
+    (same_token && !contract)
         || same_listing(
             (exchange, symbol),
             (&instrument.exchange, &instrument.tradingsymbol),

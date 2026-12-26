@@ -389,11 +389,14 @@ impl WatchPane {
     }
 
     pub fn step(&mut self, delta: isize, store: &WatchStore) -> bool {
-        self.follow = None;
         let rows = store.watch(self.watch.as_ref()).rows();
-        self.list.step(delta, &natural_order(rows.len()), |i| {
+        let moved = self.list.step(delta, &natural_order(rows.len()), |i| {
             rows.get(i).map(watch_row_id)
-        })
+        });
+        if moved {
+            self.follow = None;
+        }
+        moved
     }
 
     pub fn reconcile(&mut self, store: &WatchStore) {

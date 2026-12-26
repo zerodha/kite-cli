@@ -246,7 +246,9 @@ fn saved_order_extras(params: &Value) -> Vec<String> {
         match value {
             _ if SHOWN.contains(&key.as_str()) => {}
             Value::Object(fields) => extras.extend(fields.iter().filter_map(|(field, value)| {
-                Some(format!("{name} {field} {}", saved_value(value)?))
+                // The legs of an order's own GTT are percentages.
+                let unit = if key == "gtt" { "%" } else { "" };
+                Some(format!("{name} {field} {}{unit}", saved_value(value)?))
             })),
             _ => match (key.as_str(), saved_value(value)) {
                 (_, None) => {}
@@ -341,14 +343,18 @@ impl DraftItem {
         crate::tui::format::instrument_label(&self.exchange, &self.tradingsymbol)
     }
 
-    /// What the order does, also when the form cannot edit it.
-    pub fn full_summary(&self) -> String {
+    /// What the order does, also when the form cannot edit it. `None` when Kite
+    /// did not say.
+    pub fn full_summary(&self) -> Option<String> {
         let BasketItemParams::Preserved(params) = &self.params else {
-            return self.summary();
+            return Some(self.summary());
         };
         let mut parts = saved_order_parts(params);
+        if parts.is_empty() {
+            return None;
+        }
         parts.extend(saved_order_extras(params));
-        parts.join(" ")
+        Some(parts.join(" "))
     }
 
     pub fn summary(&self) -> String {

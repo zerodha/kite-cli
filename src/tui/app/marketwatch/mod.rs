@@ -709,7 +709,15 @@ mod marketwatch_tests {
         assert_eq!(app.watch.pending(), None, "it is on the list");
 
         contract.tradingsymbol = "NIFTY27JANFUT".into();
-        app.select_or_add_watch(PaneId::TradingWatch, &contract);
+        app.instruments = Some(std::sync::Arc::new(InstrumentStore::new(vec![
+            contract.clone(),
+        ])));
+        app.exec_palette(crate::tui::app::ExecItem::Order {
+            side: crate::tui::app::Side::Buy,
+            instrument: contract,
+            qty: None,
+            price: None,
+        });
         assert_eq!(app.watch.pending(), Some("adding"));
     }
 

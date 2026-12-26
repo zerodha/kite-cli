@@ -177,7 +177,7 @@ The default workspace at session start. It is strictly read-only.
 - **Cancel:** Press `x` to cancel the selected open order after confirmation. Press `Space` to mark individual open orders or `Ctrl-A` to mark all open orders, then press `x` to cancel the marked batch.
 - **Modify:** Press `m` on an open order to open the order ticket in modify mode.
 - **Inspect and sort:** Press `Enter` to view full order details and state history. Press `S` to cycle the sort order (`time`, `status`, `symbol`). Press `c` to open an inline candlestick chart for the order's instrument.
-- **Live updates:** The TUI refreshes visible orders and positions when you place, modify or cancel an order, and when Kite sends a WebSocket order update. Updates close together share a refresh. If a book is hidden, it refreshes when you open it. A book on screen is also checked every minute, in case an update went missing. See [Background refresh](#background-refresh).
+- **Live updates:** The TUI refreshes visible orders and positions when you place, modify or cancel an order, and when Kite sends a WebSocket order update. Updates close together share a refresh. Hidden orders refresh when you open them. Positions refresh even while hidden, so that an exit starts from the current quantity. A book on screen is also checked every minute, in case an update went missing. See [Background refresh](#background-refresh).
 
 ### Portfolio: Positions, MF, Holdings, Funds
 
@@ -719,7 +719,7 @@ You can run several TUI instances at once in separate terminals or tmux panes. T
 
 ### Background refresh
 
-The TUI fetches only the books that the panes on screen need. Alerts and available funds are always needed. It fetches a book again when:
+The TUI fetches only the books that the panes on screen need. Alerts and available funds are always needed, and positions are also fetched after an order changes. At most eight of these requests start on their own in one second. It fetches a book again when:
 
 - an order, GTT or alert changes, from the TUI or through a WebSocket order update
 - you open a pane and its data is older than `poll_secs`
@@ -736,7 +736,7 @@ The TUI fetches only the books that the panes on screen need. Alerts and availab
 
 The first input after a break refreshes any data on screen that is older than `poll_secs`.
 
-If a refresh fails, the header marks the book as stale next to the connection state, and hides the available funds if they are the stale part. The TUI retries twice, then every five minutes.
+If a refresh fails, the header marks the book as stale next to the connection state, and hides the available funds if they are the stale part. The funds breakdown (`F`) keeps the last amounts and says that they are out of date. The TUI tries again after 2 and 10 seconds, and repeats all three attempts every five minutes until one succeeds.
 
 ### Update notice
 

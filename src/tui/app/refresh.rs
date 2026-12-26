@@ -21,6 +21,9 @@ const COALESCE: Duration = Duration::from_millis(300);
 // book on screen is still checked this often while the ticker is connected.
 const RECONCILE: Duration = Duration::from_secs(60);
 const SUSPEND_GAP: Duration = Duration::from_secs(30);
+// Kite allows ten requests a second, and other panes need some of them. This
+// lets every book start at once, but holds a second round back.
+const STARTS_PER_SECOND: usize = ALL.len();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Resource {
@@ -122,22 +125,46 @@ impl Snapshot {
 // even when the exchange reports the same status and cumulative fill.
 #[derive(PartialEq)]
 struct OrderState {
+    terms: OrderTerms,
     status: String,
+    average: f64,
+    ttl: Option<i64>,
+    message: Option<String>,
+    gtt: bool,
+    auction: bool,
+}
+
+/// The part that a postback and the order book report alike. Their statuses
+/// differ: a postback calls a modified order `UPDATE`, the book calls it `OPEN`.
+#[derive(PartialEq)]
+struct OrderTerms {
     quantity: f64,
     filled: f64,
     pending: f64,
     cancelled: f64,
     price: f64,
     trigger: f64,
-    average: f64,
     disclosed: f64,
     order_type: String,
     validity: String,
-    ttl: Option<i64>,
     product: String,
-    message: Option<String>,
-    gtt: bool,
-    auction: bool,
+}
+
+impl OrderTerms {
+    fn of(order: &data::Order) -> Self {
+        Self {
+            quantity: order.quantity,
+            filled: order.filled_quantity,
+            pending: order.pending_quantity,
+            cancelled: order.cancelled_quantity,
+            price: order.price,
+            trigger: order.trigger_price,
+            disclosed: order.disclosed_quantity,
+            order_type: order.order_type.clone(),
+            validity: order.validity.clone(),
+            product: order.product.clone(),
+        }
+    }
 }
 
 fn alert_session_open(exchange: &str, epoch: u64) -> bool {
@@ -154,6 +181,7 @@ type Demand = [bool; ALL.len()];
 pub(super) struct Refresh {
     slots: [Snapshot; ALL.len()],
     recent_orders: VecDeque<(String, OrderState)>,
+    starts: VecDeque<Instant>,
     visible: Cell<Demand>,
     previous: Demand,
     intervals: PollIntervals,
@@ -169,6 +197,7 @@ impl Refresh {
         Self {
             slots: Default::default(),
             recent_orders: VecDeque::new(),
+            starts: VecDeque::new(),
             visible: Cell::default(),
             previous: Default::default(),
             intervals,
@@ -201,6 +230,27 @@ impl Refresh {
         for slot in &mut self.slots {
             slot.invalidate(now);
         }
+    }
+
+    fn may_start(&mut self, now: Instant) -> bool {
+        self.starts
+            .retain(|at| now.saturating_duration_since(*at) < Duration::from_secs(1));
+        self.starts.len() < STARTS_PER_SECOND
+    }
+
+    /// Forgets a postback that the order book has moved on from. An update went
+    /// missing in between, so the same postback again would be news.
+    fn reconcile_orders(&mut self, orders: &[data::Order]) {
+        // A read with an update still pending may be older than that update.
+        if self.slots[Orders as usize].dirty {
+            return;
+        }
+        self.recent_orders.retain(|(id, seen)| {
+            orders
+                .iter()
+                .find(|order| order.order_id == *id)
+                .is_none_or(|order| seen.terms == OrderTerms::of(order))
+        });
     }
 
     pub(super) fn workspace_changed(&mut self) {
@@ -249,12 +299,18 @@ impl Refresh {
         let visible = self.visible.get();
         for resource in ALL {
             let i = resource as usize;
-            let initial = self.start && matches!(resource, Holdings | Mf);
-            if !visible[i] && !initial {
+            // An exit starts from the position held in memory, so a fill must
+            // reach it even while no pane shows it.
+            let hidden = match resource {
+                Holdings | Mf => self.slots[i].fetched.is_none(),
+                Positions => self.slots[i].dirty,
+                _ => false,
+            };
+            if !visible[i] && !hidden {
                 continue;
             }
             let age = self.slots[i].fetched.map(|at| now.duration_since(at));
-            let activate = self.wake || !self.previous[i];
+            let activate = self.wake || (visible[i] && !self.previous[i]);
             // MF units and NAVs change once a day, which invalidates every book.
             let expired = resource != Mf
                 && age.is_some_and(|elapsed| {
@@ -314,9 +370,12 @@ impl App {
         self.refresh.visible.set(wanted);
     }
 
+    pub(in crate::tui) fn funds_stale(&self) -> bool {
+        self.refresh.slots[Margins as usize].stale
+    }
+
     pub(in crate::tui) fn available_funds(&self) -> Option<f64> {
-        self.margin_available
-            .filter(|_| !self.refresh.slots[Margins as usize].stale)
+        self.margin_available.filter(|_| !self.funds_stale())
     }
 
     pub(in crate::tui) fn account_status(&self) -> AccountStatus {
@@ -368,7 +427,8 @@ impl App {
         let live = self.ws_state == WsState::Connected;
         let due = self.refresh.due(now, live, open);
         for r in ALL {
-            if due[r as usize] {
+            // A book that has to wait stays due for the next pass.
+            if due[r as usize] && self.refresh.may_start(now) {
                 self.request_snapshot(r);
             }
         }
@@ -397,19 +457,10 @@ impl App {
 
     pub(super) fn order_update(&mut self, order: data::Order) {
         let state = OrderState {
+            terms: OrderTerms::of(&order),
             status: order.status,
-            quantity: order.quantity,
-            filled: order.filled_quantity,
-            pending: order.pending_quantity,
-            cancelled: order.cancelled_quantity,
-            price: order.price,
-            trigger: order.trigger_price,
             average: order.average_price,
-            disclosed: order.disclosed_quantity,
-            order_type: order.order_type,
-            validity: order.validity,
             ttl: order.validity_ttl,
-            product: order.product,
             message: order.status_message,
             gtt: order.meta.as_ref().is_some_and(|m| m.contains_key("gtt"))
                 || order
@@ -427,8 +478,8 @@ impl App {
         if last == Some(&state) {
             return;
         }
-        let new_fill = state.filled > last.map_or(0.0, |old| old.filled);
-        let delivery = matches!(state.product.as_str(), "CNC" | "MTF");
+        let new_fill = state.terms.filled > last.map_or(0.0, |old| old.terms.filled);
+        let delivery = matches!(state.terms.product.as_str(), "CNC" | "MTF");
         let gtt = state.gtt && !last.is_some_and(|old| old.gtt);
         let auction = state.auction;
         let message = format!("order update: {} {}", order.tradingsymbol, state.status);
@@ -459,6 +510,7 @@ impl App {
             return;
         }
         slot.begin();
+        self.refresh.starts.push_back(Instant::now());
         let client = self.client.clone();
         let tx = self.events_tx.clone();
         match resource {
@@ -502,6 +554,9 @@ impl App {
             _ => return,
         };
         self.refresh.slots[r as usize].complete(Instant::now(), ok);
+        if let DataEvent::Orders(Ok(orders)) = event {
+            self.refresh.reconcile_orders(orders);
+        }
     }
 }
 
@@ -1066,5 +1121,81 @@ mod tests {
         assert!(app.refresh.slots.iter().all(|slot| slot.inflight));
         app.refresh_at(now + Duration::from_secs(2), seven + 1);
         assert!(!app.refresh.slots.iter().any(|slot| slot.dirty));
+    }
+
+    #[test]
+    fn hidden_positions_follow_an_order_so_an_exit_starts_from_the_current_quantity() {
+        let mut app = test_app();
+        let now = Instant::now();
+        app.refresh = loaded(now);
+        app.set_workspace(Preset::Orders);
+        render(&app, 160, 45);
+        assert!(!app.refresh.visible.get()[Positions as usize]);
+        app.order_update(sample_order("COMPLETE"));
+        let mut at = Instant::now() + COALESCE;
+        assert!(app.refresh.due(at, true, |_| true)[Positions as usize]);
+
+        // An outage must not turn into a request on every pass.
+        for wait in [2, 10, 10] {
+            let slot = &mut app.refresh.slots[Positions as usize];
+            slot.begin();
+            slot.complete(at, false);
+            at += Duration::from_secs(wait);
+        }
+        assert!(!app.refresh.due(at, true, |_| true)[Positions as usize]);
+    }
+
+    #[test]
+    fn an_order_changed_back_after_a_missed_update_is_not_a_duplicate() {
+        let mut app = test_app();
+        app.refresh = loaded(Instant::now());
+        let priced = |price| {
+            let mut order = sample_order("OPEN");
+            order.price = price;
+            order
+        };
+        let read = |app: &mut App, order: data::Order| {
+            app.refresh.slots[Orders as usize].begin();
+            app.on_event(AppEvent::Data(DataEvent::Orders(Ok(vec![order]))));
+        };
+        app.order_update(priced(100.0));
+        read(&mut app, priced(100.0));
+        app.order_update(priced(100.0));
+        assert!(
+            !app.refresh.slots[Orders as usize].dirty,
+            "the read agrees, so this is a duplicate"
+        );
+
+        read(&mut app, priced(110.0));
+        app.order_update(priced(100.0));
+        assert!(app.refresh.slots[Orders as usize].dirty);
+    }
+
+    #[tokio::test]
+    async fn repeated_refreshes_stay_under_the_request_limit_and_none_is_lost() {
+        let server = httpmock::MockServer::start_async().await;
+        let now = Instant::now();
+        let mut app = app_at(&server, now, NOON);
+        let mut started = 0;
+        let mut pass = |app: &mut App, at, epoch| {
+            app.refresh_at(at, epoch);
+            let mut count = 0;
+            for slot in app.refresh.slots.iter_mut().filter(|slot| slot.inflight) {
+                slot.complete(at, true);
+                count += 1;
+            }
+            started += count;
+            count
+        };
+        let woke = NOON + 7200;
+        assert_eq!(pass(&mut app, now, woke), ALL.len());
+        app.ws_state = WsState::Reconnecting;
+        app.on_event(AppEvent::Ws(TickerEvent::Connected));
+        let at = Instant::now();
+        assert_eq!(pass(&mut app, at, woke), 0, "the second round waits");
+        let at = at + Duration::from_secs(1);
+        assert_eq!(pass(&mut app, at, woke + 1), ALL.len());
+        assert_eq!(pass(&mut app, at, woke + 1), 0);
+        assert_eq!(started, 2 * ALL.len());
     }
 }

@@ -74,6 +74,13 @@ pub fn may_omit_protection(exchange: Exchange, variety: Variety, order_type: Ord
         && order_type == OrderType::Market
 }
 
+/// Why Kite does not take an OCO GTT on this side. A stock's OCO can only sell.
+#[must_use]
+pub fn oco_refusal(exchange: Exchange, side: TransactionType) -> Option<&'static str> {
+    (matches!(exchange, Exchange::Nse | Exchange::Bse) && side == TransactionType::Buy)
+        .then_some("a BUY OCO is available only for F&O contracts, not on NSE or BSE")
+}
+
 fn positive(value: Option<f64>) -> bool {
     value.is_some_and(|value| value > 0.0)
 }

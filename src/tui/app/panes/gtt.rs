@@ -785,6 +785,8 @@ mod tests {
 
     fn buy_oco_with_uneven_legs() -> Gtt {
         let mut row = oco_with_uneven_legs();
+        row.condition.exchange = "NFO".into();
+        row.condition.tradingsymbol = "INFY26DECFUT".into();
         row.condition.trigger_values = vec![900.0, 1150.0];
         row.orders[0].price = 905.0;
         row.orders[0].quantity = 50.0;
@@ -792,6 +794,9 @@ mod tests {
         row.orders[1].quantity = 100.0;
         for leg in &mut row.orders {
             leg.transaction_type = "BUY".into();
+            leg.exchange = "NFO".into();
+            leg.tradingsymbol = "INFY26DECFUT".into();
+            leg.product = "NRML".into();
         }
         row
     }
@@ -800,7 +805,10 @@ mod tests {
     fn a_buy_oco_opens_with_its_upper_leg_as_the_stop_loss() {
         let mut app = test_app();
         app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
-            "NSE", "NSE", "INFY", 408_065,
+            "NFO",
+            "NFO",
+            "INFY26DECFUT",
+            408_065,
         )])));
         app.open_gtt_modify(&buy_oco_with_uneven_legs());
         let Some(Modal::Ticket(state)) = app.modals.last() else {

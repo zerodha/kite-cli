@@ -245,7 +245,7 @@ impl TicketField {
                 other,
                 Self::TargetQuantity | Self::TargetPrice | Self::TargetTrigger
             ),
-            Self::Side => matches!(other, Self::Trailing | Self::TrailPoints),
+            Self::Side => matches!(other, Self::GttType | Self::Trailing | Self::TrailPoints),
             Self::Trailing => other == Self::TrailPoints,
             _ => false,
         }
@@ -1451,6 +1451,10 @@ fn build_gtt_oco_confirm(
     modify: Option<i64>,
     ltp: Option<f64>,
 ) -> Result<ConfirmState, TicketIssue> {
+    let side: TransactionType = wire(state.side.label())?;
+    if let Some(refusal) = orders::oco_refusal(wire(&state.exchange)?, side) {
+        return Err(FormIssue::at(TicketField::GttType, refusal));
+    }
     let qty_a = parse_qty(state)?;
     require_max_qty(state, qty_a)?;
     let qty_b = parse_qty_at(state, &state.qty2, TicketField::TargetQuantity)?;

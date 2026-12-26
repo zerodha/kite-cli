@@ -128,6 +128,16 @@ pub fn mf_return_pct(row: &MfHolding) -> Option<f64> {
         .then(|| (row.last_price - row.average_price) / row.average_price * 100.0)
 }
 
+/// Kite often sends no previous NAV. A day change still says what it was.
+pub fn mf_previous_nav(row: &MfHolding) -> Option<f64> {
+    let known = |price: &f64| *price != 0.0;
+    row.close_price.filter(known).or_else(|| {
+        row.day_change
+            .filter(known)
+            .map(|change| row.last_price - change)
+    })
+}
+
 pub fn mf_day_change_pct(row: &MfHolding) -> Option<f64> {
     row.close_price
         .is_some_and(|price| price != 0.0)

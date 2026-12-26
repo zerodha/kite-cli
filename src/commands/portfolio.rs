@@ -146,8 +146,7 @@ fn has_mtf_shares(row: &serde_json::Value) -> bool {
 )]
 fn holdings(value: &serde_json::Value, mtf: bool, doc: &mut Doc) {
     use crate::tui::data::{
-        holding_has_pnl, holding_live_day_pnl, holding_live_pnl, holding_mtf_part,
-        holding_total_quantity,
+        BookTotals, holding_live_pnl, holding_mtf_part, holding_total_quantity,
     };
     let Some(rows) = value.as_array().filter(|rows| !rows.is_empty()) else {
         doc.empty(if mtf {
@@ -167,7 +166,7 @@ fn holdings(value: &serde_json::Value, mtf: bool, doc: &mut Doc) {
         Col::decimal("NET CHG").drop(3),
         Col::decimal("DAY CHG").drop(2),
     ]);
-    let (mut invested, mut current, mut day_pnl, mut previous) = (0.0, 0.0, 0.0, 0.0);
+    let mut totals = BookTotals::default();
     let mut excluded = 0;
     for row in rows {
         let holding = serde_json::from_value::<kiteconnect::Holding>(row.clone())
@@ -182,18 +181,12 @@ fn holdings(value: &serde_json::Value, mtf: bool, doc: &mut Doc) {
         let quantity = holding.as_ref().map(holding_total_quantity);
         let values = holding
             .as_ref()
-            .filter(|holding| holding_has_pnl(holding, None))
+            .filter(|holding| totals.add_holding(holding, None))
             .map(|holding| {
                 let quantity = holding_total_quantity(holding) as f64;
                 let cost = holding.average_price * quantity;
                 let value = holding.last_price * quantity;
-                let pnl = holding_live_pnl(holding, None);
-                let day = holding_live_day_pnl(holding, None);
-                invested += cost;
-                current += value;
-                day_pnl += day;
-                previous += value - day;
-                (cost, value, pnl)
+                (cost, value, holding_live_pnl(holding, None))
             });
         if values.is_none() {
             excluded += 1;
@@ -222,21 +215,17 @@ fn holdings(value: &serde_json::Value, mtf: bool, doc: &mut Doc) {
         "".into(),
         "".into(),
         "".into(),
-        render::price(current, ""),
-        render::change(current - invested),
-        if invested > 0.0 {
-            render::change_pct((current - invested) / invested * 100.0)
-        } else {
-            "–".into()
-        },
-        if previous > 0.0 {
-            render::change_pct(day_pnl / previous * 100.0)
-        } else {
-            "–".into()
-        },
+        render::price(totals.current, ""),
+        render::change(totals.current - totals.invested),
+        totals
+            .pnl_pct()
+            .map_or_else(|| "–".into(), render::change_pct),
+        totals
+            .day_pct()
+            .map_or_else(|| "–".into(), render::change_pct),
     ]);
     doc.table(table).blank();
-    holdings_summary(doc, invested, current, day_pnl);
+    holdings_summary(doc, totals.invested, totals.current, totals.day_pnl);
     if excluded > 0 {
         doc.warn(&format!(
             "excluded {excluded} incomplete, discrepant or unpriced holdings from totals"

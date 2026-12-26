@@ -1,5 +1,6 @@
 use crate::app_api::screener::ScreenerPreset;
 use crate::tui::bids;
+use crate::tui::downloads::ListLoad;
 use crate::tui::event::AppEvent;
 use crate::tui::instruments::{self, InstrumentStore};
 use crate::tui::marketwatch;
@@ -671,13 +672,18 @@ pub fn spawn_delete_gtts(client: KiteConnect, tx: mpsc::Sender<AppEvent>, trigge
     });
 }
 
-pub async fn load_instruments(app_uuid: String, tx: mpsc::Sender<AppEvent>) {
-    let result = instruments::load(&app_uuid).await.map(Arc::new);
-    send(&tx, DataEvent::Instruments(result)).await;
+pub fn spawn_load_instruments(app_uuid: String, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        let result = instruments::load(&app_uuid).await.map(Arc::new);
+        send(&tx, DataEvent::Instruments(result)).await;
+    })
 }
 
-pub fn spawn_load_instruments(app_uuid: String, tx: mpsc::Sender<AppEvent>) {
-    tokio::spawn(load_instruments(app_uuid, tx));
+/// Sends the session the list that `load` brings.
+pub fn spawn_await_instruments(load: ListLoad, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        send(&tx, DataEvent::Instruments(load.outcome().await)).await;
+    })
 }
 
 pub fn spawn_pollers(

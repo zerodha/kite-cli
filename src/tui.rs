@@ -3,6 +3,7 @@ mod app;
 mod bids;
 mod candles;
 pub(crate) mod data;
+mod downloads;
 mod event;
 mod form;
 pub(crate) mod format;
@@ -26,8 +27,8 @@ mod workspace;
 use crate::app::runtime::Runtime;
 use crate::cli::TuiArgs;
 use crate::tui::app::{App, ToastLevel};
+use crate::tui::downloads::Downloads;
 use crate::tui::event::{AppEvent, SessionChange};
-use crate::tui::instruments::InstrumentStore;
 use crate::tui::login::LoginReason;
 use crate::tui::marketwatch::{WatchId, WatchItem};
 use crate::tui::notes::Pad;
@@ -45,7 +46,6 @@ use kiteconnect::KiteConnect;
 use ratatui::Terminal;
 use std::io::{self, IsTerminal, Write};
 use tokio::sync::mpsc;
-use tokio::task::JoinSet;
 
 enum SessionExit {
     Quit,
@@ -58,19 +58,13 @@ enum SessionExit {
 /// # Errors
 /// Returns an error if login, client setup, terminal setup, or the session fails.
 pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
-    with_downloads(async |downloads| run_sessions(rt, &args, downloads).await).await
-}
-
-/// Runs `tui`, then cancels the instrument downloads it left and waits for them to
-/// remove their files. After an error the process exits without dropping its tasks.
-async fn with_downloads<T>(tui: impl AsyncFnOnce(&mut JoinSet<()>) -> T) -> T {
-    let mut downloads = JoinSet::new();
-    let result = tui(&mut downloads).await;
-    downloads.shutdown().await;
+    let mut downloads = Downloads::default();
+    let result = run_sessions(rt, &args, &mut downloads).await;
+    downloads.cancel().await;
     result
 }
 
-async fn run_sessions(rt: &Runtime, args: &TuiArgs, downloads: &mut JoinSet<()>) -> Result<()> {
+async fn run_sessions(rt: &Runtime, args: &TuiArgs, downloads: &mut Downloads) -> Result<()> {
     if let Some(reason) = startup_login_reason(rt) {
         sign_in(rt, reason, downloads).await?;
     }
@@ -98,27 +92,15 @@ async fn run_sessions(rt: &Runtime, args: &TuiArgs, downloads: &mut JoinSet<()>)
 }
 
 /// Shows the sign-in screen, and downloads a missing or stale instrument list behind it.
-async fn sign_in(rt: &Runtime, reason: LoginReason, downloads: &mut JoinSet<()>) -> Result<()> {
+async fn sign_in(rt: &Runtime, reason: LoginReason, downloads: &mut Downloads) -> Result<()> {
     if io::stdin().is_terminal()
         && crate::instruments::cache_path()
             .is_some_and(|path| !crate::instruments::cache_is_fresh(&path))
     {
         let uuid = rt.app_uuid()?;
-        start_download(downloads, async move { instruments::load(&uuid).await });
+        downloads.list(async move { instruments::load(&uuid).await });
     }
     login::run_login(rt, reason).await
-}
-
-/// Runs `load` in the background, unless an earlier session's load is still running.
-fn start_download(
-    downloads: &mut JoinSet<()>,
-    load: impl Future<Output = Result<InstrumentStore, String>> + Send + 'static,
-) {
-    while downloads.try_join_next().is_some() {}
-    if downloads.is_empty() {
-        // The session loads the list again, and reports an error if that fails.
-        downloads.spawn(async move { drop(load.await) });
-    }
 }
 
 /// `results` holds what became of the last changes of one session. The next
@@ -126,7 +108,7 @@ fn start_download(
 async fn run_session(
     rt: &Runtime,
     args: &TuiArgs,
-    downloads: &mut JoinSet<()>,
+    downloads: &mut Downloads,
     results: &mut Vec<(ToastLevel, String)>,
 ) -> Result<SessionExit> {
     let client = rt.client()?;
@@ -177,8 +159,9 @@ async fn run_session(
         .filter(|saved| in_use.as_ref() == Some(saved));
     let mut tasks =
         spawn_session_tasks(client, ticker_url, events_tx.clone(), &mut app, &settings)?;
-    // This outlives the session, so signing in again does not restart the download.
-    downloads.spawn(data::load_instruments(app.uuid.clone(), events_tx.clone()));
+    let uuid = app.uuid.clone();
+    let list = downloads.list(async move { instruments::load(&uuid).await });
+    tasks.push(data::spawn_await_instruments(list, events_tx.clone()));
     if let Some(token) = saved {
         tasks.push(event::spawn_session_watch(
             rt.clone(),
@@ -453,11 +436,9 @@ mod tests {
     use crate::tui::app::{Modal, Side};
     use crate::tui::notes;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    use httpmock::{Mock, MockServer};
     use kiteconnect::{CloseReason, TickerEvent};
     use ratatui::backend::TestBackend;
     use std::path::{Path, PathBuf};
-    use std::time::Duration;
 
     fn session(
         name: &str,
@@ -852,97 +833,5 @@ mod tests {
             .unwrap();
         assert!(matches!(exit, SessionExit::Relogin));
         std::fs::remove_dir_all(notes.parent().unwrap()).unwrap();
-    }
-
-    const LIST: &str = r#"{"instrument_token":408065,"tradingsymbol":"INFY","name":"INFOSYS","exchange":"NSE","tick_size":0.05,"lot_size":1,"instrument_type":"EQ","segment":"NSE"}"#;
-
-    async fn late_list(server: &MockServer, delay: Duration) -> Mock<'_> {
-        server
-            .mock_async(|when, then| {
-                when.path("/instruments.json");
-                then.delay(delay).status(200).body(LIST);
-            })
-            .await
-    }
-
-    /// A load of the instrument list at `server` into a scratch cache.
-    fn load_list(
-        server: &MockServer,
-        cache: &Path,
-    ) -> impl Future<Output = Result<InstrumentStore, String>> + Send + 'static {
-        let (url, cache) = (server.url("/instruments.json"), cache.to_path_buf());
-        async move {
-            let uuid = "5b697354-64d2-49c4-a080-6b25475555e3";
-            crate::instruments::load_from(&url, Some(&cache), uuid).await
-        }
-    }
-
-    fn scratch_cache(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("kite-list-{}-{name}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        dir.join("instruments.json")
-    }
-
-    fn files_beside(cache: &Path) -> usize {
-        std::fs::read_dir(cache.parent().unwrap()).map_or(0, Iterator::count)
-    }
-
-    /// Stands in for a user who signs in after the list was requested, or gives up.
-    async fn requests_during_sign_in(list: &Mock<'_>) -> usize {
-        for _ in 0..200 {
-            if list.calls_async().await > 0 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        list.calls_async().await
-    }
-
-    #[tokio::test]
-    async fn the_instrument_list_downloads_once_behind_the_sign_in_screen() {
-        let server = MockServer::start_async().await;
-        let list = late_list(&server, Duration::from_secs(2)).await;
-        let cache = scratch_cache("signed-in");
-
-        with_downloads(async |downloads| {
-            start_download(downloads, load_list(&server, &cache));
-            let requests_at_sign_in = requests_during_sign_in(&list).await;
-            let pending_at_sign_in = !cache.exists();
-
-            // The first session asks for the list, but its token expires at once.
-            let session_load = load_list(&server, &cache);
-            downloads.spawn(async move { drop(session_load.await) });
-            start_download(downloads, load_list(&server, &cache));
-
-            let store = load_list(&server, &cache).await.unwrap();
-            assert_eq!(store.by_token(408_065).unwrap().tradingsymbol, "INFY");
-            assert_eq!(
-                (requests_at_sign_in, list.calls_async().await),
-                (1, 1),
-                "requests when sign-in completed, and in total"
-            );
-            assert!(pending_at_sign_in, "sign-in waited for the download");
-        })
-        .await;
-        std::fs::remove_dir_all(cache.parent().unwrap()).unwrap();
-    }
-
-    #[tokio::test]
-    async fn a_failed_sign_in_removes_the_partial_download_before_it_returns() {
-        let server = MockServer::start_async().await;
-        let list = late_list(&server, Duration::from_secs(5)).await;
-        let cache = scratch_cache("cancelled");
-
-        let result: Result<()> = with_downloads(async |downloads| {
-            start_download(downloads, load_list(&server, &cache));
-            assert_eq!(requests_during_sign_in(&list).await, 1);
-            assert_eq!(files_beside(&cache), 1);
-            anyhow::bail!("login cancelled")
-        })
-        .await;
-
-        assert_eq!(result.unwrap_err().to_string(), "login cancelled");
-        assert_eq!(files_beside(&cache), 0);
-        std::fs::remove_dir_all(cache.parent().unwrap()).unwrap();
     }
 }

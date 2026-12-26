@@ -9,7 +9,6 @@ use std::io::{BufRead, BufReader, Cursor};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
-use tokio::sync::Mutex;
 
 const INSTRUMENTS_JSON_PATH: &str = "/instruments.json";
 const MASTER_FILE: &str = "instruments.json";
@@ -29,9 +28,6 @@ pub struct CacheInfo {
     pub record_count: Option<usize>,
 }
 
-/// Load the cached master, or download it when it is missing or stale. A load that
-/// starts during another one's download waits for it and reads the file it saved.
-///
 /// # Errors
 /// Returns an error if no usable cache can be loaded and downloading or parsing fails.
 pub async fn load(app_uuid: &str) -> Result<InstrumentStore, String> {
@@ -48,8 +44,6 @@ pub(crate) async fn load_from(
     path: Option<&Path>,
     app_uuid: &str,
 ) -> Result<InstrumentStore, String> {
-    static LOADING: Mutex<()> = Mutex::const_new(());
-    let _loading = LOADING.lock().await;
     if let Some(path) = path
         && cache_is_fresh(path)
         && let Ok(store) = load_cached(path).await
@@ -886,31 +880,6 @@ mod tests {
 
         let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
         assert!(modified.elapsed().unwrap() >= DELAY);
-        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
-    }
-
-    #[tokio::test]
-    async fn concurrent_loads_without_a_cache_download_the_master_once() {
-        let server = httpmock::MockServer::start_async().await;
-        let mock = server
-            .mock_async(|when, then| {
-                when.method(httpmock::Method::GET).path("/instruments.json");
-                then.delay(Duration::from_millis(200))
-                    .status(200)
-                    .body(ROWS[0]);
-            })
-            .await;
-        let path = test_cache_path();
-        let url = server.url("/instruments.json");
-        let uuid = "5b697354-64d2-49c4-a080-6b25475555e3";
-        let (first, second) = tokio::join!(
-            super::load_from(&url, Some(&path), uuid),
-            super::load_from(&url, Some(&path), uuid),
-        );
-
-        assert_eq!(read_only_token(&first.unwrap()), 408_065);
-        assert_eq!(read_only_token(&second.unwrap()), 408_065);
-        assert_eq!(mock.calls_async().await, 1);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

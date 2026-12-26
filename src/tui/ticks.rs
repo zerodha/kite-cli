@@ -35,9 +35,11 @@ pub fn merge(tick: &mut Tick, mut new: Tick) {
         oi_day_high,
         oi_day_low,
         last_trade_time,
-        exchange_time,
-        depth
+        exchange_time
     );
+    // Only full mode has bids and asks. Old ones would show next to a newer
+    // price once the token drops to a lighter mode.
+    tick.depth = new.depth;
 }
 
 pub fn change(tick: &Tick) -> Option<f64> {
@@ -100,5 +102,24 @@ mod tests {
         assert_eq!(base.last_price, Some(11.0));
         assert_eq!(base.close, Some(9.0));
         assert_eq!(change(&base), Some(2.0));
+    }
+
+    #[test]
+    fn a_new_price_does_not_keep_the_bids_and_asks_of_an_older_tick() {
+        let full = |price| {
+            let mut tick = Tick::default();
+            tick.last_price = Some(price);
+            tick.depth = Some(kiteconnect::ticker::MarketDepth::default());
+            tick
+        };
+        let mut seen = full(1_235.0);
+        let mut quote = Tick::default();
+        quote.last_price = Some(1_280.0);
+        merge(&mut seen, quote);
+        assert_eq!(seen.last_price, Some(1_280.0));
+        assert!(seen.depth.is_none());
+
+        merge(&mut seen, full(1_281.0));
+        assert!(seen.depth.is_some());
     }
 }

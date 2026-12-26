@@ -1,8 +1,10 @@
 use super::super::{App, Modal, PaneId, ToastLevel};
+use crate::tui::candles::DEBOUNCE;
 use crate::tui::instruments::Instrument;
 use crate::tui::marketwatch::{self, Follow, Mutation, WatchItem};
 use crate::tui::palette::WatchlistCmd;
 use crate::tui::ticket::{ConfirmState, PendingAction};
+use tokio::time::Instant;
 
 pub(in crate::tui::app) enum Origin {
     Pane(PaneId, Option<Follow>),
@@ -213,7 +215,12 @@ impl App {
 
     pub(in crate::tui::app) fn cycle_watchlist(&mut self, delta: isize) {
         if let Some(watch) = self.watch.cycle(self.watch_pane.watch(), delta) {
-            self.switch_watch(watch);
+            let now = Instant::now();
+            let moving = self
+                .watch_cycled
+                .replace(now)
+                .is_some_and(|at| now - at < DEBOUNCE);
+            self.open_watch(watch, moving.then(|| now + DEBOUNCE));
             self.toast(
                 ToastLevel::Info,
                 format!("watchlist: {}", self.watch_view().title()),

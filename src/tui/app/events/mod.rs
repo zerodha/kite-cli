@@ -42,6 +42,7 @@ impl App {
             AppEvent::Timer => {
                 self.sample_prices(now_epoch());
                 self.tick_candles();
+                self.pump_watch_read();
                 self.recenter_chain();
                 self.ensure_circuits();
                 if self.instrument_reload.start_if_due(now_epoch()) {

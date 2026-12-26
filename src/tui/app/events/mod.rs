@@ -70,12 +70,23 @@ impl App {
         match event {
             DataEvent::Circuits { tokens, result } => self.on_circuits(&tokens, result),
             DataEvent::Positions(Ok(positions)) => {
+                self.take_polled_prices(
+                    positions
+                        .net
+                        .iter()
+                        .map(|row| (row.instrument_token, row.last_price)),
+                );
                 self.positions = Some(positions);
                 self.regroup_positions();
                 self.reconcile_chart_target();
                 self.sync_subscriptions();
             }
             DataEvent::Auctions(Ok(auctions)) => {
+                self.take_polled_prices(
+                    auctions
+                        .iter()
+                        .map(|row| (row.instrument_token, row.last_price)),
+                );
                 self.auctions = Some(auctions);
                 self.bids.auctions_error = None;
                 self.reconcile_bids();
@@ -104,6 +115,11 @@ impl App {
             }
             DataEvent::ExternalLink(Err(error)) => self.toast_error(error),
             DataEvent::Holdings(Ok(holdings)) => {
+                self.take_polled_prices(
+                    holdings
+                        .iter()
+                        .map(|row| (row.instrument_token, row.last_price)),
+                );
                 self.holdings = Some(holdings);
                 self.holdings_error = None;
                 self.holdings_gen += 1;

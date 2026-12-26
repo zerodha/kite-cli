@@ -1,6 +1,5 @@
 use super::super::{App, Modal};
 use crate::tui::data;
-use crate::tui::event::WsState;
 use crate::tui::form::ControlIntent;
 use crate::tui::ticket::{GttSeed, TicketState, build_confirm, gtt_default_trigger_percent};
 use crossterm::event::{KeyCode, KeyEvent};
@@ -15,10 +14,7 @@ impl App {
     }
 
     pub(super) fn ticket_ltp(&self, ticket: &TicketState) -> Option<f64> {
-        if ticket.is_gtt()
-            && (self.ws_state != WsState::Connected
-                || self.stale_ltps.contains(&ticket.instrument_token))
-        {
+        if ticket.is_gtt() && !self.ltp_is_live(ticket.instrument_token) {
             return None;
         }
         self.live_ltp(ticket.instrument_token)

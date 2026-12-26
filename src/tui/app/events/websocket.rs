@@ -5,8 +5,15 @@ use crate::tui::event::WsState;
 use crate::tui::format;
 use crate::tui::ticks;
 use kiteconnect::ticker::{CloseReason, Tick, TickerEvent};
+use std::collections::HashSet;
 use std::collections::hash_map::Entry;
 use std::time::{Duration, Instant};
+
+/// Whether the ticker keeps this instrument's price current. A tick from before a
+/// dropped connection only says what the price was then.
+fn ltp_is_live(ws_state: WsState, stale: &HashSet<u32>, token: u32) -> bool {
+    ws_state == WsState::Connected && !stale.contains(&token)
+}
 
 impl App {
     pub(in crate::tui::app) fn on_ws(&mut self, event: TickerEvent) {
@@ -124,10 +131,9 @@ impl App {
     }
 
     pub(in crate::tui::app) fn sample_prices(&mut self, epoch: u64) {
-        let connected = self.ws_state == WsState::Connected;
+        let (ws_state, stale) = (self.ws_state, &self.stale_ltps);
         self.price_trails.sample(epoch, &self.ticks, |token| {
-            connected
-                && !self.stale_ltps.contains(&token)
+            ltp_is_live(ws_state, stale, token)
                 && self
                     .instruments
                     .as_ref()
@@ -136,6 +142,34 @@ impl App {
                         format::exchange_session_open(&instrument.exchange, epoch)
                     })
         });
+    }
+
+    pub(in crate::tui::app) fn ltp_is_live(&self, token: u32) -> bool {
+        ltp_is_live(self.ws_state, &self.stale_ltps, token)
+    }
+
+    /// Puts the prices of a polled book over the ones the ticker no longer keeps
+    /// current, so every pane shows the newer price.
+    pub(in crate::tui::app) fn take_polled_prices(
+        &mut self,
+        prices: impl IntoIterator<Item = (u32, f64)>,
+    ) {
+        for (token, price) in prices {
+            if self.ltp_is_live(token) || !price.is_finite() || price <= 0.0 {
+                continue;
+            }
+            if let Some(tick) = self.ticks.get_mut(&token)
+                && tick
+                    .last_price
+                    .is_some_and(|old| old.to_bits() != price.to_bits())
+            {
+                let mut polled = Tick::default();
+                polled.instrument_token = token;
+                polled.is_index = tick.is_index;
+                polled.last_price = Some(price);
+                ticks::merge(tick, polled);
+            }
+        }
     }
 
     pub fn tick(&self, token: u32) -> Option<&Tick> {
@@ -225,6 +259,56 @@ mod tests {
             "a connection gap may span several candles"
         );
         assert_eq!(app.candles.candles(day).unwrap()[0].volume, 8_000);
+    }
+
+    #[tokio::test]
+    async fn polled_prices_replace_the_last_tick_until_the_ticker_sends_a_new_one() {
+        use crate::tui::app::test_support::{holding, ltp_tick, position};
+        use crate::tui::data::{DataEvent, position_live_pnl, test_models};
+
+        const TOKEN: u32 = 1;
+        fn poll(app: &mut App, last: f64) -> (f64, f64) {
+            let pnl = (last - 100.0) * -10.0;
+            let mut positions = test_models::positions();
+            positions.net = vec![position("INFY", TOKEN, -10, pnl, last, 100.0)];
+            app.on_data(DataEvent::Positions(Ok(positions)));
+            let row = &app.positions.as_ref().unwrap().net[0];
+            let ltp = app.live_ltp(TOKEN);
+            (ltp.unwrap(), position_live_pnl(row, ltp))
+        }
+        let reconnecting = || TickerEvent::Reconnecting {
+            attempt: 1,
+            delay: Duration::from_secs(1),
+            reason: "connection lost".into(),
+        };
+
+        let mut app = test_app();
+        app.on_ws(TickerEvent::Connected);
+        let mut tick = ltp_tick(TOKEN, 90.0);
+        tick.close = Some(100.0);
+        tick.depth = Some(kiteconnect::ticker::MarketDepth::default());
+        app.on_ws(TickerEvent::Ticks(vec![tick]));
+        assert_eq!(poll(&mut app, 95.0), (90.0, 100.0), "the tick is newer");
+
+        app.on_ws(reconnecting());
+        assert_eq!(poll(&mut app, 0.0).0, 90.0, "Kite sent no price");
+        assert_eq!(poll(&mut app, 90.0), (90.0, 100.0));
+        assert!(app.tick(TOKEN).unwrap().depth.is_some());
+        assert_eq!(poll(&mut app, 120.0), (120.0, -200.0));
+        assert_eq!(app.tick(TOKEN).unwrap().close, Some(100.0));
+        assert!(
+            app.tick(TOKEN).unwrap().depth.is_none(),
+            "bids and asks from the older price"
+        );
+        app.on_data(DataEvent::Holdings(Ok(vec![holding(
+            "INFY", TOKEN, 100.0, 121.0, 100.0, 1,
+        )])));
+        assert_eq!(app.live_ltp(TOKEN), Some(121.0));
+
+        app.on_ws(TickerEvent::Connected);
+        assert_eq!(poll(&mut app, 122.0), (122.0, -220.0), "no new tick yet");
+        app.on_ws(TickerEvent::Ticks(vec![ltp_tick(TOKEN, 123.0)]));
+        assert_eq!(poll(&mut app, 122.0), (123.0, -230.0));
     }
 
     #[test]

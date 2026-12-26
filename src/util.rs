@@ -360,11 +360,23 @@ fn check_gtt_legs(trigger_type: &str, condition: &Value, orders: &Value) -> Resu
     };
     let count = |value: &Value| value.as_array().map_or(0, Vec::len);
     let triggers = count(&condition["trigger_values"]);
-    let orders = count(orders);
-    if triggers != legs || orders != legs {
+    let placed = count(orders);
+    if triggers != legs || placed != legs {
         bail!(
-            "a {trigger_type} GTT needs {legs} in condition.trigger_values and {legs} in orders, got {triggers} and {orders}"
+            "a {trigger_type} GTT needs {legs} in condition.trigger_values and {legs} in orders, got {triggers} and {placed}"
         );
+    }
+    if legs == 2 {
+        for order in orders.as_array().into_iter().flatten() {
+            if let (Some(exchange), Some(side)) = (
+                condition["exchange"].as_str(),
+                order["transaction_type"].as_str(),
+            ) && let (Ok(exchange), Ok(side)) = (wire_value(exchange), wire_value(side))
+                && let Some(refusal) = crate::orders::oco_refusal(exchange, side)
+            {
+                bail!("{refusal}");
+            }
+        }
     }
     Ok(())
 }
@@ -1023,6 +1035,40 @@ mod tests {
                     "a {trigger_type} GTT needs {legs} in condition.trigger_values and {legs} in orders, got {got}"
                 )
             );
+        }
+    }
+
+    #[test]
+    fn an_oco_gtt_on_a_stock_only_sells() {
+        for (exchange, side, allowed) in [
+            ("NSE", "BUY", false),
+            ("BSE", "BUY", false),
+            ("NSE", "SELL", true),
+            ("BSE", "SELL", true),
+            ("NFO", "BUY", true),
+            ("MCX", "BUY", true),
+        ] {
+            for (trigger_type, points, oco) in [
+                ("two-leg", None, true),
+                ("trailing-two-leg", Some(2.0), true),
+                ("single", None, false),
+            ] {
+                let mut args = gtt_args(trigger_type, points);
+                let order = format!(r#"{{"transaction_type":"{side}"}}"#);
+                args.orders_json = Some(if oco {
+                    format!("[{order},{order}]")
+                } else {
+                    format!("[{order}]")
+                });
+                args.condition_json = args
+                    .condition_json
+                    .map(|json| json.replace("NSE", exchange));
+                assert_eq!(
+                    gtt_payload(&args).is_ok(),
+                    allowed || !oco,
+                    "{exchange} {side} {trigger_type}"
+                );
+            }
         }
     }
 

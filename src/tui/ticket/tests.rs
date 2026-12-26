@@ -4,7 +4,7 @@ use super::{
     edit_signed_numeric, gtt_default_trigger_percent, gtt_seed_trigger, gtt_wire_form,
     position_conversion_choices, step_legs, step_price, step_qty, step_signed_number, wire_form,
 };
-use crate::tui::app::Side;
+use crate::tui::app::{Side, product_label_index};
 use crate::tui::data::Position;
 use crate::tui::form::{ControlIntent, FormViewport};
 use crossterm::event::KeyCode;
@@ -658,7 +658,10 @@ fn a_gtt_is_refused_without_a_live_price() {
             let issue = build_confirm(&state, ltp, 0).unwrap_err();
             assert_eq!(
                 issue.message,
-                "no live price for NSE:INFY yet; try again in a moment"
+                format!(
+                    "no live price for {} yet; try again in a moment",
+                    state.label()
+                )
             );
             assert_eq!(issue.field, None);
         }
@@ -757,8 +760,12 @@ fn only_a_cash_modify_to_market_offers_the_closing_auction() {
     }
 }
 
+/// A contract, because a stock takes no BUY OCO.
 fn oco_ticket() -> TicketState {
     let mut state = gtt_ticket();
+    state.exchange = "NFO".to_string();
+    state.tradingsymbol = "INFY26DECFUT".to_string();
+    state.product = product_label_index("NRML");
     state.gtt_oco = true;
     state.trigger = "1550.00".to_string();
     state.price = "1551.00".to_string();
@@ -798,9 +805,34 @@ fn gtt_oco_builds_two_leg_form() {
     for leg in legs {
         assert_eq!(leg["transaction_type"], "BUY");
         assert_eq!(leg["order_type"], "LIMIT");
-        assert_eq!(leg["product"], "CNC");
+        assert_eq!(leg["product"], "NRML");
     }
     assert!(confirm.preview_request.is_none());
+}
+
+#[test]
+fn a_stock_takes_a_sell_oco_but_no_buy_oco() {
+    for exchange in ["NSE", "BSE"] {
+        for product in ["CNC", "MTF"] {
+            let mut state = oco_ticket();
+            state.exchange = exchange.to_string();
+            state.product = product_label_index(product);
+            let issue = build_confirm(&state, Some(1523.40), 0).unwrap_err();
+            assert_eq!(
+                issue.field,
+                Some(TicketField::GttType),
+                "{exchange} {product}"
+            );
+            assert!(issue.message.contains("BUY OCO"), "{}", issue.message);
+            state.issue = Some(issue);
+            state.select(TicketField::Side, ControlIntent::Option(1), NO_SEED);
+            assert!(state.issue.is_none(), "changing the side answers the issue");
+            build_confirm(&state, Some(1523.40), 0).unwrap();
+            state.select(TicketField::Side, ControlIntent::Option(0), NO_SEED);
+            state.gtt_oco = false;
+            build_confirm(&state, Some(1523.40), 0).unwrap();
+        }
+    }
 }
 
 #[test]

@@ -69,6 +69,9 @@ impl App {
     pub(in crate::tui::app) fn on_data(&mut self, event: DataEvent) {
         match event {
             DataEvent::Circuits { tokens, result } => self.on_circuits(&tokens, result),
+            DataEvent::PolledPrices { asked_at, prices } => {
+                self.take_polled_prices(asked_at, &prices);
+            }
             DataEvent::Positions(Ok(positions)) => {
                 self.positions = Some(positions);
                 self.regroup_positions();

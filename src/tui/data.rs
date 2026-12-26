@@ -14,7 +14,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
@@ -200,6 +200,11 @@ pub enum DataEvent {
     Circuits {
         tokens: Vec<u32>,
         result: Result<CircuitLimits, String>,
+    },
+    /// The prices in the book that follows, and when it was asked for.
+    PolledPrices {
+        asked_at: Instant,
+        prices: Vec<(u32, f64)>,
     },
     Positions(Result<PositionsData, String>),
     Holdings(Result<Vec<Holding>, String>),
@@ -402,17 +407,53 @@ pub(crate) async fn send(tx: &mpsc::Sender<AppEvent>, event: DataEvent) -> bool 
     tx.send(AppEvent::Data(event)).await.is_ok()
 }
 
+/// Fetches a book and sends it after the prices in it.
+async fn send_priced<T>(
+    tx: &mpsc::Sender<AppEvent>,
+    fetch: impl Future<Output = Result<T, String>>,
+    prices: impl Fn(&T) -> Vec<(u32, f64)>,
+    event: impl Fn(Result<T, String>) -> DataEvent,
+) -> bool {
+    let asked_at = Instant::now();
+    let result = fetch.await;
+    let prices = result.as_ref().map(prices).unwrap_or_default();
+    (prices.is_empty() || send(tx, DataEvent::PolledPrices { asked_at, prices }).await)
+        && send(tx, event(result)).await
+}
+
+async fn refresh_positions(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> bool {
+    let prices = |book: &PositionsData| {
+        let price = |row: &Position| (row.instrument_token, row.last_price);
+        book.net.iter().map(price).collect()
+    };
+    send_priced(&tx, fetch_positions(&client), prices, DataEvent::Positions).await
+}
+
+async fn refresh_holdings(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> bool {
+    let prices = |book: &Vec<Holding>| {
+        let price = |row: &Holding| (row.instrument_token, row.last_price);
+        book.iter().map(price).collect()
+    };
+    send_priced(&tx, fetch_holdings(&client), prices, DataEvent::Holdings).await
+}
+
+async fn refresh_auctions(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> bool {
+    let prices = |book: &Vec<AuctionHolding>| {
+        let price = |row: &AuctionHolding| (row.instrument_token, row.last_price);
+        book.iter().map(price).collect()
+    };
+    send_priced(&tx, fetch_auctions(&client), prices, DataEvent::Auctions).await
+}
+
 pub fn spawn_refresh_positions(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let result = fetch_positions(&client).await;
-        send(&tx, DataEvent::Positions(result)).await;
+        refresh_positions(client, tx).await;
     })
 }
 
 pub fn spawn_refresh_holdings(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let result = fetch_holdings(&client).await;
-        send(&tx, DataEvent::Holdings(result)).await;
+        refresh_holdings(client, tx).await;
     })
 }
 
@@ -425,8 +466,7 @@ pub fn spawn_refresh_profile(client: KiteConnect, tx: mpsc::Sender<AppEvent>) ->
 
 pub fn spawn_refresh_auctions(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let result = fetch_auctions(&client).await;
-        send(&tx, DataEvent::Auctions(result)).await;
+        refresh_auctions(client, tx).await;
     })
 }
 
@@ -727,47 +767,53 @@ pub fn spawn_pollers(
             client.clone(),
             tx.clone(),
             intervals.orders,
-            |client| async move { DataEvent::Orders(fetch_orders(&client).await) },
+            |client, tx| async move { send(&tx, DataEvent::Orders(fetch_orders(&client).await)).await },
         ),
         poll(
             client.clone(),
             tx.clone(),
             intervals.positions,
-            |client| async move { DataEvent::Positions(fetch_positions(&client).await) },
+            refresh_positions,
         ),
         poll(
             client.clone(),
             tx.clone(),
             intervals.holdings,
-            |client| async move { DataEvent::Holdings(fetch_holdings(&client).await) },
+            refresh_holdings,
         ),
         poll(
             client.clone(),
             tx.clone(),
             intervals.holdings,
-            |client| async move { DataEvent::Auctions(fetch_auctions(&client).await) },
+            refresh_auctions,
         ),
         poll(
             client.clone(),
             tx.clone(),
             intervals.holdings,
-            |client| async move { DataEvent::MfHoldings(fetch_mf_holdings(&client).await) },
+            |client, tx| async move {
+                let result = fetch_mf_holdings(&client).await;
+                send(&tx, DataEvent::MfHoldings(result)).await
+            },
         ),
         poll(
             client.clone(),
             tx.clone(),
             intervals.margins,
-            |client| async move { DataEvent::Margins(fetch_funds(&client).await.map(Box::new)) },
+            |client, tx| async move {
+                let result = fetch_funds(&client).await.map(Box::new);
+                send(&tx, DataEvent::Margins(result)).await
+            },
         ),
         poll(
             client.clone(),
             tx.clone(),
             intervals.gtt,
-            |client| async move { DataEvent::Gtts(fetch_gtts(&client).await) },
+            |client, tx| async move { send(&tx, DataEvent::Gtts(fetch_gtts(&client).await)).await },
         ),
-        poll(client, tx, intervals.alerts, move |client| {
+        poll(client, tx, intervals.alerts, move |client, tx| {
             let requests = alert_requests.clone();
-            async move { fetch_alert_snapshot(&client, &requests).await }
+            async move { send(&tx, fetch_alert_snapshot(&client, &requests).await).await }
         }),
     ]
 }
@@ -776,18 +822,17 @@ fn poll<Fut>(
     client: KiteConnect,
     tx: mpsc::Sender<AppEvent>,
     every: Duration,
-    fetch: impl Fn(KiteConnect) -> Fut + Send + 'static,
+    refresh: impl Fn(KiteConnect, mpsc::Sender<AppEvent>) -> Fut + Send + 'static,
 ) -> JoinHandle<()>
 where
-    Fut: Future<Output = DataEvent> + Send + 'static,
+    Fut: Future<Output = bool> + Send + 'static,
 {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(every);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             interval.tick().await;
-            let event = fetch(client.clone()).await;
-            if !send(&tx, event).await {
+            if !refresh(client.clone(), tx.clone()).await {
                 return;
             }
         }

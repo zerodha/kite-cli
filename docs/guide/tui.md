@@ -688,7 +688,7 @@ The following actions open a confirmation modal showing the exact parameters or 
 **Connection, session, and timeout safeguards:**
 
 - **Expired authentication:** If Kite rejects your access token, the header shows `○ auth expired`, trading shortcuts display ``auth expired, run `kite auth login` ``, and the active session terminates cleanly back to the sign-in screen. While an order request is in flight, trading keys wait for it to finish before initiating another order action.
-- **Network drops:** On transient network failures, the TUI keeps the last known data on screen, displays an error toast, and retries automatically. The WebSocket ticker reconnects with exponential backoff up to 30 seconds. Empty panes explain why data is unavailable and show the key to retry.
+- **Network drops:** On transient network failures, the TUI keeps the last known data on screen, displays an error toast, and retries automatically. The WebSocket ticker reconnects with exponential backoff up to 30 seconds. Until it is back, positions and holdings show the prices from their latest refresh. Empty panes explain why data is unavailable and show the key to retry.
 - **Credential privacy:** The TUI never displays passwords or access tokens on screen or in logs.
 - **Unknown write outcomes:** Kite may have applied an order, GTT, conversion, alert or watchlist change that times out, loses its connection, or gets a 5xx or unreadable response. The TUI says that the outcome is unknown and **never sends the change again**. Check the affected book before you retry.
 

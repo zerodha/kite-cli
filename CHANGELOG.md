@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - See upcoming mainboard and SME IPOs in the TUI's IPO & Bids workspace. Select an upcoming IPO and press `Enter` to open its details on Zerodha.
 - See and change your watchlists with `kite watchlist`: `list`, `show`, `create`, `rename`, `delete`, `add` and `remove`. Changes are dry runs until you pass `--confirm`.
 - Build your own TUI workspaces. `:workspace new NAME` starts one from the panes on screen or from a template (Trade, Invest, Scalper, Simple, Blank), and puts it on `7`, `8` or `9`. Add, move, replace and remove its panes from `Ctrl-K`, or with `:pane right NAME`, `below`, `replace` and `remove`. Layouts are saved in `tui.json`.
+- Check that a release archive was built by this repository's release workflow with `gh attestation verify`. See [Check who built a release](docs/INSTALL.md#check-who-built-a-release).
 - Collapse and expand all position groups in the TUI with `U` on Positions, to see only each group's P&L and day P&L.
 - See your watchlist groups in the TUI. A watchlist with more than one group shows each group's name above its instruments, as Kite web does.
 - Show open interest in lots in the TUI option chain with `o`. The choice is saved in `tui.json`.
@@ -34,15 +35,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The TUI shows CDS and BCD prices with four decimal places. A bid of `83.1200` and an ask of `83.1225` both used to appear as `83.12`, and a new price alert started from the rounded price.
 - `market quote`, `market ohlc` and `stream ticks` show price changes on CDS and BCD with four decimal places. A move of `+0.0025` used to appear as `0.00`.
 - A new order, GTT or basket order in the TUI opens only when the instrument's exact tick and lot sizes are known. Before the instrument list loaded, a ticket used a tick of 0.05, a lot of 1 and no freeze limit, and kept them after the list arrived.
 - A TUI left open loads the new instrument list when it is published at 07:00 IST. It reloaded at midnight instead, so it kept the previous day's list, without that morning's new contracts, until the next midnight.
+- The TUI downloads the instrument list again by itself after a failed download: after 5 seconds, 30 seconds, 2 minutes, then every 5 minutes. It did not try again until the next 07:00 IST. A form that cannot open for a contract missing from the previous day's list now says that today's list did not load, and so does a search in that list. A list requested just before 07:00 IST and saved after it no longer counts as the new day's.
 - Editing a saved basket order in the TUI no longer replaces a product its exchange does not offer, such as `CNC` on NFO. The form chose another product and saved it without a message; now it does not open and says why.
 - Choosing SELL before OCO in a new TUI GTT ticket now sets the stop-loss limit to its trigger price. It used to keep the suggested BUY price. A limit you entered stays unchanged.
 - Editing a GTT in the TUI keeps its product. A BSE `MTF` GTT was changed to `CNC`, and an F&O `MIS` GTT to `NRML`. A GTT whose legs have different products is refused instead of changed.
 - `kite gtt place` and `kite gtt modify` refuse a GTT without one trigger value and one order per leg: one of each for a single GTT, two for a two-leg GTT. The dry run had shown these as valid, even with an empty condition and no orders.
 - TUI GTT tickets for BSE stocks accept `MTF`, as NSE ones do, and a new equity GTT has a Product control to choose `CNC` or `MTF`. A GTT opened from a BSE holding's MTF shares used `CNC`.
 - Mouse wheel scrolling in the `Ctrl-K` command palette no longer stalls when a section header or separator line moves under the cursor.
+- The `LTP` column of the TUI's GTT pane shows the live price of each active trigger, as other panes do. It showed the price saved when the trigger was set, so a trigger could look far away when it was close.
 - A watchlist change is refused when Kite sends a list or instrument without an ID, and an ID with unusual characters can no longer lead the request to another Kite API route.
 - `kite portfolio convert` now rejects zero and negative quantities before preparing a conversion request.
 - The spot chart in the TUI's Option Chain workspace loads again after a reconnect, as the leg chart does. It kept a gap for the time the connection was down.
@@ -56,6 +60,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite orders place` and the TUI order ticket refuse an SL order whose trigger is past its price, higher on a BUY or lower on a SELL, before sending it. Kite rejected these, and the dry run and the review had shown them as valid.
 - `kite orders modify` requires `--validity-ttl` with `--validity TTL` and refuses it without, as `kite orders place` does. The dry run used to show either as ready to send.
 - The installers refuse to install when `kite` (`kite.exe` on Windows) in the install directory is itself a directory. They used to put the program inside it and report success.
+- `kite auth login` no longer suggests running `kite auth login` again when Kite refuses the API key.
 - The TUI header shows `F&O open` from 15:30 to 15:45 on weekdays, while NFO and BFO still trade. It showed `closed`.
 - The TUI header shows `closed` on NSE and BSE trading holidays until the end of 2027. It showed `pre-open`, `open` and `F&O open`, as on any weekday.
 - The TUI's Holdings and Positions panes sort a row last when it shows no value for the sorted P&L or `CHG%`. A holding marked `N/A` could be first in the default order.
@@ -67,6 +72,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A TUI watchlist change that times out or loses its connection now says that its outcome is unknown and asks you to check the watchlist. It used to say `retrying automatically`, but the change was never sent again.
 - A confirmed write that fails with a 5xx, such as `NetworkException` or `DataException`, or with a response that cannot be read now says its outcome is unknown, as a dropped connection already did, and `--json` marks the error with `"outcome": "unknown"`. Kite may have placed such an order, so check the order book before retrying. The TUI uses the same rule.
 - `kite orders list` and `kite orders get` show `MKT` as the price of an SL-M order that has not filled, as they do for a MARKET order. They showed `0.00`.
+- A failed order, GTT, alert, conversion or watchlist change in the TUI stays in the message bar until you press a key or click, for at least 5 seconds. A failed refresh could replace it at once: with no connection, `outcome unknown` gave way to `retrying automatically`, though the order is never sent again.
+- Quitting the TUI no longer drops an order, cancel or other change that you confirmed a moment before. `kite` waits for Kite's answer and prints it, and sends the rest of a batch. A cancel of several orders used to stop part way with no message. The same goes for signing out, or a session that expires.
+- The TUI says `order placed as AMO` when Kite takes a regular order only as an after-market order. It sent the order again as AMO, as before, but the message said `order placed`, as if it were the order you reviewed.
+- Selling holdings that are not authorised at CDSL now says how to authorise them, in the CLI and the TUI. The error also shows Kite's help link as plain text instead of Markdown.
 
 ### Security
 

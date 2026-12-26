@@ -54,9 +54,9 @@ const ORD_TRIGGER: usize = 9;
 
 fn order_price(order: &Order) -> String {
     if order.average_price > 0.0 {
-        format::price(order.average_price)
+        format::exchange_price(order.average_price, &order.exchange)
     } else if order.price > 0.0 {
-        format::price(order.price)
+        format::exchange_price(order.price, &order.exchange)
     } else {
         "MKT".to_string()
     }
@@ -64,7 +64,7 @@ fn order_price(order: &Order) -> String {
 
 fn order_trigger(order: &Order) -> String {
     if order.trigger_price > 0.0 {
-        format::price(order.trigger_price)
+        format::exchange_price(order.trigger_price, &order.exchange)
     } else {
         ".".to_string()
     }
@@ -360,5 +360,18 @@ mod orders_render_tests {
         assert!(text.contains("TRIGGER"), "{text}");
         assert!(text.contains("1,26,000.00"), "{text}");
         assert!(text.contains("1,26,040.00"), "{text}");
+    }
+
+    #[test]
+    fn a_currency_order_keeps_four_decimals() {
+        let mut order: Order = crate::tui::data::test_models::order();
+        order.exchange = "CDS".into();
+        order.price = 83.1275;
+        order.average_price = 0.0;
+        order.trigger_price = 83.1225;
+        assert_eq!(super::order_price(&order), "83.1275");
+        assert_eq!(super::order_trigger(&order), "83.1225");
+        order.average_price = 83.125;
+        assert_eq!(super::order_price(&order), "83.1250");
     }
 }

@@ -35,7 +35,7 @@ impl App {
                 self.ensure_circuits();
             }
             TickerEvent::Reconnecting { reason, .. } => {
-                self.ws_state = WsState::Reconnecting;
+                self.lose_ticker(WsState::Reconnecting);
                 self.toast_error(reason);
             }
             TickerEvent::OrderUpdate(value) => {
@@ -58,7 +58,7 @@ impl App {
                 self.toast_error(format!("order update could not be decoded: {error}"));
             }
             TickerEvent::Closed(reason) => {
-                self.ws_state = WsState::Closed;
+                self.lose_ticker(WsState::Closed);
                 match reason {
                     CloseReason::AuthRejected(_) => self.expire_session(),
 
@@ -72,6 +72,14 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    fn lose_ticker(&mut self, state: WsState) {
+        // Each failed attempt to reconnect comes here too.
+        if self.ws_state == WsState::Connected {
+            self.ticker_lost_at = Some(Instant::now());
+        }
+        self.ws_state = state;
     }
 
     fn on_tick(&mut self, tick: Tick) {
@@ -148,26 +156,25 @@ impl App {
         ltp_is_live(self.ws_state, &self.stale_ltps, token)
     }
 
-    /// Puts the prices of a polled book over the ones the ticker no longer keeps
-    /// current, so every pane shows the newer price.
+    /// Puts the prices of a polled book over older ones that the ticker no longer
+    /// keeps current, so every pane shows the newer price.
     pub(in crate::tui::app) fn take_polled_prices(
         &mut self,
-        prices: impl IntoIterator<Item = (u32, f64)>,
+        asked_at: Instant,
+        prices: &[(u32, f64)],
     ) {
-        for (token, price) in prices {
-            if self.ltp_is_live(token) || !price.is_finite() || price <= 0.0 {
-                continue;
-            }
-            if let Some(tick) = self.ticks.get_mut(&token)
-                && tick
-                    .last_price
-                    .is_some_and(|old| old.to_bits() != price.to_bits())
+        // Kite may have answered before the last ticks came.
+        if self
+            .ticker_lost_at
+            .is_some_and(|lost_at| asked_at < lost_at)
+        {
+            return;
+        }
+        for &(token, price) in prices {
+            if !self.ltp_is_live(token)
+                && let Some(tick) = self.ticks.get_mut(&token)
             {
-                let mut polled = Tick::default();
-                polled.instrument_token = token;
-                polled.is_index = tick.is_index;
-                polled.last_price = Some(price);
-                ticks::merge(tick, polled);
+                ticks::take_polled_price(tick, price);
             }
         }
     }
@@ -263,18 +270,25 @@ mod tests {
 
     #[tokio::test]
     async fn polled_prices_replace_the_last_tick_until_the_ticker_sends_a_new_one() {
-        use crate::tui::app::test_support::{holding, ltp_tick, position};
+        use crate::tui::app::test_support::{ltp_tick, position};
         use crate::tui::data::{DataEvent, position_live_pnl, test_models};
 
         const TOKEN: u32 = 1;
-        fn poll(app: &mut App, last: f64) -> (f64, f64) {
+        fn poll_asked_at(app: &mut App, asked_at: Instant, last: f64) -> (f64, f64) {
             let pnl = (last - 100.0) * -10.0;
             let mut positions = test_models::positions();
             positions.net = vec![position("INFY", TOKEN, -10, pnl, last, 100.0)];
+            app.on_data(DataEvent::PolledPrices {
+                asked_at,
+                prices: vec![(TOKEN, last)],
+            });
             app.on_data(DataEvent::Positions(Ok(positions)));
             let row = &app.positions.as_ref().unwrap().net[0];
             let ltp = app.live_ltp(TOKEN);
             (ltp.unwrap(), position_live_pnl(row, ltp))
+        }
+        fn poll(app: &mut App, last: f64) -> (f64, f64) {
+            poll_asked_at(app, Instant::now(), last)
         }
         let reconnecting = || TickerEvent::Reconnecting {
             attempt: 1,
@@ -285,25 +299,36 @@ mod tests {
         let mut app = test_app();
         app.on_ws(TickerEvent::Connected);
         let mut tick = ltp_tick(TOKEN, 90.0);
-        tick.close = Some(100.0);
+        (tick.low, tick.high, tick.close) = (Some(89.0), Some(110.0), Some(100.0));
+        tick.last_trade_time = Some(1_757_500_000);
         tick.depth = Some(kiteconnect::ticker::MarketDepth::default());
+        let before_the_tick = Instant::now();
         app.on_ws(TickerEvent::Ticks(vec![tick]));
         assert_eq!(poll(&mut app, 95.0), (90.0, 100.0), "the tick is newer");
 
         app.on_ws(reconnecting());
+        assert_eq!(
+            poll_asked_at(&mut app, before_the_tick, 110.0),
+            (90.0, 100.0),
+            "a slow answer from before the tick"
+        );
         assert_eq!(poll(&mut app, 0.0).0, 90.0, "Kite sent no price");
         assert_eq!(poll(&mut app, 90.0), (90.0, 100.0));
         assert!(app.tick(TOKEN).unwrap().depth.is_some());
-        assert_eq!(poll(&mut app, 120.0), (120.0, -200.0));
-        assert_eq!(app.tick(TOKEN).unwrap().close, Some(100.0));
-        assert!(
-            app.tick(TOKEN).unwrap().depth.is_none(),
-            "bids and asks from the older price"
+
+        let asked_between_attempts = Instant::now();
+        app.on_ws(reconnecting());
+        assert_eq!(
+            poll_asked_at(&mut app, asked_between_attempts, 120.0),
+            (120.0, -200.0)
         );
-        app.on_data(DataEvent::Holdings(Ok(vec![holding(
-            "INFY", TOKEN, 100.0, 121.0, 100.0, 1,
-        )])));
-        assert_eq!(app.live_ltp(TOKEN), Some(121.0));
+        let tick = app.tick(TOKEN).unwrap();
+        assert_eq!(
+            (tick.low, tick.high, tick.close),
+            (Some(89.0), Some(120.0), Some(100.0)),
+            "the day's range covers the new price"
+        );
+        assert!(tick.depth.is_none() && tick.last_trade_time.is_none());
 
         app.on_ws(TickerEvent::Connected);
         assert_eq!(poll(&mut app, 122.0), (122.0, -220.0), "no new tick yet");

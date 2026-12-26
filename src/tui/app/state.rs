@@ -75,6 +75,7 @@ impl App {
             started_at: Instant::now(),
             ticks: HashMap::new(),
             stale_ltps: HashSet::new(),
+            ticker_lost_at: None,
             flash: HashMap::new(),
             price_trails: PriceTrails::default(),
             watch,

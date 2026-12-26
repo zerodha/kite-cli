@@ -42,6 +42,22 @@ pub fn merge(tick: &mut Tick, mut new: Tick) {
     tick.depth = new.depth;
 }
 
+/// Puts a newer price from Kite's API over the one in `tick`. The bids, asks and
+/// trade time belong to the older price.
+#[expect(clippy::float_cmp, reason = "any other price replaces the old one")]
+pub fn take_polled_price(tick: &mut Tick, price: f64) {
+    if !price.is_finite() || price <= 0.0 || tick.last_price.is_none_or(|old| old == price) {
+        return;
+    }
+    tick.last_price = Some(price);
+    tick.high = tick.high.map(|high| high.max(price));
+    tick.low = tick.low.map(|low| low.min(price));
+    tick.last_quantity = None;
+    tick.last_trade_time = None;
+    tick.exchange_time = None;
+    tick.depth = None;
+}
+
 pub fn change(tick: &Tick) -> Option<f64> {
     let (last, close) = (tick.last_price?, tick.close?);
     if close == 0.0 {

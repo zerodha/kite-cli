@@ -385,3 +385,38 @@ async fn cancelling_a_cover_leg_sends_its_parent_id() {
     );
     cancel.assert_calls_async(1).await;
 }
+
+#[tokio::test]
+async fn a_refreshed_book_comes_after_its_prices_and_when_it_was_asked_for() {
+    const DELAY: std::time::Duration = std::time::Duration::from_millis(50);
+    let server = MockServer::start_async().await;
+    let holdings = include_str!("../../../mock_responses/holdings.json");
+    server
+        .mock_async(|when, then| {
+            when.method(GET).path("/portfolio/holdings");
+            then.header("content-type", "application/json")
+                .delay(DELAY)
+                .body(holdings);
+        })
+        .await;
+    let (tx, mut rx) = tokio::sync::mpsc::channel(4);
+    spawn_refresh_holdings(connect_client(&server), tx)
+        .await
+        .unwrap();
+    let DataEvent::PolledPrices { asked_at, prices } = tests::next_event(&mut rx).await else {
+        panic!("the prices come first");
+    };
+    assert!(
+        asked_at.elapsed() >= DELAY,
+        "the time of the answer, not of the request"
+    );
+    let DataEvent::Holdings(Ok(rows)) = tests::next_event(&mut rx).await else {
+        panic!("then the book");
+    };
+    assert!(!rows.is_empty());
+    let expected: Vec<_> = rows
+        .iter()
+        .map(|row| (row.instrument_token, row.last_price))
+        .collect();
+    assert_eq!(prices, expected);
+}

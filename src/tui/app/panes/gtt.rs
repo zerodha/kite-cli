@@ -232,6 +232,18 @@ impl App {
             return;
         }
 
+        // The ticket writes LIMIT legs only, so another type would be lost.
+        if let Some(leg) = gtt.orders.iter().find(|leg| leg.order_type != "LIMIT") {
+            self.toast(
+                ToastLevel::Error,
+                format!(
+                    "GTT {} places a {} order, which the TUI cannot edit; modify it on Kite Web",
+                    gtt.id, leg.order_type
+                ),
+            );
+            return;
+        }
+
         let is_oco = gtt.orders.len() >= 2 && gtt.condition.trigger_values.len() >= 2;
         let stoploss = if is_oco { side.oco_stoploss_index() } else { 0 };
         let first = &gtt.orders[stoploss];
@@ -523,6 +535,27 @@ mod tests {
                     .iter()
                     .any(|toast| toast.text.contains("modify it on Kite Web")),
                 "{products:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_gtt_that_places_a_market_order_is_not_turned_into_a_limit_one() {
+        for legs in [1, 2] {
+            let mut app = test_app();
+            app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+                "NSE", "NSE", "INFY", 1001,
+            )])));
+            let mut gtt = sell_gtt("NSE", &vec!["CNC"; legs]);
+            let last = gtt.orders.last_mut().unwrap();
+            last.order_type = "MARKET".into();
+            last.price = 0.0;
+            app.open_gtt_modify(&gtt);
+            assert!(app.modals.is_empty(), "{legs} legs");
+            let text = &app.toasts().back().unwrap().text;
+            assert!(
+                text.contains("MARKET") && text.contains("Kite Web"),
+                "{text}"
             );
         }
     }

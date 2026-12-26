@@ -28,6 +28,22 @@ impl App {
                     }
                 }
 
+                if matches!(
+                    state.action,
+                    PendingAction::Place { .. }
+                        | PendingAction::PlaceGtt { .. }
+                        | PendingAction::Modify { .. }
+                ) && let Some(Modal::Ticket(mut ticket)) = self
+                    .modals
+                    .pop_if(|modal| matches!(modal, Modal::Ticket(_)))
+                {
+                    let unchanged = self.ticket_source_unchanged(&mut ticket);
+                    self.modals.push(Modal::Ticket(ticket));
+                    if !unchanged {
+                        return;
+                    }
+                }
+
                 let local = state.action.effect() == ConfirmEffect::Local;
 
                 if let Err(action) = self.dispatch(state.action) {

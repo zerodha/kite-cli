@@ -3,7 +3,7 @@ use super::Book;
 use crate::tui::data::{self, Holding};
 
 use crate::tui::pane_state::{self, HoldingKey};
-use crate::tui::ticket::{ConfirmState, PendingAction};
+use crate::tui::ticket::{Closing, ClosingRow, ConfirmState, PendingAction};
 use crate::tui::workspace::PaneId;
 use crossterm::event::{KeyCode, KeyEvent};
 use std::borrow::Cow;
@@ -52,6 +52,15 @@ pub(in crate::tui::app) fn holding_key(holding: &Holding) -> HoldingKey {
     HoldingKey {
         exchange: holding.exchange.clone(),
         symbol: holding.tradingsymbol.clone(),
+    }
+}
+
+/// What a SELL from Holdings can sell of the row, from its MTF part or the rest.
+pub(in crate::tui::app) fn holding_sell_quantity(holding: &Holding, mtf: bool) -> i64 {
+    if mtf {
+        holding.mtf.as_ref().map_or(0, |mtf| mtf.quantity)
+    } else {
+        data::holding_free_quantity(holding)
     }
 }
 
@@ -200,10 +209,14 @@ impl App {
         let mtf = self.holdings_mtf
             || free_quantity == 0 && holding.mtf.as_ref().is_some_and(|mtf| mtf.quantity > 0);
         let product = if mtf { "MTF" } else { "CNC" };
-        let sell_quantity = if mtf {
-            holding.mtf.as_ref().map_or(0, |mtf| mtf.quantity)
-        } else {
-            free_quantity
+        let sell_quantity = holding_sell_quantity(&holding, mtf);
+        let closing = Closing {
+            row: ClosingRow::Holding {
+                key: holding_key(&holding),
+                free: free_quantity,
+                mtf: holding_sell_quantity(&holding, true),
+            },
+            side: Side::Sell,
         };
         match key.code {
             KeyCode::Char('b' | 's') => {
@@ -221,6 +234,7 @@ impl App {
                     quantity,
                     Some(product),
                 );
+                self.set_ticket_closing(closing);
             }
             KeyCode::Char('g') => {
                 let quantity = sell_quantity;
@@ -235,6 +249,7 @@ impl App {
                     None,
                     None,
                 );
+                self.set_ticket_closing(closing);
             }
 
             KeyCode::Char('B') => self.open_alert_form(

@@ -962,12 +962,12 @@ fn position_has_pnl(row: &Value) -> bool {
     f(row, "quantity") == 0.0 || f(row, "average_price") != 0.0
 }
 
-/// Total P&L and day's P&L, or `None` when no row has a P&L.
-fn position_totals<'a>(rows: impl IntoIterator<Item = &'a Value>) -> Option<(f64, f64)> {
-    rows.into_iter()
-        .filter(|row| position_has_pnl(row))
-        .map(|row| (f(row, "pnl"), f(row, "m2m")))
-        .reduce(|(pnl, day), (row_pnl, row_day)| (pnl + row_pnl, day + row_day))
+/// The total P&L and day's P&L cells, or `None` when no row has a P&L. A total
+/// that misses a value is a dash, as it is in that row.
+fn position_totals<'a>(rows: impl IntoIterator<Item = &'a Value> + Clone) -> Option<(Cell, Cell)> {
+    let total = |key| checked_total(rows.clone(), key).map_or_else(|| "–".into(), change);
+    let totals = (total("pnl"), total("m2m"));
+    rows.into_iter().any(position_has_pnl).then_some(totals)
 }
 
 fn position_groups(
@@ -988,7 +988,7 @@ fn position_groups(
     groups
 }
 
-/// A group's total of `key` for JSON: `None` when no row has a P&L or when a
+/// The total of `key`: `None` when no row has a P&L or when a
 /// value it needs is missing, rather than a sum that leaves rows out.
 fn checked_total<'a>(rows: impl IntoIterator<Item = &'a Value>, key: &str) -> Option<f64> {
     let mut total = None;
@@ -1067,10 +1067,7 @@ pub(crate) fn positions(
         for (group, rows) in &groups {
             if let Some(group) = group {
                 let (pnl, day) = position_totals(rows.iter().map(|&index| &value[key][index]))
-                    .map_or_else(
-                        || ("N/A".into(), "N/A".into()),
-                        |(pnl, day)| (change(pnl), change(day)),
-                    );
+                    .unwrap_or_else(|| ("N/A".into(), "N/A".into()));
                 let label = format!("{} ({})", group.label(year), rows.len());
                 table.row(summary(
                     "".into(),
@@ -1106,8 +1103,8 @@ pub(crate) fn positions(
                 }
             }
         }
-        let (pnl, day) = position_totals(rows).unwrap_or_default();
-        table.total(summary("Total".into(), "".into(), change(pnl), change(day)));
+        let (pnl, day) = position_totals(rows).unwrap_or_else(|| (change(0.0), change(0.0)));
+        table.total(summary("Total".into(), "".into(), pnl, day));
         doc.table(table);
     }
 }
@@ -1616,18 +1613,9 @@ pub(crate) fn tick_line(
     let last = tick
         .last_price
         .map_or_else(|| "–".into(), |number| price(number, exchange));
-    let delta = tick
-        .last_price
-        .zip(tick.close)
-        .map(|(last, close)| last - close);
-    let change = delta.map_or_else(|| "–".into(), |value| price_change(value, exchange));
-    let percent = delta
-        .zip(tick.close)
-        .filter(|(_, close)| *close > 0.0)
-        .map_or_else(
-            || "–".into(),
-            |(delta, close)| change_pct(delta / close * 100.0),
-        );
+    let change = crate::tui::ticks::change(tick)
+        .map_or_else(|| "–".into(), |value| price_change(value, exchange));
+    let percent = crate::tui::ticks::change_percent(tick).map_or_else(|| "–".into(), change_pct);
     let volume = |number: Option<u64>| number.map_or_else(|| "–".into(), format::group_indian);
     let padded = |cell: &Cell, width: usize| {
         format!(
@@ -1898,6 +1886,20 @@ mod tests {
                     "05:30:00  {token:<10}     72.1234           –         –             –           –           –\n"
                 )
             );
+        }
+    }
+
+    #[test]
+    fn a_tick_without_a_previous_close_has_no_change() {
+        let mut tick = kiteconnect::ticker::Tick::default();
+        tick.last_price = Some(125.0);
+        for close in [Some(0.0), None] {
+            tick.close = close;
+            let mut out = Vec::new();
+            tick_line(&mut out, &tick, "NSE:DEMO", 10, 0, Term::default()).unwrap();
+            let text = String::from_utf8(out).unwrap();
+            let cells: Vec<_> = text.split_whitespace().skip(2).take(3).collect();
+            assert_eq!(cells, ["125.00", "–", "–"], "{text}");
         }
     }
 

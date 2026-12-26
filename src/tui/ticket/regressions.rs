@@ -86,6 +86,7 @@ fn every_validator_names_the_row_that_failed() {
             TicketState {
                 variety: 1, // iceberg
                 iceberg_legs: "99".to_string(),
+                qty: "100".to_string(),
                 ..ticket()
             },
             F::Legs,

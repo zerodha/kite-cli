@@ -1,7 +1,7 @@
 //! What Kite accepts in an order. The CLI and the TUI both build `OrderParams`
 //! and check them here, so each rule is written once.
 
-use kiteconnect::{Exchange, OrderParams, OrderType, TransactionType, Variety};
+use kiteconnect::{Exchange, OrderParams, OrderType, TransactionType, Validity, Variety};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderField {
@@ -11,6 +11,9 @@ pub enum OrderField {
     Protection,
     Legs,
     Disclosed,
+    Validity,
+    Quantity,
+    Variety,
 }
 
 /// A rule an order breaks. Each interface names the field in its own words.
@@ -81,6 +84,68 @@ pub fn oco_refusal(exchange: Exchange, side: TransactionType) -> Option<&'static
         .then_some("a BUY OCO is available only for F&O contracts, not on NSE or BSE")
 }
 
+/// Whether an order on `exchange` can expire after some minutes.
+#[must_use]
+pub fn takes_ttl(exchange: Exchange) -> bool {
+    !matches!(exchange, Exchange::Bfo | Exchange::Mcx)
+}
+
+/// Whether an order on `exchange` can be an iceberg.
+#[must_use]
+pub fn takes_iceberg(exchange: Exchange) -> bool {
+    !matches!(exchange, Exchange::Mcx | Exchange::Bcd | Exchange::Nco)
+}
+
+const ICEBERG_MIN_EQUITY_VALUE: f64 = 100_000.0;
+const ICEBERG_MIN_FNO_LOTS: i64 = 5;
+
+/// What Kite asks of an iceberg order apart from its lots, in Kite web's words.
+fn check_iceberg(params: &OrderParams, order_type: OrderType) -> Result<(), OrderIssue> {
+    if let Some(exchange) = params.exchange
+        && !takes_iceberg(exchange)
+    {
+        return Err(OrderIssue::new(
+            OrderField::Variety,
+            format!("iceberg orders are not available on {exchange}"),
+        ));
+    }
+    if !needs_price(order_type) {
+        return Err(OrderIssue::new(
+            OrderField::OrderType,
+            "iceberg orders support LIMIT or SL orders",
+        ));
+    }
+    if let (Some(quantity), Some(legs)) = (params.quantity, params.iceberg_legs)
+        && quantity < legs
+    {
+        return Err(OrderIssue::new(
+            OrderField::Legs,
+            "{field} cannot be more than the order quantity",
+        ));
+    }
+    let (Some(Exchange::Nse | Exchange::Bse), Some(price), Some(quantity)) =
+        (params.exchange, params.price, params.quantity)
+    else {
+        return Ok(());
+    };
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "minimum order value compares quantity with an f64 price"
+    )]
+    let value = quantity as f64 * price;
+    if price > 0.0 && value < ICEBERG_MIN_EQUITY_VALUE {
+        let min_qty = (ICEBERG_MIN_EQUITY_VALUE / price).ceil();
+        return Err(OrderIssue::new(
+            OrderField::Quantity,
+            format!(
+                "Equity Iceberg orders require minimum 1,00,000 value, set order qty. to \
+                 atleast {min_qty:.0} (current value: {value:.2})"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 fn positive(value: Option<f64>) -> bool {
     value.is_some_and(|value| value > 0.0)
 }
@@ -134,10 +199,41 @@ fn check_disclosed(exchange: Option<Exchange>, params: &OrderParams) -> Result<(
     Err(OrderIssue::new(OrderField::Disclosed, rule))
 }
 
+/// The least an exchange lets a new order disclose, as a percentage of the
+/// order. An open order is not checked: what counts there is not documented.
+fn check_least_disclosed(params: &OrderParams) -> Result<(), OrderIssue> {
+    let (Some(quantity), Some(disclosed)) = (params.quantity, params.disclosed_quantity) else {
+        return Ok(());
+    };
+    let (percent, segment) = match params.exchange {
+        Some(Exchange::Nse | Exchange::Bse) => (10, "NSE and BSE"),
+        Some(Exchange::Cds | Exchange::Bcd) => (10, "CDS and BCD"),
+        Some(Exchange::Mcx) => (25, "MCX"),
+        _ => return Ok(()),
+    };
+    if disclosed > 0 && i128::from(disclosed) * 100 < i128::from(quantity) * percent {
+        return Err(OrderIssue::new(
+            OrderField::Disclosed,
+            format!("{{field}} must be at least {percent}% of the order quantity on {segment}"),
+        ));
+    }
+    Ok(())
+}
+
 /// # Errors
 /// Returns the first rule a new order breaks.
 pub fn check_place(variety: Variety, params: &OrderParams) -> Result<(), OrderIssue> {
     check_disclosed(params.exchange, params)?;
+    check_least_disclosed(params)?;
+    if params.validity == Some(Validity::Ttl)
+        && let Some(exchange) = params.exchange
+        && !takes_ttl(exchange)
+    {
+        return Err(OrderIssue::new(
+            OrderField::Validity,
+            format!("{{field}} TTL is not supported on {exchange}"),
+        ));
+    }
     let Some(order_type) = params.order_type else {
         return Ok(());
     };
@@ -147,6 +243,9 @@ pub fn check_place(variety: Variety, params: &OrderParams) -> Result<(), OrderIs
             OrderField::OrderType,
             "cover orders support MARKET or LIMIT entry orders",
         ));
+    }
+    if variety == Variety::Iceberg {
+        check_iceberg(params, order_type)?;
     }
     if needs_price(order_type) && !positive(params.price) {
         return Err(OrderIssue::new(
@@ -240,7 +339,8 @@ pub fn check_modify(
 /// legs, rounded up to a whole number of lots.
 ///
 /// # Errors
-/// Returns an error if the order has fewer lots than legs.
+/// Returns an error if the order has fewer lots than legs, or than Kite asks
+/// of an F&O iceberg.
 pub fn iceberg_leg_quantity(
     exchange: &str,
     quantity: i64,
@@ -248,12 +348,22 @@ pub fn iceberg_leg_quantity(
     lot_size: u32,
 ) -> Result<i64, OrderIssue> {
     let lot = i64::from(lot_size.max(1));
+    let equity = matches!(exchange, "NSE" | "BSE");
+    if !equity && quantity / lot < ICEBERG_MIN_FNO_LOTS {
+        return Err(OrderIssue::new(
+            OrderField::Quantity,
+            if lot == 1 {
+                "F&O Iceberg orders require minimum 5 lots/qty.".to_string()
+            } else {
+                format!(
+                    "F&O Iceberg orders require minimum 5 lots (or {} order qty.)",
+                    lot * ICEBERG_MIN_FNO_LOTS
+                )
+            },
+        ));
+    }
     if quantity / lot < legs {
-        let unit = if matches!(exchange, "NSE" | "BSE") {
-            "qty."
-        } else {
-            "lots"
-        };
+        let unit = if equity { "qty." } else { "lots" };
         return Err(OrderIssue::new(
             OrderField::Legs,
             format!("Order {unit} should be greater than Iceberg legs"),
@@ -284,12 +394,94 @@ mod tests {
                 "{quantity} over {legs} legs of lot {lot}"
             );
         }
-        for (exchange, quantity, lot, unit) in [("NFO", 75, 75, "lots"), ("NSE", 4, 1, "qty.")] {
-            let issue = iceberg_leg_quantity(exchange, quantity, 5, lot).unwrap_err();
+        for (exchange, quantity, lot, unit) in [("NFO", 375, 75, "lots"), ("NSE", 5, 1, "qty.")] {
+            let issue = iceberg_leg_quantity(exchange, quantity, 6, lot).unwrap_err();
             assert_eq!(issue.field, OrderField::Legs);
             assert_eq!(
                 issue.message(""),
                 format!("Order {unit} should be greater than Iceberg legs")
+            );
+        }
+    }
+
+    fn limit_order(exchange: Exchange, quantity: i64) -> OrderParams {
+        OrderParams::new()
+            .exchange(exchange)
+            .order_type(OrderType::Limit)
+            .price(1500.0)
+            .quantity(quantity)
+    }
+
+    #[test]
+    fn a_new_order_discloses_at_least_what_its_exchange_asks() {
+        for (exchange, quantity, disclosed, percent) in [
+            (Exchange::Nse, 100, 9, Some(10)),
+            (Exchange::Nse, 100, 10, None),
+            (Exchange::Nse, 100, 0, None),
+            (Exchange::Nse, 15, 1, Some(10)),
+            (Exchange::Nse, 15, 2, None),
+            (Exchange::Bse, 100, 9, Some(10)),
+            (Exchange::Cds, 100, 9, Some(10)),
+            (Exchange::Bcd, 100, 9, Some(10)),
+            (Exchange::Mcx, 100, 24, Some(25)),
+            (Exchange::Mcx, 100, 25, None),
+            (Exchange::Nse, i64::MAX, 1, Some(10)),
+        ] {
+            let params = limit_order(exchange, quantity).disclosed_quantity(disclosed);
+            let issue = check_place(Variety::Regular, &params).err();
+            assert_eq!(
+                issue.map(|issue| issue
+                    .message("it")
+                    .split(" on ")
+                    .next()
+                    .unwrap()
+                    .to_string()),
+                percent
+                    .map(|percent| format!("it must be at least {percent}% of the order quantity")),
+                "{disclosed} of {quantity} on {exchange}"
+            );
+        }
+    }
+
+    #[test]
+    fn ttl_validity_is_refused_where_kite_does_not_offer_it() {
+        for (exchange, refused) in [
+            (Exchange::Nse, false),
+            (Exchange::Nfo, false),
+            (Exchange::Bfo, true),
+            (Exchange::Mcx, true),
+        ] {
+            let params = limit_order(exchange, 20).validity(Validity::Ttl);
+            assert_eq!(
+                check_place(Variety::Regular, &params)
+                    .err()
+                    .map(|issue| issue.field),
+                refused.then_some(OrderField::Validity),
+                "{exchange}"
+            );
+            let day = limit_order(exchange, 20).validity(Validity::Day);
+            assert_eq!(check_place(Variety::Regular, &day), Ok(()), "{exchange}");
+        }
+    }
+
+    #[test]
+    fn an_iceberg_order_needs_a_limit_price() {
+        for (order_type, refused) in [
+            (OrderType::Limit, false),
+            (OrderType::Sl, false),
+            (OrderType::Market, true),
+            (OrderType::SlM, true),
+        ] {
+            let params = limit_order(Exchange::Nse, 1000)
+                .order_type(order_type)
+                .trigger_price(1500.0)
+                .market_protection(-1.0);
+            assert_eq!(
+                check_place(Variety::Iceberg, &params)
+                    .err()
+                    .map(|issue| issue.field),
+                refused.then_some(OrderField::OrderType),
+                "{order_type}"
             );
         }
     }

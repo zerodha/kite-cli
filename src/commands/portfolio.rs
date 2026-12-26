@@ -146,7 +146,7 @@ fn has_mtf_shares(row: &serde_json::Value) -> bool {
 )]
 fn holdings(value: &serde_json::Value, mtf: bool, doc: &mut Doc) {
     use crate::tui::data::{
-        BookTotals, holding_live_pnl, holding_mtf_part, holding_total_quantity,
+        BookTotals, holding_day_pct, holding_live_pnl, holding_mtf_part, holding_total_quantity,
     };
     let Some(rows) = value.as_array().filter(|rows| !rows.is_empty()) else {
         doc.empty(if mtf {
@@ -205,8 +205,10 @@ fn holdings(value: &serde_json::Value, mtf: bool, doc: &mut Doc) {
                 || "–".into(),
                 |(cost, _, pnl)| render::change_pct(pnl / cost * 100.0),
             ),
-            row["day_change_percentage"]
-                .as_f64()
+            holding
+                .as_ref()
+                .and_then(|holding| holding_day_pct(holding, None))
+                .or_else(|| row["day_change_percentage"].as_f64())
                 .map_or_else(|| "–".into(), render::change_pct),
         ]);
     }

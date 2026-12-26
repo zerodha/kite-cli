@@ -553,6 +553,15 @@ pub fn validate_item(
             format!("validity {validity} is not available here"),
         ));
     }
+    if validity == "TTL"
+        && crate::util::wire_value(&exchange.to_ascii_uppercase())
+            .is_ok_and(|exchange| !crate::orders::takes_ttl(exchange))
+    {
+        return Err(FormIssue::at(
+            AtoItemFocus::Validity,
+            format!("validity TTL is not supported on {exchange}"),
+        ));
+    }
 
     let quantity = item_quantity(quantity, lot_size, freeze_quantity)?;
 

@@ -354,6 +354,31 @@ fn write_empty_and_error_streams_have_literal_outputs_and_exit_codes() {
 }
 
 #[test]
+fn a_holding_without_a_close_has_the_day_change_of_its_total() {
+    let setup = Setup::new();
+    let mut body: Value = serde_json::from_str(&fixture("holdings.json")).unwrap();
+    body["data"].as_array_mut().unwrap().truncate(1);
+    let row = &mut body["data"][0];
+    row["last_price"] = json!(101.0);
+    row["close_price"] = json!(0);
+    row["day_change"] = json!(1.0);
+    row["day_change_percentage"] = json!(0);
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/portfolio/holdings");
+        then.status(200).json_body(body);
+    });
+    let args = ["portfolio", "holdings"];
+    let output = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+    let text = String::from_utf8(output.stdout).unwrap();
+    let day_changes: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("NSE:") || line.starts_with("Total"))
+        .map(|line| line.split_whitespace().last().unwrap())
+        .collect();
+    assert_eq!(day_changes, ["+1.00%", "+1.00%"], "{text}");
+}
+
+#[test]
 fn autoslice_orders_list_each_slice_and_flag_failed_ones() {
     let failed = fixture("autoslice_response.json");
     let mut placed: Value = serde_json::from_str(&failed).unwrap();
@@ -1530,6 +1555,55 @@ fn grouped_positions_total_each_group_and_leave_json_alone() {
         let human = setup.run(kite, &["portfolio", "positions", "--group-by", by], false);
         assert_eq!(human.status.code(), Some(0), "{by}");
         assert_golden(&setup, &format!("positions-by-{by}"), &human);
+    }
+}
+
+#[test]
+fn a_positions_total_that_misses_a_value_is_a_dash() {
+    let row = |symbol: &str, pnl: Value, m2m: Value| {
+        json!({
+            "tradingsymbol": symbol, "exchange": "NSE", "product": "MIS", "instrument_token": 1,
+            "quantity": 10, "average_price": 100, "last_price": 101, "pnl": pnl, "m2m": m2m,
+        })
+    };
+    for (pnl, m2m, totals) in [
+        (json!(2000), json!(500), ["+3,000.00", "+1,500.00"]),
+        (json!(null), json!(500), ["–", "+1,500.00"]),
+        (json!(2000), json!(null), ["+3,000.00", "–"]),
+        (json!(0), json!(0), ["+1,000.00", "+1,000.00"]),
+    ] {
+        let setup = Setup::new();
+        let body = json!({"status": "success", "data": {
+            "net": [row("AAA", json!(1000), json!(1000)), row("BBB", pnl, m2m)],
+            "day": [],
+        }});
+        setup.server.mock(|when, then| {
+            when.method(GET).path("/portfolio/positions");
+            then.status(200).json_body(body.clone());
+        });
+        let cache = setup.cache_path();
+        fs::create_dir_all(cache.parent().unwrap()).unwrap();
+        fs::write(
+            &cache,
+            json!([{
+                "instrument_token": 1, "tradingsymbol": "AAA", "name": "AAA", "exchange": "NSE",
+                "tick_size": 0.05, "lot_size": 1, "instrument_type": "EQ", "segment": "NSE",
+            }])
+            .to_string(),
+        )
+        .unwrap();
+        let result = setup.run(
+            Path::new(env!("CARGO_BIN_EXE_kite")),
+            &["portfolio", "positions", "--group-by", "underlying"],
+            false,
+        );
+        let text = String::from_utf8(result.stdout).unwrap();
+        for row in ["Equity (2)", "Total"] {
+            let line = text.lines().find(|line| line.trim_start().starts_with(row));
+            let line = line.unwrap_or_else(|| panic!("no {row}: {text}"));
+            let figures: Vec<_> = line.split_whitespace().rev().take(2).collect();
+            assert_eq!(figures, [totals[1], totals[0]], "{row}: {text}");
+        }
     }
 }
 
@@ -2994,13 +3068,7 @@ fn closing_auction_market_orders_omit_protection_and_other_market_orders_require
 
 #[test]
 fn order_dry_runs_refuse_flags_that_contradict_each_other() {
-    let setup = Setup::new();
-    let binary = Path::new(env!("CARGO_BIN_EXE_kite"));
-    let writes = setup.server.mock(|when, then| {
-        when.path_prefix("/orders");
-        then.status(500);
-    });
-    for (extra, message) in [
+    assert_refused(vec![
         (
             vec!["--price", "0"],
             "error: --price must be greater than 0 for LIMIT and SL orders\n",
@@ -3043,7 +3111,105 @@ fn order_dry_runs_refuse_flags_that_contradict_each_other() {
             vec!["--iceberg-legs", "3"],
             "error: --iceberg-legs and --iceberg-quantity require --variety iceberg\n",
         ),
-    ] {
+    ]);
+}
+
+#[test]
+fn orders_that_kite_does_not_offer_are_refused() {
+    assert_refused(vec![
+        (
+            vec!["--quantity", "100", "--disclosed-quantity", "9"],
+            "error: --disclosed-quantity must be at least 10% of the order quantity on NSE and BSE\n",
+        ),
+        (
+            vec![
+                "--exchange",
+                "BFO",
+                "--product",
+                "NRML",
+                "--validity",
+                "TTL",
+                "--validity-ttl",
+                "5",
+            ],
+            "error: --validity TTL is not supported on BFO\n",
+        ),
+        (
+            vec![
+                "--variety",
+                "iceberg",
+                "--iceberg-legs",
+                "2",
+                "--iceberg-quantity",
+                "500",
+                "--quantity",
+                "1000",
+                "--order-type",
+                "MARKET",
+                "--market-protection",
+                "-1",
+            ],
+            "error: iceberg orders support LIMIT or SL orders\n",
+        ),
+        (
+            vec![
+                "--variety",
+                "iceberg",
+                "--iceberg-legs",
+                "2",
+                "--iceberg-quantity",
+                "50",
+                "--quantity",
+                "100",
+                "--price",
+                "500",
+            ],
+            "error: Equity Iceberg orders require minimum 1,00,000 value, set order qty. to atleast 200 (current value: 50000.00)\n",
+        ),
+        (
+            vec![
+                "--variety",
+                "iceberg",
+                "--iceberg-legs",
+                "3",
+                "--iceberg-quantity",
+                "1",
+                "--quantity",
+                "2",
+                "--price",
+                "120000",
+            ],
+            "error: --iceberg-legs cannot be more than the order quantity\n",
+        ),
+        (
+            vec![
+                "--exchange",
+                "MCX",
+                "--product",
+                "NRML",
+                "--variety",
+                "iceberg",
+                "--iceberg-legs",
+                "2",
+                "--iceberg-quantity",
+                "5",
+                "--quantity",
+                "10",
+            ],
+            "error: iceberg orders are not available on MCX\n",
+        ),
+    ]);
+}
+
+/// Neither a dry run nor `--confirm` may prepare the default order with these flags.
+fn assert_refused(cases: Vec<(Vec<&str>, &str)>) {
+    let setup = Setup::new();
+    let binary = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let writes = setup.server.mock(|when, then| {
+        when.path_prefix("/orders");
+        then.status(500);
+    });
+    for (extra, message) in cases {
         for confirm in [false, true] {
             let mut args = PLACE.to_vec();
             for flag in extra.iter().filter(|value| value.starts_with("--")) {

@@ -210,11 +210,7 @@ fn holdings_rows(
         let value = ltp * qty as f64;
         let pnl = crate::tui::data::holding_live_pnl(holding, Some(ltp));
         let pnl_pct = holding_pnl_pct(holding.average_price, qty, ltp);
-        let day_pct = if holding.close_price > 0.0 {
-            Some((ltp - holding.close_price) / holding.close_price * 100.0)
-        } else {
-            None
-        };
+        let day_pct = crate::tui::data::holding_day_pct(holding, Some(ltp));
         let has_pnl = totals.add_holding(holding, Some(ltp));
         rows.push(fit_row(
             fit,
@@ -407,6 +403,31 @@ mod holdings_tests {
         mtf.quantity = quantity;
         mtf.average_price = average;
         mtf
+    }
+
+    #[test]
+    fn a_holding_without_a_close_shows_and_sorts_by_its_day_change() {
+        let mut no_close = holding("NOCLOSE", 1, 10, [100.0, 101.0, 0.0]);
+        no_close.day_change = Some(1.0);
+        let mut app = app_with(vec![
+            holding("LOSER", 2, 10, [100.0, 98.0, 100.0]),
+            no_close,
+        ]);
+        app.set_pane(crate::tui::workspace::PaneId::PortfolioHoldings);
+        while app.books.portfolio_holdings.sort() != crate::tui::app::HoldingsSort::DayPct {
+            app.on_event(crate::tui::event::AppEvent::Key(
+                crossterm::event::KeyCode::Char('S').into(),
+            ));
+        }
+        let rows = [row_text(&app, 2), row_text(&app, 3)];
+        assert!(
+            rows[0].contains("NOCLOSE") && rows[0].contains("+1.00%"),
+            "{rows:?}"
+        );
+        assert!(
+            rows[1].contains("LOSER") && rows[1].contains("-2.00%"),
+            "{rows:?}"
+        );
     }
 
     /// The figures are Kite Web's for the same holding: 10 CNC shares and 1 MTF share.

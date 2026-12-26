@@ -92,8 +92,8 @@ pub fn holdings_order(
                 HoldingsSort::ChgPct if has_pnl && qty != 0.0 && h.average_price > 0.0 => {
                     (ltp - h.average_price) / h.average_price * 100.0
                 }
-                HoldingsSort::DayPct if h.close_price > 0.0 => {
-                    (ltp - h.close_price) / h.close_price * 100.0
+                HoldingsSort::DayPct => {
+                    crate::tui::data::holding_day_pct(h, Some(ltp)).unwrap_or(f64::NEG_INFINITY)
                 }
                 _ => f64::NEG_INFINITY,
             }

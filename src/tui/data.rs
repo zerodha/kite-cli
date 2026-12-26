@@ -90,7 +90,7 @@ pub fn mf_totals(holdings: &[MfHolding]) -> BookTotals {
     for h in holdings {
         totals.invested += crate::tui::data::mf_invested(h);
         totals.current += crate::tui::data::mf_current(h);
-        totals.pnl += h.pnl;
+        totals.pnl += mf_pnl(h);
         totals.day_pnl += h.day_change.unwrap_or(0.0) * h.quantity;
         totals.prev_value += h.quantity * mf_previous_nav(h).unwrap_or(0.0);
     }
@@ -1348,7 +1348,73 @@ mod tests {
         );
     }
 
-    fn mf(qty: f64, avg: f64, nav: f64, close: f64, pnl: f64, day_change: f64) -> MfHolding {
+    #[test]
+    fn a_price_tick_moves_the_day_pnl_of_a_holding_without_a_close() {
+        let held = |last: f64, close: f64, change: Option<f64>| {
+            let mut row = crate::tui::data::test_models::holding();
+            row.quantity = 100;
+            row.t1_quantity = 0;
+            row.collateral_quantity = 0;
+            row.mtf = None;
+            row.average_price = 100.0;
+            row.last_price = last;
+            row.close_price = close;
+            row.day_change = change;
+            row
+        };
+        for (row, live, day_pnl, day_pct) in [
+            (held(101.0, 0.0, Some(1.0)), None, 100.0, Some(1.0)),
+            (held(101.0, 0.0, Some(1.0)), Some(99.0), -100.0, Some(-1.0)),
+            (
+                held(101.0, 100.0, Some(1.0)),
+                Some(99.0),
+                -100.0,
+                Some(-1.0),
+            ),
+            (held(99.0, 0.0, Some(-1.0)), Some(102.0), 200.0, Some(2.0)),
+            (
+                held(1000.05, 0.0, Some(0.05)),
+                None,
+                5.0,
+                Some(5.0 / 100_000.0 * 100.0),
+            ),
+            // Nothing says what the previous close was.
+            (held(101.0, 0.0, Some(0.0)), Some(99.0), 0.0, Some(0.0)),
+            (held(101.0, 0.0, None), Some(99.0), 0.0, Some(0.0)),
+        ] {
+            let mut totals = super::BookTotals::default();
+            assert!(totals.add_holding(&row, live));
+            assert_eq!(
+                (totals.day_pnl.to_bits(), totals.day_pct()),
+                (f64::to_bits(day_pnl), day_pct),
+                "{} close {} change {:?}, now {live:?}",
+                row.last_price,
+                row.close_price,
+                row.day_change
+            );
+            let row_pct = crate::tui::data::holding_day_pct(&row, live);
+            let known = row.close_price > 0.0 || row.day_change.is_some_and(|c| c != 0.0);
+            assert_eq!(
+                row_pct,
+                day_pct.filter(|_| known),
+                "a row agrees with its total"
+            );
+        }
+    }
+
+    #[test]
+    fn a_funds_pnl_comes_from_its_nav_as_kite_sends_none() {
+        let mut gain = mf(10.0, 80.0, 102.0, 100.0, 2.0);
+        gain.pnl = 0.0;
+        let loss = mf(5.0, 80.0, 70.0, 71.0, -1.0);
+        assert_eq!(
+            crate::tui::data::mf_pnl(&gain).to_bits(),
+            220.0_f64.to_bits()
+        );
+        assert_eq!(mf_totals(&[gain, loss]).pnl.to_bits(), 170.0_f64.to_bits());
+    }
+
+    fn mf(qty: f64, avg: f64, nav: f64, close: f64, day_change: f64) -> MfHolding {
         {
             let mut row = crate::tui::data::test_models::mf();
             row.tradingsymbol = "Fund".into();
@@ -1356,7 +1422,6 @@ mod tests {
             row.average_price = avg;
             row.last_price = nav;
             row.close_price = Some(close);
-            row.pnl = pnl;
             row.day_change = Some(day_change);
             row.day_change_percentage = Some(0.0);
             row
@@ -1365,23 +1430,28 @@ mod tests {
 
     #[test]
     fn a_fund_without_a_previous_nav_counts_on_both_sides_of_the_day_return() {
-        let known = mf(10.0, 80.0, 102.0, 100.0, 220.0, 2.0);
-        let without = mf(10.0, 80.0, 102.0, 0.0, 220.0, 2.0);
+        let known = mf(10.0, 80.0, 102.0, 100.0, 2.0);
+        let without = mf(10.0, 80.0, 102.0, 0.0, 2.0);
         assert_eq!(
             mf_totals(&[known.clone(), without.clone()]),
             mf_totals(&[known.clone(), known])
         );
         // With no day change either, the return is unknown.
-        let silent = mf(10.0, 80.0, 102.0, 0.0, 220.0, 0.0);
+        let silent = mf(10.0, 80.0, 102.0, 0.0, 0.0);
         assert_eq!(mf_totals(&[silent]).day_pct(), None);
     }
 
     #[test]
-    fn mf_day_change_defaults_to_zero_when_percentage_is_absent() {
-        let mut holding = crate::tui::data::test_models::mf();
-        holding.close_price = Some(84.0);
-        holding.day_change_percentage = None;
-        assert_eq!(super::mf_day_change_pct(&holding), Some(0.0));
+    fn a_funds_day_change_agrees_with_its_total() {
+        for (close, day_change, expected) in [
+            (100.0, 2.0, Some(2.0)),
+            (0.0, 2.0, Some(2.0)),
+            (0.0, 0.0, None),
+        ] {
+            let fund = mf(10.0, 80.0, 102.0, close, day_change);
+            assert_eq!(super::mf_day_change_pct(&fund), expected);
+            assert_eq!(mf_totals(&[fund]).day_pct(), expected);
+        }
     }
 
     #[test]
@@ -1432,11 +1502,11 @@ mod tests {
     #[test]
     fn return_pct_none_only_when_no_cost_basis() {
         assert_eq!(
-            crate::tui::data::mf_return_pct(&mf(0.0, 0.0, 10.0, 9.0, 0.0, 0.0)),
+            crate::tui::data::mf_return_pct(&mf(0.0, 0.0, 10.0, 9.0, 0.0)),
             None
         );
         assert_eq!(
-            crate::tui::data::mf_return_pct(&mf(5.0, 100.0, 110.0, 100.0, 50.0, 10.0)),
+            crate::tui::data::mf_return_pct(&mf(5.0, 100.0, 110.0, 100.0, 10.0)),
             Some(10.0)
         );
     }
@@ -1446,10 +1516,9 @@ mod tests {
         let avg = prop_oneof![Just(0.0), 1e-3..1e5];
         let nav = prop_oneof![Just(0.0), 1e-3..1e5];
         let close = prop_oneof![Just(0.0), 1e-3..1e5];
-        let pnl = -1e7..1e7;
         let day = -1e5..1e5;
-        (qty, avg, nav, close, pnl, day)
-            .prop_map(|(qty, avg, nav, close, pnl, day)| mf(qty, avg, nav, close, pnl, day))
+        (qty, avg, nav, close, day)
+            .prop_map(|(qty, avg, nav, close, day)| mf(qty, avg, nav, close, day))
     }
 
     proptest! {
@@ -1484,7 +1553,7 @@ mod tests {
             for h in &hs {
                 invested += h.quantity * h.average_price;
                 current += h.quantity * h.last_price;
-                pnl += h.pnl;
+                pnl += h.quantity * (h.last_price - h.average_price);
                 day_pnl += h.day_change.unwrap_or(0.0) * h.quantity;
                 prev_value += h.quantity * super::mf_previous_nav(h).unwrap_or(0.0);
             }
@@ -1537,8 +1606,8 @@ mod tests {
     fn arb_mf_exact() -> impl Strategy<Value = MfHolding> {
         let ints = || (0i32..1000).prop_map(f64::from);
         let signed = || (-1000i32..1000).prop_map(f64::from);
-        (ints(), ints(), ints(), ints(), signed(), signed())
-            .prop_map(|(qty, avg, nav, close, pnl, day)| mf(qty, avg, nav, close, pnl, day))
+        (ints(), ints(), ints(), ints(), signed())
+            .prop_map(|(qty, avg, nav, close, day)| mf(qty, avg, nav, close, day))
     }
 
     #[tokio::test(start_paused = true)]

@@ -3094,6 +3094,21 @@ fn orders_that_kite_does_not_offer_are_refused() {
         ),
         (
             vec![
+                "--variety",
+                "iceberg",
+                "--iceberg-legs",
+                "3",
+                "--iceberg-quantity",
+                "1",
+                "--quantity",
+                "2",
+                "--price",
+                "120000",
+            ],
+            "error: --iceberg-legs cannot be more than the order quantity\n",
+        ),
+        (
+            vec![
                 "--exchange",
                 "MCX",
                 "--product",

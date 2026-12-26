@@ -115,6 +115,14 @@ fn check_iceberg(params: &OrderParams, order_type: OrderType) -> Result<(), Orde
             "iceberg orders support LIMIT or SL orders",
         ));
     }
+    if let (Some(quantity), Some(legs)) = (params.quantity, params.iceberg_legs)
+        && quantity < legs
+    {
+        return Err(OrderIssue::new(
+            OrderField::Legs,
+            "{field} cannot be more than the order quantity",
+        ));
+    }
     let (Some(Exchange::Nse | Exchange::Bse), Some(price), Some(quantity)) =
         (params.exchange, params.price, params.quantity)
     else {

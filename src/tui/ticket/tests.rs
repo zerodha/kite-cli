@@ -1,8 +1,9 @@
 use super::{
-    ConversionField, ModifyTarget, PendingAction, PositionConversionState, TicketField, TicketKind,
-    TicketState, build_confirm, build_position_conversion_confirm, conversion_target, edit_numeric,
-    edit_signed_numeric, gtt_default_trigger_percent, gtt_seed_trigger, gtt_wire_form,
-    position_conversion_choices, step_legs, step_price, step_qty, step_signed_number, wire_form,
+    ConversionField, ModifyTarget, PendingAction, PositionConversionState, SeenOrder, TicketField,
+    TicketKind, TicketState, build_confirm, build_position_conversion_confirm, conversion_target,
+    edit_numeric, edit_signed_numeric, gtt_default_trigger_percent, gtt_seed_trigger,
+    gtt_wire_form, position_conversion_choices, step_legs, step_price, step_qty,
+    step_signed_number, wire_form,
 };
 use crate::tui::app::{Side, product_label_index};
 use crate::tui::data::Position;
@@ -46,6 +47,7 @@ fn ticket() -> TicketState {
         variety: 0,
         iceberg_legs: "2".to_string(),
         fno_quantity_key: None,
+        closing: None,
     }
 }
 
@@ -264,6 +266,7 @@ fn a_review_shows_every_value_the_request_sends_and_nothing_else() {
                         order_id: "1".into(),
                         variety: "regular".into(),
                         quantity_editable,
+                        seen: SeenOrder::default(),
                         order_type: from,
                         product: "MTF".into(),
                         validity: "TTL 5m".into(),
@@ -283,11 +286,8 @@ fn a_review_shows_every_value_the_request_sends_and_nothing_else() {
         let review = build_confirm(&state, None, 0).unwrap();
         let form = wire_form(&review.action);
         let shown = |row: &str| {
-            review
-                .lines
-                .iter()
-                .find(|(key, _)| key == row)
-                .map(|(_, value)| value.as_str())
+            let line = review.lines.iter().find(|(key, _)| key == row);
+            line.map(|(_, value)| value.as_str())
         };
         for (key, value) in &form {
             let row = ROWS
@@ -332,6 +332,7 @@ fn existing_amo_order_keeps_amo_modify_endpoint() {
         order_id: "AMO-1".to_string(),
         variety: "amo".to_string(),
         quantity_editable: true,
+        seen: SeenOrder::default(),
         order_type: OrderType::Limit,
         product: "CNC".to_string(),
         validity: "DAY".to_string(),
@@ -355,6 +356,7 @@ fn iceberg_modify_locks_and_omits_quantity() {
         order_id: "OID1".to_string(),
         variety: "iceberg".to_string(),
         quantity_editable: false,
+        seen: SeenOrder::default(),
         order_type: OrderType::Limit,
         product: "CNC".to_string(),
         validity: "DAY".to_string(),
@@ -374,6 +376,7 @@ fn modify_form_omits_validity_and_field_is_locked() {
         order_id: "241010000123456".to_string(),
         variety: "regular".to_string(),
         quantity_editable: true,
+        seen: SeenOrder::default(),
         order_type: OrderType::Limit,
         product: "CNC".to_string(),
         validity: "DAY".to_string(),
@@ -408,6 +411,7 @@ fn modify_locks_product_and_keeps_original() {
         order_id: "241010000123456".to_string(),
         variety: "regular".to_string(),
         quantity_editable: true,
+        seen: SeenOrder::default(),
         order_type: OrderType::Limit,
         product: "NRML".to_string(),
         validity: "DAY".to_string(),
@@ -642,6 +646,7 @@ fn build_confirm_stamps_preview_seq_only_for_place() {
         order_id: "X1".to_string(),
         variety: "regular".to_string(),
         quantity_editable: true,
+        seen: SeenOrder::default(),
         order_type: OrderType::Limit,
         product: "CNC".to_string(),
         validity: "DAY".to_string(),
@@ -697,6 +702,7 @@ fn a_modify_to_market_or_sl_m_sends_market_protection() {
             order_id: "1".to_string(),
             variety: "regular".to_string(),
             quantity_editable: true,
+            seen: SeenOrder::default(),
             order_type: from,
             product: "CNC".to_string(),
             validity: "DAY".to_string(),
@@ -746,6 +752,7 @@ fn only_a_cash_modify_to_market_offers_the_closing_auction() {
             order_id: "1".to_string(),
             variety: "regular".to_string(),
             quantity_editable: true,
+            seen: SeenOrder::default(),
             order_type: OrderType::Limit,
             product: "CNC".to_string(),
             validity: "DAY".to_string(),
@@ -1395,6 +1402,7 @@ fn visible_fields_track_mode_and_variety() {
         order_id: "X1".to_string(),
         variety: "regular".to_string(),
         quantity_editable: true,
+        seen: SeenOrder::default(),
         order_type: OrderType::Limit,
         product: "CNC".to_string(),
         validity: "DAY".to_string(),
@@ -1441,6 +1449,7 @@ fn autoslice_param_forced_above_freeze_and_iceberg_skips() {
         order_id: "X1".to_string(),
         variety: "regular".to_string(),
         quantity_editable: true,
+        seen: SeenOrder::default(),
         order_type: OrderType::Limit,
         product: "CNC".to_string(),
         validity: "DAY".to_string(),
@@ -1871,6 +1880,7 @@ fn a_modify_into_sl_refuses_a_trigger_past_its_price() {
         order_id: "1".into(),
         variety: "regular".into(),
         quantity_editable: true,
+        seen: SeenOrder::default(),
         order_type: OrderType::Limit,
         product: "CNC".into(),
         validity: "DAY".into(),

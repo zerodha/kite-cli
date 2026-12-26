@@ -4,14 +4,16 @@ use crate::tui::app::{
     allowed_gtt_products, allowed_products, cycle_product, product_label_index, segment_class,
     validity_label, validity_params,
 };
-use crate::tui::data::{CancelOrderTarget, MarginPreview, Position};
+use crate::tui::data::{CancelOrderTarget, MarginPreview, Order, Position};
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
+use crate::tui::pane_state::{HoldingKey, PositionKey};
 use crate::util::wire_value;
 use crossterm::event::KeyCode;
 use kiteconnect::{
     Exchange, GttParams, GttTrigger, GttTriggerParams, OrderParams, OrderType, Product,
     TransactionType, Validity, Variety,
 };
+use std::fmt::Write as _;
 
 pub type TicketIssue = FormIssue<TicketField>;
 
@@ -23,10 +25,77 @@ pub struct ModifyTarget {
     pub order_id: String,
     pub variety: String,
     pub quantity_editable: bool,
+    pub seen: SeenOrder,
     pub order_type: OrderType,
     /// A modify cannot change these. The review shows them as unchanged.
     pub product: String,
     pub validity: String,
+}
+
+/// The order a ticket modifies, as it was when the ticket last looked.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SeenOrder {
+    pub order_type: String,
+    pub quantity: f64,
+    pub price: f64,
+    pub trigger_price: f64,
+    pub filled: u64,
+}
+
+impl SeenOrder {
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Kite counts whole units, but sends them as f64"
+    )]
+    pub fn of(order: &Order) -> Self {
+        Self {
+            order_type: order.order_type.clone(),
+            quantity: order.quantity,
+            price: order.price,
+            trigger_price: order.trigger_price,
+            filled: order.filled_quantity as u64,
+        }
+    }
+
+    /// The part a modify overwrites. Fills alone do not change it.
+    pub fn terms(&self) -> String {
+        let mut terms = format!("{} {}", self.quantity, self.order_type);
+        if self.price > 0.0 {
+            let _ = write!(terms, " @ {}", self.price);
+        }
+        if self.trigger_price > 0.0 {
+            let _ = write!(terms, " trg {}", self.trigger_price);
+        }
+        terms
+    }
+}
+
+/// What a ticket closes, with the quantity it had when the ticket last looked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClosingRow {
+    /// A short position has a negative quantity.
+    Position {
+        key: PositionKey,
+        quantity: i64,
+    },
+    /// CNC sells the free part and MTF the other one.
+    Holding {
+        key: HoldingKey,
+        free: i64,
+        mtf: i64,
+    },
+    Auction {
+        number: String,
+        quantity: i64,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Closing {
+    pub row: ClosingRow,
+    /// The side that closes it. The other one adds to it.
+    pub side: Side,
 }
 
 const TICKET_VARIETIES: [&str; 3] = ["regular", "iceberg", "co"];
@@ -302,6 +371,7 @@ pub struct TicketState {
     pub iceberg_legs: String,
     /// Where the sent quantity is kept, when it should be.
     pub fno_quantity_key: Option<String>,
+    pub closing: Option<Closing>,
 }
 
 impl TicketState {
@@ -504,11 +574,9 @@ impl TicketState {
     pub fn show_issue(&mut self, issue: TicketIssue) {
         if let Some(field) = issue.field {
             self.focus_field(field);
-        } else if self.is_gtt() {
-            // The latest price applies to the whole GTT. Its error follows the last row.
-            self.viewport.scroll_to_end();
         } else {
-            self.viewport.request_reveal();
+            // It is about the whole ticket, so it follows the last row.
+            self.viewport.scroll_to_end();
         }
         self.issue = Some(issue);
     }
@@ -1764,9 +1832,11 @@ fn order_review(
     );
     push(
         "Qty",
-        params
-            .quantity
-            .map_or_else(|| kept(&state.qty), |qty| qty.to_string()),
+        modify_quantity(
+            params.quantity,
+            &state.qty,
+            modify.map_or(0, |target| target.seen.filled),
+        ),
     );
     if let Some(order_type) = params.order_type {
         push(
@@ -1816,11 +1886,52 @@ fn order_review(
     lines
 }
 
+/// The quantity an order gets, or keeps when the request sends none.
+fn modify_quantity(sent: Option<i64>, kept: &str, filled: u64) -> String {
+    match (sent, filled) {
+        (Some(quantity), 0) => quantity.to_string(),
+        (Some(quantity), _) => {
+            let left = quantity.cast_unsigned().saturating_sub(filled);
+            format!("{quantity} ({filled} filled, {left} left)")
+        }
+        (None, 0) => format!("{kept} (unchanged)"),
+        (None, _) => format!("{kept} (unchanged, {filled} filled)"),
+    }
+}
+
+/// Brings an open modify review up to date with what has filled since.
+pub fn refresh_modify_quantity(review: &mut ConfirmState, kept: &str, filled: u64) {
+    if let PendingAction::Modify { params, .. } = &review.action
+        && let Some((_, value)) = review.lines.iter_mut().find(|(row, _)| row == "Qty")
+    {
+        *value = modify_quantity(params.quantity, kept, filled);
+    }
+}
+
+/// A modify sends the whole new quantity, with what has filled already. At that
+/// quantity or below, nothing is left to fill, which is a cancel.
+pub fn require_above_fill(state: &TicketState) -> Result<(), TicketIssue> {
+    let Some(target) = &state.modify else {
+        return Ok(());
+    };
+    let filled = target.seen.filled;
+    if filled == 0 || !target.quantity_editable || parse_qty(state)? > filled {
+        return Ok(());
+    }
+    Err(FormIssue::at(
+        TicketField::Quantity,
+        format!(
+            "{filled} already filled, so the quantity must be higher. To drop the rest, cancel the order"
+        ),
+    ))
+}
+
 fn build_modify_confirm(
     state: &TicketState,
     target: &ModifyTarget,
 ) -> Result<ConfirmState, TicketIssue> {
     let qty = parse_qty(state)?;
+    require_above_fill(state)?;
     let variety = wire(&target.variety)?;
     let params = changeable_params(state, qty);
     let existing = Existing {

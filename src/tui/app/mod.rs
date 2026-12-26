@@ -67,6 +67,7 @@ use panes::holdings::holding_key;
 use panes::positions::position_key;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::mem::Discriminant;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -351,6 +352,12 @@ pub struct App {
     order_history_seq: u64,
 
     last_postback_refresh: Option<Instant>,
+    /// An order update arrived that no refresh has followed yet.
+    postback_refresh_due: bool,
+    /// The update can change Holdings too.
+    postback_holdings_due: bool,
+    /// When the shown answer for each book was asked for.
+    books_asked_at: HashMap<Discriminant<data::DataEvent>, Instant>,
 
     pub hit: RefCell<ui::HitMap>,
 

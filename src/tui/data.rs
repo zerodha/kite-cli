@@ -206,6 +206,12 @@ pub enum DataEvent {
         asked_at: Instant,
         prices: Vec<(u32, f64)>,
     },
+    /// A book, and when it was asked for. A poll and a refresh can overlap, so
+    /// the older answer may come last.
+    Refreshed {
+        asked_at: Instant,
+        book: Box<DataEvent>,
+    },
     Positions(Result<PositionsData, String>),
     Holdings(Result<Vec<Holding>, String>),
     Auctions(Result<Vec<AuctionHolding>, String>),
@@ -418,7 +424,18 @@ async fn send_priced<T>(
     let result = fetch.await;
     let prices = result.as_ref().map(prices).unwrap_or_default();
     (prices.is_empty() || send(tx, DataEvent::PolledPrices { asked_at, prices }).await)
-        && send(tx, event(result)).await
+        && send_book(tx, asked_at, event(result)).await
+}
+
+async fn send_book(tx: &mpsc::Sender<AppEvent>, asked_at: Instant, book: DataEvent) -> bool {
+    let book = Box::new(book);
+    send(tx, DataEvent::Refreshed { asked_at, book }).await
+}
+
+async fn refresh_orders(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> bool {
+    let asked_at = Instant::now();
+    let result = fetch_orders(&client).await;
+    send_book(&tx, asked_at, DataEvent::Orders(result)).await
 }
 
 async fn refresh_positions(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> bool {
@@ -479,8 +496,7 @@ pub fn spawn_refresh_mf_holdings(client: KiteConnect, tx: mpsc::Sender<AppEvent>
 
 pub fn spawn_refresh_orders(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let result = fetch_orders(&client).await;
-        send(&tx, DataEvent::Orders(result)).await;
+        refresh_orders(client, tx).await;
     })
 }
 
@@ -763,12 +779,7 @@ pub fn spawn_pollers(
     alert_requests: Arc<AtomicU64>,
 ) -> Vec<JoinHandle<()>> {
     vec![
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.orders,
-            |client, tx| async move { send(&tx, DataEvent::Orders(fetch_orders(&client).await)).await },
-        ),
+        poll(client.clone(), tx.clone(), intervals.orders, refresh_orders),
         poll(
             client.clone(),
             tx.clone(),
@@ -1688,6 +1699,7 @@ mod tests {
 
     pub(super) async fn next_event(rx: &mut mpsc::Receiver<AppEvent>) -> DataEvent {
         match rx.recv().await {
+            Some(AppEvent::Data(DataEvent::Refreshed { book, .. })) => *book,
             Some(AppEvent::Data(event)) => event,
             _ => panic!("the task ended without sending a data event"),
         }

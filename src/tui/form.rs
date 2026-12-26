@@ -31,11 +31,25 @@ pub struct FormViewport {
     content: Cell<u16>,
     reveal: Cell<bool>,
     drawn: Cell<bool>,
+    unread: Cell<bool>,
 }
 
 impl FormViewport {
     pub fn set_drawn(&self, drawn: bool) {
         self.drawn.set(drawn);
+        if drawn {
+            self.unread.set(false);
+        }
+    }
+
+    /// Keys already on their way were meant for the form as it was. They have
+    /// to wait until it is drawn again.
+    pub fn mark_unread(&self) {
+        self.unread.set(true);
+    }
+
+    pub fn unread(&self) -> bool {
+        self.unread.get()
     }
 
     pub fn drawn(&self) -> bool {

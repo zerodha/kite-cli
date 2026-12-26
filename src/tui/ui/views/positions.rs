@@ -118,6 +118,9 @@ pub(super) fn positions_summary_spans(
 const POS_SYM_MIN: u16 = 10;
 const POS_SYM_MAX: u16 = 24;
 const POS_PNL_W: u16 = 12;
+const POS_QTY: usize = 2;
+const POS_AVG: usize = 3;
+const POS_LTP: usize = 4;
 /// The P&L column. DAY P&L follows it.
 const POS_PNL: usize = 5;
 
@@ -143,6 +146,31 @@ pub(super) const POS_LABELS: [(&str, bool); 8] = [
     ("CHG%", true),
 ];
 
+fn positions_columns(app: &App, positions: &[Position], sortable: &[usize]) -> Vec<FitCol> {
+    let mut cols = columns::sort_floors(&POS_COLS, &POS_LABELS, sortable);
+    columns::floor_to_quantities(
+        &mut cols,
+        POS_QTY,
+        positions.iter().map(|position| position.quantity),
+    );
+    columns::floor_to_cells(
+        &mut cols,
+        POS_AVG,
+        positions.iter().map(|position| {
+            format::exchange_price(position.average_price, &position.exchange).len()
+        }),
+    );
+    columns::floor_to_cells(
+        &mut cols,
+        POS_LTP,
+        positions.iter().map(|position| {
+            let ltp = app.ltp_or(position.instrument_token, position.last_price);
+            format::exchange_price(ltp, &position.exchange).len()
+        }),
+    );
+    cols
+}
+
 fn position_row(
     app: &App,
     position: &Position,
@@ -152,7 +180,7 @@ fn position_row(
     let live_ltp = app.live_ltp(position.instrument_token);
     let pnl = position_live_pnl(position, live_ltp);
     let day_pnl = position_live_day_pnl(position, live_ltp);
-    let ltp = live_ltp.unwrap_or(position.last_price);
+    let ltp = app.ltp_or(position.instrument_token, position.last_price);
     let chg_pct = crate::tui::data::position_change_pct(position, ltp);
     let closed = position.quantity == 0;
     let qty_style = if closed {
@@ -317,7 +345,7 @@ pub fn draw_positions_pane(
     frame.render_widget(Paragraph::new(summary_line), summary_area);
 
     let targets = positions_sort_targets();
-    let cols = columns::sort_floors(&POS_COLS, &POS_LABELS, &targets.map(|(idx, _)| idx));
+    let cols = positions_columns(app, positions, &targets.map(|(idx, _)| idx));
     let fit = columns::fit_columns(table_budget(table_area.width), 1, &cols);
     let layout = columns::spread(
         &fit,

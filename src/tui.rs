@@ -3,6 +3,7 @@ mod app;
 mod bids;
 mod candles;
 pub(crate) mod data;
+mod downloads;
 mod event;
 mod form;
 pub(crate) mod format;
@@ -26,6 +27,7 @@ mod workspace;
 use crate::app::runtime::Runtime;
 use crate::cli::TuiArgs;
 use crate::tui::app::{App, ToastLevel};
+use crate::tui::downloads::Downloads;
 use crate::tui::event::{AppEvent, SessionChange};
 use crate::tui::login::LoginReason;
 use crate::tui::marketwatch::{WatchId, WatchItem};
@@ -56,18 +58,23 @@ enum SessionExit {
 /// # Errors
 /// Returns an error if login, client setup, terminal setup, or the session fails.
 pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
+    let mut downloads = Downloads::default();
+    let result = run_sessions(rt, &args, &mut downloads).await;
+    downloads.cancel().await;
+    result
+}
+
+async fn run_sessions(rt: &Runtime, args: &TuiArgs, downloads: &mut Downloads) -> Result<()> {
     if let Some(reason) = startup_login_reason(rt) {
-        login::run_login(rt, reason).await?;
+        sign_in(rt, reason, downloads).await?;
     }
 
     let mut results = Vec::new();
     loop {
-        let exit = run_session(rt, &args, &mut results).await?;
+        let exit = run_session(rt, args, downloads, &mut results).await?;
         match exit {
             SessionExit::Quit => return Ok(()),
-            SessionExit::Relogin => {
-                login::run_login(rt, LoginReason::Expired).await?;
-            }
+            SessionExit::Relogin => sign_in(rt, LoginReason::Expired, downloads).await?,
             SessionExit::Logout => {
                 let end = crate::app::logout::end_session(rt).await?;
                 if let Some(warning) = end.warning() {
@@ -78,10 +85,22 @@ pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
                 }
                 return Ok(());
             }
-            SessionExit::SignedOut => login::run_login(rt, LoginReason::SignedOut).await?,
+            SessionExit::SignedOut => sign_in(rt, LoginReason::SignedOut, downloads).await?,
             SessionExit::Restart => {}
         }
     }
+}
+
+/// Shows the sign-in screen, and downloads a missing or stale instrument list behind it.
+async fn sign_in(rt: &Runtime, reason: LoginReason, downloads: &mut Downloads) -> Result<()> {
+    if io::stdin().is_terminal()
+        && crate::instruments::cache_path()
+            .is_some_and(|path| !crate::instruments::cache_is_fresh(&path))
+    {
+        let uuid = rt.app_uuid()?;
+        downloads.start(async move { instruments::load(&uuid).await });
+    }
+    login::run_login(rt, reason).await
 }
 
 /// `results` holds what became of the last changes of one session. The next
@@ -89,6 +108,7 @@ pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
 async fn run_session(
     rt: &Runtime,
     args: &TuiArgs,
+    downloads: &mut Downloads,
     results: &mut Vec<(ToastLevel, String)>,
 ) -> Result<SessionExit> {
     let client = rt.client()?;
@@ -139,6 +159,9 @@ async fn run_session(
         .filter(|saved| in_use.as_ref() == Some(saved));
     let mut tasks =
         spawn_session_tasks(client, ticker_url, events_tx.clone(), &mut app, &settings)?;
+    let uuid = app.uuid.clone();
+    let list = downloads.for_session(async move { instruments::load(&uuid).await });
+    tasks.push(data::spawn_await_instruments(list, events_tx.clone()));
     if let Some(token) = saved {
         tasks.push(event::spawn_session_watch(
             rt.clone(),
@@ -285,9 +308,8 @@ fn spawn_session_tasks(
     app.load_shown_bids();
     tasks.push(data::spawn_refresh_profile(client, events_tx.clone()));
     if settings.update_check.unwrap_or(true) && !update::disabled_by_env() {
-        tasks.push(update::spawn_check(events_tx.clone()));
+        tasks.push(update::spawn_check(events_tx));
     }
-    tasks.push(data::spawn_load_instruments(app.uuid.clone(), events_tx));
 
     Ok(tasks)
 }

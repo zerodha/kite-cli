@@ -2,7 +2,6 @@ use super::super::{App, Modal};
 use super::alert::{AlertFormFocus, AlertFormStage, AlertFormState};
 use crate::tui::data;
 use crate::tui::form::FormIssue;
-use crate::tui::format;
 
 impl App {
     pub(super) fn stage_alert_save(
@@ -53,7 +52,7 @@ impl App {
             state.label(),
             state.attribute.label(),
             state.operator.wire(),
-            format::price(level),
+            crate::tui::alerts::value_text(state.attribute, level, &state.exchange),
         );
         let client = self.client.clone();
         let tx = self.events_tx.clone();
@@ -68,6 +67,7 @@ impl App {
             }
             data::spawn_create_alert(client, tx, request, label, params);
         }
+        self.begin_write();
         Ok(request)
     }
 
@@ -165,6 +165,21 @@ mod tests {
             )),
             "an identical condition must be refused locally"
         );
+    }
+
+    #[tokio::test]
+    async fn the_session_waits_for_a_new_and_an_edited_alert() {
+        for uuid in [None, Some("U".to_string())] {
+            let mut app = test_app();
+            let mut form = alert_form(
+                100,
+                Attribute::LastTradedPrice,
+                Operator::GreaterThanOrEqual,
+            );
+            form.uuid = uuid;
+            assert!(app.submit_alert(&form, 110.0).is_ok());
+            assert!(app.has_writes_in_flight(), "{:?}", form.uuid);
+        }
     }
 
     #[tokio::test]

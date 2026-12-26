@@ -79,8 +79,18 @@ fn position_panel_row(
                 ))
             },
             &|| right_styled(position.quantity.to_string(), qty_style),
-            &|| right_styled(format::price(position.average_price), format::dim()),
-            &|| right_styled(format::price(ltp), Style::default()),
+            &|| {
+                right_styled(
+                    format::exchange_price(position.average_price, &position.exchange),
+                    format::dim(),
+                )
+            },
+            &|| {
+                right_styled(
+                    format::exchange_price(ltp, &position.exchange),
+                    Style::default(),
+                )
+            },
             &|| {
                 if crate::tui::data::position_has_pnl(position) {
                     right_styled(

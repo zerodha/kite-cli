@@ -103,6 +103,8 @@ Rejected orders
 - `kite orders trades` — Lists all executed fills for today.
 - `kite orders trades --order-id <order_id>` — Lists executed fills for a specific order.
 
+Kite's API returns only today's orders and trades. For earlier days, download the tradebook as CSV or XLSX from [Console](https://support.zerodha.com/category/console/reports/articles/where-can-i-see-all-the-trades-i-ve-taken-for-a-particular-period), under **Reports → Tradebook**. One download covers up to 365 days.
+
 ## Place an order
 
 Required flags: `--exchange`, `--tradingsymbol`, `--transaction-type`, `--order-type`, `--quantity`, and `--product`.
@@ -186,6 +188,12 @@ hint: check its status with `kite orders get 151220000000000`
   error: Insufficient funds. Required margin is 95417.84 but available margin is 74251.80. (InputException, HTTP 400)
   ```
   `kite` never automatically retries a rejected write. An order rejected asynchronously by the exchange after submission appears as `REJECTED` in `kite orders list` with its rejection reason.
+- **Holdings not authorised at CDSL** — Accounts without a DDPI or POA must authorise holdings with a CDSL TPIN and OTP before selling them. Kite refuses the order until then:
+  ```text
+  error: 10 shares need to be authorised at CDSL (your demat depository) to sell. Authorise shares and place a fresh sell order. Learn more: https://zrd.sh/cdsl-tpin (InputException, HTTP 428)
+  hint: run `kite tui` and press `a` on Holdings to authorise them, then place the order again
+  ```
+  The TPIN and OTP are entered in your browser, never in `kite`.
 - **Writes with an unknown outcome** — When a confirmed write (`--confirm`) loses its connection, times out, gets a response `kite` cannot read, or fails with a 5xx, its outcome is **unknown**: Kite may have passed the request to the OMS before the failure. With `--json`, the error has `"outcome": "unknown"`. Always inspect `kite orders list`, `kite gtt list`, or `kite portfolio positions` before retrying.
 - **Missing required flags** — Flag validation runs locally before any network request. Missing or invalid arguments print a usage error on `stderr` and exit with code `2`:
   ```text

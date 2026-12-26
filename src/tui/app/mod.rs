@@ -9,6 +9,7 @@ mod alerts;
 mod charts;
 mod dispatch;
 mod events;
+mod instrument_reload;
 mod keys;
 mod marketwatch;
 mod modals;
@@ -53,6 +54,7 @@ use charts::now_epoch;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 #[cfg(test)]
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+use instrument_reload::InstrumentReload;
 use kiteconnect::KiteConnect;
 #[cfg(test)]
 use kiteconnect::ticker::TickerEvent;
@@ -285,6 +287,8 @@ pub struct App {
     pub mf_holdings: Option<Vec<MfHolding>>,
     pub orders: Option<Vec<Order>>,
     pub gtts: Option<Vec<Gtt>>,
+    /// The instrument token of each GTT whose symbol is in the instrument list, by GTT ID.
+    gtt_tokens: HashMap<i64, u32>,
     pub margin_available: Option<f64>,
     pub update_available: Option<crate::app::release::Version>,
 
@@ -296,8 +300,7 @@ pub struct App {
     pub instruments: Option<Arc<InstrumentStore>>,
     pub instruments_error: Option<String>,
 
-    /// Epoch seconds of the last publication the instrument list was loaded for.
-    instrument_master_cutoff: u64,
+    instrument_reload: InstrumentReload,
 
     pub chart_pane: ChartPane,
 
@@ -327,6 +330,11 @@ pub struct App {
     pub help_max_scroll: Cell<u16>,
     pub modals: Vec<Modal>,
     pub pending_action: bool,
+
+    /// Changes sent to the account that have no result yet.
+    writes_in_flight: usize,
+    /// What the event being handled is about, for the messages it shows.
+    toast_source: notifications::ToastSource,
 
     preview_seq: u64,
 

@@ -68,6 +68,8 @@ Source builds without embedded build-time settings require `api_root`, `api_key`
 
 When Kite rejects your user ID, password, or 2FA code, `kite` prints Kite's message, error type (`UserException`, `TwoFAException`, etc.), and HTTP status. Your password and 2FA code are never echoed in error messages.
 
+``error: `api_key` is not trusted (TokenException, HTTP 403)`` means Kite refused the API key, not your password. On a release build, remove `KITE_API_KEY` and the `api_key` in `config.json` if you set them, and sign in again. If you set neither, wait a few minutes and retry.
+
 ## Rate limits
 
 Kite enforces the following rate limits across endpoints:

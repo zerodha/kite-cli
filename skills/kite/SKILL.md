@@ -46,7 +46,7 @@ Sessions expire every day. A failed `doctor` usually means the user must run `ki
 | Option chain around spot (NFO, BFO) | `kite --json options chain NIFTY [--expiry 2026-12-29] [--strikes 5]` |
 | Today's orders | `kite --json orders list [--status OPEN] [--tradingsymbol INFY]` |
 | One order's history | `kite --json orders get <ORDER_ID>` |
-| Trades | `kite --json orders trades [--order-id <ORDER_ID>]` |
+| Today's trades (Kite's API has none from earlier days) | `kite --json orders trades [--order-id <ORDER_ID>]` |
 | Last price | `kite --json market ltp NSE:INFY NSE:TCS` |
 | OHLC + LTP | `kite --json market ohlc NSE:INFY` |
 | Full quote with depth | `kite --json market quote NSE:INFY` |

@@ -40,8 +40,37 @@ pub fn price(value: f64) -> String {
     )
 }
 
+/// How many decimals a price on `exchange` has. CDS and BCD quote to four.
+pub fn price_decimals(exchange: &str) -> usize {
+    if matches!(exchange, "CDS" | "BCD") {
+        4
+    } else {
+        2
+    }
+}
+
+pub fn exchange_price(value: f64, exchange: &str) -> String {
+    if price_decimals(exchange) == 2 {
+        return price(value);
+    }
+    let fixed = format!("{:.4}", value.abs());
+    let (whole, fraction) = fixed.split_once('.').unwrap_or((&fixed, "0000"));
+    let whole = whole
+        .parse::<u64>()
+        .map_or_else(|_| whole.into(), group_indian);
+    let negative = value < 0.0 && fixed != "0.0000";
+    format!("{}{whole}.{fraction}", if negative { "-" } else { "" })
+}
+
 pub fn signed_price(value: f64) -> String {
-    let text = price(value);
+    with_sign(price(value))
+}
+
+pub fn signed_exchange_price(value: f64, exchange: &str) -> String {
+    with_sign(exchange_price(value, exchange))
+}
+
+fn with_sign(text: String) -> String {
     if text.starts_with('-') {
         text
     } else {
@@ -569,9 +598,9 @@ mod tests {
     use super::WallDate;
     use super::{
         compact_amount, compact_qty, contrast_ratio, date_ist, datetime_ist_string, display_width,
-        exchange_session_open, filled_style, fit_cell, fit_money, fit_percent, group_indian, inr,
-        market_phase, pad_or_clip, pad_or_clip_right, price, relative_luminance, signed_price,
-        time_ist, uptime, weekday_ist,
+        exchange_price, exchange_session_open, filled_style, fit_cell, fit_money, fit_percent,
+        group_indian, inr, market_phase, pad_or_clip, pad_or_clip_right, price, relative_luminance,
+        signed_exchange_price, signed_price, time_ist, uptime, weekday_ist,
     };
     use ratatui::buffer::Buffer;
     use ratatui::layout::Rect;
@@ -707,6 +736,22 @@ mod tests {
         assert_eq!(group_indian(1_000), "1,000");
         assert_eq!(group_indian(123_456), "1,23,456");
         assert_eq!(group_indian(12_345_678), "1,23,45,678");
+    }
+
+    #[test]
+    fn exchange_price_shows_four_decimals_only_for_currency() {
+        for exchange in ["CDS", "BCD"] {
+            assert_eq!(exchange_price(83.1225, exchange), "83.1225");
+            assert_eq!(exchange_price(1_234.5, exchange), "1,234.5000");
+            assert_eq!(exchange_price(-0.0025, exchange), "-0.0025");
+            assert_eq!(exchange_price(-0.00001, exchange), "0.0000");
+            assert_eq!(signed_exchange_price(0.0025, exchange), "+0.0025");
+            assert_eq!(signed_exchange_price(-0.0025, exchange), "-0.0025");
+        }
+        for exchange in ["NSE", "NFO", "MCX", "NCO", ""] {
+            assert_eq!(exchange_price(1_523.4, exchange), "1,523.40");
+            assert_eq!(signed_exchange_price(5.0, exchange), "+5.00");
+        }
     }
 
     #[test]

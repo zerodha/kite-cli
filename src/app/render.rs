@@ -402,7 +402,12 @@ impl Doc {
             format!("{} {}", s(value, "method"), s(value, "path")).into(),
         ]);
         let mut fields = Vec::new();
-        for pair in value["query"].as_array().into_iter().flatten() {
+        // A form with a repeated field is a list of pairs too.
+        for pair in [&value["query"], &value["body"]["form"]]
+            .into_iter()
+            .filter_map(Value::as_array)
+            .flatten()
+        {
             if let [key, value] = pair.as_array().map_or(&[][..], Vec::as_slice) {
                 fields.push((clean(&scalar(key)), scalar(value).into()));
             }

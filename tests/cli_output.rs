@@ -1366,6 +1366,49 @@ fn raw_json_dry_runs_keep_types_structure_and_redaction() {
 }
 
 #[test]
+fn a_form_dry_run_shows_every_value_a_confirm_sends() {
+    let setup = Setup::new();
+    let sent = setup.server.mock(|when, then| {
+        when.method(POST)
+            .path("/portfolio/holdings/authorise")
+            .body("isin=INE002A01018&quantity=5&isin=INE009A01021&quantity=7");
+        then.status(200)
+            .json_body(json!({"status":"success","data":{}}));
+    });
+    let mut args = vec!["request", "post", "/portfolio/holdings/authorise"];
+    for field in [
+        "isin=INE002A01018",
+        "quantity=5",
+        "isin=INE009A01021",
+        "quantity=7",
+    ] {
+        args.extend(["--form", field]);
+    }
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let human = setup.run(kite, &args, false);
+    assert_eq!(
+        String::from_utf8(human.stdout).unwrap(),
+        "DRY RUN  nothing was sent to Kite\n\nPOST /portfolio/holdings/authorise\nisin      INE002A01018\nquantity  5\nisin      INE009A01021\nquantity  7\n"
+    );
+    let wire: Value = serde_json::from_slice(&setup.run(kite, &args, true).stdout).unwrap();
+    assert_eq!(
+        wire["body"],
+        json!({"form": [
+            ["isin", "INE002A01018"],
+            ["quantity", "5"],
+            ["isin", "INE009A01021"],
+            ["quantity", "7"],
+        ]})
+    );
+    sent.assert_calls(0);
+
+    args.push("--confirm");
+    let confirmed = setup.run(kite, &args, false);
+    assert_eq!(confirmed.status.code(), Some(0));
+    sent.assert_calls(1);
+}
+
+#[test]
 fn raw_error_envelopes_fail_without_claiming_success() {
     let setup = Setup::new();
     setup.server.mock(|when, then| {

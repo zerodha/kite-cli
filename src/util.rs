@@ -57,8 +57,8 @@ fn is_secret_key(key: &str) -> bool {
             .any(|secret| key.eq_ignore_ascii_case(secret))
 }
 
-fn sanitize_query_for_display(query: Vec<(String, String)>) -> Vec<(String, String)> {
-    query
+fn redact_pairs(pairs: Vec<(String, String)>) -> Vec<(String, String)> {
+    pairs
         .into_iter()
         .map(|(key, value)| {
             let value = if is_secret_key(&key) {
@@ -123,7 +123,7 @@ pub fn dry_run_value(
         "dry_run": true,
         "method": method,
         "path": path_for_display(path),
-        "query": sanitize_query_for_display(query),
+        "query": redact_pairs(query),
         "body": body,
         "next": next,
     })
@@ -411,15 +411,22 @@ pub fn raw_body(args: &crate::cli::RawWriteArgs) -> Result<Body> {
     Ok(Body::None)
 }
 
+/// A form with a repeated field is a list of pairs, like `query`. An object would
+/// keep only the last value.
 #[must_use]
 pub fn body_for_display(body: &Body) -> Value {
     match body {
         Body::Form(form) => {
-            let form: Map<String, Value> = form
+            let pairs = redact_pairs(form.clone());
+            let fields: Map<String, Value> = pairs
                 .iter()
                 .map(|(key, value)| (key.clone(), Value::String(value.clone())))
                 .collect();
-            json!({ "form": form })
+            if fields.len() == pairs.len() {
+                json!({ "form": fields })
+            } else {
+                json!({ "form": pairs })
+            }
         }
         Body::Json(value) => json!({ "json": value }),
         _ => Value::Null,
@@ -1129,6 +1136,28 @@ mod tests {
             assert!(!display.to_string().contains("JSON_SENTINEL"));
             assert!(matches!(request.body(), Body::Json(value) if *value == body));
         }
+    }
+
+    #[test]
+    fn a_dry_run_lists_a_repeated_form_field_and_redacts_every_value() {
+        use kiteconnect::Request;
+        use serde_json::json;
+        let request = Request::post("/x").form([
+            ("isin", "INE002A01018"),
+            ("access_token", "FIRST_SENTINEL"),
+            ("isin", "INE009A01021"),
+            ("access_token", "SECOND_SENTINEL"),
+        ]);
+        let display = super::dry_run_request(&request, "confirm");
+        assert_eq!(
+            display["body"]["form"],
+            json!([
+                ["isin", "INE002A01018"],
+                ["access_token", "<redacted>"],
+                ["isin", "INE009A01021"],
+                ["access_token", "<redacted>"],
+            ])
+        );
     }
 
     #[test]

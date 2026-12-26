@@ -68,7 +68,7 @@ $ kite --json orders place --exchange NSE --tradingsymbol INFY --transaction-typ
 }
 ```
 
-- `body` is `{"form": {...}}` for form-encoded payloads, `{"json": ...}` for JSON payloads, or `null` when there is no request body.
+- `body` is `{"form": {...}}` for form-encoded payloads, `{"json": ...}` for JSON payloads, or `null` when there is no request body. When a form field is repeated, as `kite request post --form` allows, `form` is a list of `[key, value]` pairs in the order they are sent, like `query`.
 - Sensitive values are replaced with `"<redacted>"`, matching human dry-run output.
 - When executed with `--confirm`, the output is Kite's `data` payload (for example, `{"order_id": "151220000000000"}`).
 

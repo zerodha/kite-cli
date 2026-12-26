@@ -164,9 +164,7 @@ pub fn mf_previous_nav(row: &MfHolding) -> Option<f64> {
 }
 
 pub fn mf_day_change_pct(row: &MfHolding) -> Option<f64> {
-    row.close_price
-        .is_some_and(|price| price != 0.0)
-        .then(|| row.day_change_percentage.unwrap_or(0.0))
+    mf_previous_nav(row).map(|previous| (row.last_price - previous) / previous * 100.0)
 }
 
 pub fn order_is_open(row: &Order) -> bool {

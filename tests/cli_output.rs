@@ -354,6 +354,31 @@ fn write_empty_and_error_streams_have_literal_outputs_and_exit_codes() {
 }
 
 #[test]
+fn a_holding_without_a_close_has_the_day_change_of_its_total() {
+    let setup = Setup::new();
+    let mut body: Value = serde_json::from_str(&fixture("holdings.json")).unwrap();
+    body["data"].as_array_mut().unwrap().truncate(1);
+    let row = &mut body["data"][0];
+    row["last_price"] = json!(101.0);
+    row["close_price"] = json!(0);
+    row["day_change"] = json!(1.0);
+    row["day_change_percentage"] = json!(0);
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/portfolio/holdings");
+        then.status(200).json_body(body);
+    });
+    let args = ["portfolio", "holdings"];
+    let output = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+    let text = String::from_utf8(output.stdout).unwrap();
+    let day_changes: Vec<_> = text
+        .lines()
+        .filter(|line| line.starts_with("NSE:") || line.starts_with("Total"))
+        .map(|line| line.split_whitespace().last().unwrap())
+        .collect();
+    assert_eq!(day_changes, ["+1.00%", "+1.00%"], "{text}");
+}
+
+#[test]
 fn autoslice_orders_list_each_slice_and_flag_failed_ones() {
     let failed = fixture("autoslice_response.json");
     let mut placed: Value = serde_json::from_str(&failed).unwrap();

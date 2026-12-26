@@ -1442,11 +1442,16 @@ mod tests {
     }
 
     #[test]
-    fn mf_day_change_defaults_to_zero_when_percentage_is_absent() {
-        let mut holding = crate::tui::data::test_models::mf();
-        holding.close_price = Some(84.0);
-        holding.day_change_percentage = None;
-        assert_eq!(super::mf_day_change_pct(&holding), Some(0.0));
+    fn a_funds_day_change_agrees_with_its_total() {
+        for (close, day_change, expected) in [
+            (100.0, 2.0, Some(2.0)),
+            (0.0, 2.0, Some(2.0)),
+            (0.0, 0.0, None),
+        ] {
+            let fund = mf(10.0, 80.0, 102.0, close, day_change);
+            assert_eq!(super::mf_day_change_pct(&fund), expected);
+            assert_eq!(mf_totals(&[fund]).day_pct(), expected);
+        }
     }
 
     #[test]

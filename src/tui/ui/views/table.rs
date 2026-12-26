@@ -330,14 +330,13 @@ mod width_render_tests {
         fund.quantity = 1.0;
         fund.average_price = 10.0;
         fund.last_price = 4_010.0;
-        fund.close_price = Some(100.0);
-        fund.day_change_percentage = Some(-12_350.0);
+        fund.close_price = Some(25.0);
         app.mf_holdings = Some(vec![fund]);
 
         let rows = rows_at(140, &app, draw_mf);
         let row = rows.iter().find(|row| row.contains("OLDFUND")).unwrap();
         assert!(row.contains(" +40000% "), "{row:?}");
-        assert!(row.contains(" -12350%"), "{row:?}");
+        assert!(row.contains(" +15940%"), "{row:?}");
     }
 
     #[test]

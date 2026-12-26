@@ -575,3 +575,53 @@ async fn a_rejected_autoslice_slice_is_reported() {
         place.assert_calls_async(1).await;
     }
 }
+
+#[tokio::test]
+async fn an_order_that_kite_takes_only_as_amo_says_so() {
+    let server = httpmock::MockServer::start_async().await;
+    let regular = server
+        .mock_async(|when, then| {
+            when.method(httpmock::Method::POST).path("/orders/regular");
+            then.status(400).json_body(serde_json::json!({
+                "status": "error",
+                "error_type": "InputException",
+                "message": "Markets are closed.",
+                "data": { "hints": ["switch_to_amo"] },
+            }));
+        })
+        .await;
+    let amo = server
+        .mock_async(|when, then| {
+            when.method(httpmock::Method::POST).path("/orders/amo");
+            then.status(200).json_body(serde_json::json!({
+                "status": "success",
+                "data": { "order_id": "151220000000000" },
+            }));
+        })
+        .await;
+    let (mut app, mut events) = mock_app(&server);
+    app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
+    open_and_review(&mut app, "NSE", "INFY", 408_065, |state| {
+        state.qty = "1".to_string();
+        state.price = "1500".to_string();
+    });
+    app.on_key(char_key('y'));
+    loop {
+        let event = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
+            .await
+            .expect("the order reply arrives")
+            .expect("the event channel is open");
+        if matches!(event, AppEvent::Data(DataEvent::OrderPlaced(_))) {
+            app.on_event(event);
+            break;
+        }
+    }
+
+    let toast = app.toasts().back().expect("a toast");
+    assert_eq!(
+        (toast.level, toast.text.as_str()),
+        (ToastLevel::Success, "order placed as AMO: 151220000000000")
+    );
+    regular.assert_calls_async(1).await;
+    amo.assert_calls_async(1).await;
+}

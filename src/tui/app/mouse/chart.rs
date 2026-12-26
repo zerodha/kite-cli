@@ -159,6 +159,23 @@ mod chart_pointer_tests {
     }
 
     #[test]
+    fn a_move_is_idle_only_when_no_chart_gains_or_loses_the_pointer() {
+        let mut app = app_with_chart();
+        draw(&app);
+        let (column, row) = slot_point(&chart_hit(&app), 3);
+
+        assert!(app.is_idle_move(moved(0, 0)));
+        assert!(!app.is_idle_move(clicked(0, 0)));
+        assert!(!app.is_idle_move(moved(column, row)), "onto a candle");
+
+        app.on_mouse(moved(column, row));
+        assert!(!app.is_idle_move(moved(0, 0)), "off the chart");
+
+        app.on_mouse(moved(0, 0));
+        assert!(app.is_idle_move(moved(1, 0)));
+    }
+
+    #[test]
     fn a_plot_recorded_by_another_instance_inspects_nothing_here() {
         let mut app = app_with_chart();
         draw(&app);

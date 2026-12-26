@@ -8,6 +8,14 @@ use crate::tui::workspace::PaneId;
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
 impl App {
+    /// A pointer move that leaves the screen as it is, so it needs no new frame.
+    pub fn is_idle_move(&self, mouse: MouseEvent) -> bool {
+        mouse.kind == MouseEventKind::Moved
+            && self.drag_split.is_none()
+            && !self.has_chart_hover()
+            && self.chart_pointer(mouse.column, mouse.row).is_none()
+    }
+
     pub(in crate::tui::app) fn on_mouse(&mut self, mouse: MouseEvent) {
         match mouse.kind {
             MouseEventKind::ScrollUp => self.on_scroll(mouse.column, mouse.row, -1),

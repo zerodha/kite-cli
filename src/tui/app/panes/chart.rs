@@ -117,6 +117,17 @@ impl App {
         }
     }
 
+    pub(in crate::tui::app) fn has_chart_hover(&self) -> bool {
+        [
+            &self.chart_pane,
+            &self.trading_chart,
+            &self.derivatives_chart,
+            &self.derivatives_leg,
+        ]
+        .iter()
+        .any(|chart| chart.hover().is_some())
+    }
+
     fn charts_mut(&mut self) -> [&mut ChartPane; 4] {
         [
             &mut self.chart_pane,

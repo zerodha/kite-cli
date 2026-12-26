@@ -249,7 +249,7 @@ With `--confirm`:
   Trigger ID  123
 ```
 
-- **`--type`** — Supports `single` (default for `gtt place`), `two-leg`, `trailing-single`, or `trailing-two-leg`.
+- **`--type`** — Supports `single` (default for `gtt place`), `two-leg`, `trailing-single`, or `trailing-two-leg`. A two-leg GTT on NSE or BSE can only sell; `BUY` legs are for F&O contracts.
 - **Legs** — `single` and `trailing-single` need one value in `trigger_values` and one order. `two-leg` and `trailing-two-leg` need two of each.
 - **Trailing GTTs** — Require `--trailing-points <points>`, unless `trailing_points` is already present in the condition JSON.
 - **Modifying a GTT (`kite gtt modify --trigger-id <id>`)** — Accepts the same condition and order flags as `gtt place`. When `--type` is omitted, `gtt modify` reads the existing GTT from Kite (including during a dry run, which therefore requires a session) to preserve its stored trigger type. Pass `--type` to change the trigger type explicitly.

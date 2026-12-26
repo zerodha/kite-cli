@@ -2030,12 +2030,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn regular_order_does_not_retry_after_transport_failure() {
+    async fn regular_order_does_not_follow_or_retry_a_redirect() {
         let server = MockServer::start();
+        let other = MockServer::start();
+        let followed = other.mock(|when, then| {
+            when.any_request();
+            then.status(200)
+                .header("content-type", "application/json")
+                .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
+        });
         let regular = server.mock(|when, then| {
             when.method(POST).path("/orders/regular");
             then.status(307)
-                .header("location", "http://127.0.0.1:1/orders/regular");
+                .header("location", other.url("/orders/regular"));
         });
         let amo = server.mock(|when, then| {
             when.method(POST).path("/orders/amo");
@@ -2050,9 +2057,38 @@ mod tests {
             OrderParams::new(),
         )
         .await
-        .expect_err("transport failure must propagate");
+        .expect_err("a redirect must be an error");
 
-        assert!(err.to_string().contains("request failed"));
+        assert!(crate::app::errors::write_outcome_unknown(&err), "{err:?}");
+        regular.assert_calls(1);
+        followed.assert_calls(0);
+        amo.assert_calls(0);
+    }
+
+    #[tokio::test]
+    async fn regular_order_does_not_retry_after_transport_failure() {
+        let server = MockServer::start();
+        let regular = server.mock(|when, then| {
+            when.method(POST).path("/orders/regular");
+            then.status(200).delay(Duration::from_secs(2));
+        });
+        let amo = server.mock(|when, then| {
+            when.method(POST).path("/orders/amo");
+            then.status(200)
+                .header("content-type", "application/json")
+                .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
+        });
+        let client = KiteConnect::builder("key")
+            .base_url(server.base_url())
+            .timeout(Duration::from_millis(300))
+            .build()
+            .unwrap();
+
+        let err = place_with_amo_fallback(&client, Variety::Regular, OrderParams::new())
+            .await
+            .expect_err("a timeout must propagate");
+
+        assert!(matches!(err, Error::Transport(_)), "{err:?}");
         regular.assert_calls(1);
         amo.assert_calls(0);
     }

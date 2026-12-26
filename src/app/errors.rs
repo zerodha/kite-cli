@@ -49,15 +49,16 @@ impl std::fmt::Display for OutcomeUnknown {
 
 /// Whether a failed write may still have been applied.
 ///
-/// An error Kite answers below 500 is a refusal. After a 5xx, a response that
-/// does not decode, or no response, the request may have reached the OMS, so
-/// Kite advises checking the order book before retrying. The status decides,
+/// An error Kite answers below 500 is a refusal. After a 5xx, a redirect, a
+/// response that does not decode, or no response, the request may have reached
+/// the OMS, so Kite advises checking the order book before retrying. The status decides,
 /// not the error type: Kite sends `NetworkException` both for a rate limit
 /// (429) and when it cannot reach the OMS (503).
 #[must_use]
 pub fn write_outcome_unknown(error: &Error) -> bool {
     match error {
-        Error::Api(ApiError { status, .. }) | Error::Http { status, .. } => *status >= 500,
+        Error::Api(ApiError { status, .. }) => *status >= 500,
+        Error::Http { status, .. } => !(400..500).contains(status),
         Error::Transport(_) | Error::Decode { .. } => true,
         _ => false,
     }
@@ -329,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_5xx_or_no_readable_answer_leaves_a_write_unknown() {
+    fn only_a_5xx_a_redirect_or_no_readable_answer_leaves_a_write_unknown() {
         use kiteconnect::Error;
         use kiteconnect::error::{ApiError, ErrorKind};
         let api = |kind, status| Error::Api(ApiError::new(kind, "message", status, None));
@@ -359,6 +360,8 @@ mod tests {
             (api(ErrorKind::Data, 502), true),
             (api(ErrorKind::Network, 503), true),
             (http(502), true),
+            (http(302), true),
+            (http(307), true),
             (decode, true),
             (Error::Transport("connection reset".into()), true),
         ];

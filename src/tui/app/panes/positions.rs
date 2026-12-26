@@ -5,7 +5,7 @@ use crate::tui::app::modals::products::allowed_products;
 use crate::tui::data::{Position, position_has_pnl, position_live_pnl};
 use crate::tui::pane_state::{self, PositionKey};
 use crate::tui::settings;
-use crate::tui::ticket::PositionConversionState;
+use crate::tui::ticket::{Closing, ClosingRow, PositionConversionState};
 use crate::tui::workspace::PaneId;
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -45,6 +45,14 @@ pub(in crate::tui::app) fn position_key(position: &Position) -> PositionKey {
         exchange: position.exchange.clone(),
         symbol: position.tradingsymbol.clone(),
         product: position.product.clone(),
+    }
+}
+
+fn closing_side(position: &Position) -> Side {
+    if position.quantity > 0 {
+        Side::Sell
+    } else {
+        Side::Buy
     }
 }
 
@@ -298,14 +306,7 @@ impl App {
             KeyCode::Char('x') if position.quantity == 0 => {
                 self.toast(ToastLevel::Info, "this position is already closed");
             }
-            KeyCode::Char('x') => {
-                let side = if position.quantity > 0 {
-                    Side::Sell
-                } else {
-                    Side::Buy
-                };
-                self.open_position_ticket(side, position);
-            }
+            KeyCode::Char('x') => self.open_position_ticket(closing_side(&position), position),
             _ => {}
         }
     }
@@ -325,6 +326,12 @@ impl App {
             );
             return;
         }
+        let closes = position.quantity != 0 && side == closing_side(&position);
+        let closing = Closing {
+            row: ClosingRow::Position(position_key(&position)),
+            side,
+            quantity: position.quantity,
+        };
         self.open_ticket(
             side,
             position.exchange,
@@ -333,6 +340,9 @@ impl App {
             position.quantity.abs(),
             Some(&position.product),
         );
+        if closes && let Some(Modal::Ticket(state)) = self.modals.last_mut() {
+            state.closing = Some(closing);
+        }
     }
 
     pub fn positions_order_in(&self, pane: PaneId) -> Vec<usize> {

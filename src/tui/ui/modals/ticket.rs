@@ -542,6 +542,7 @@ mod render_tests {
             variety: 0,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
+            closing: None,
         }
     }
 
@@ -580,6 +581,7 @@ mod render_tests {
             variety: 0,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
+            closing: None,
         }
     }
 
@@ -708,6 +710,7 @@ mod render_tests {
             order_id: "241010000123456".to_string(),
             variety: "regular".to_string(),
             quantity_editable: true,
+            filled: 0,
             order_type: kiteconnect::OrderType::Limit,
             product: "CNC".to_string(),
             validity: "DAY".to_string(),

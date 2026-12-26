@@ -1,7 +1,13 @@
+use super::super::panes::holdings::{holding_key, holding_sell_quantity};
+use super::super::panes::positions::position_key;
 use super::super::{App, Modal};
+use super::ticket_seed::filled_quantity;
 use crate::tui::data;
-use crate::tui::form::ControlIntent;
-use crate::tui::ticket::{GttSeed, TicketState, build_confirm, gtt_default_trigger_percent};
+use crate::tui::form::{ControlIntent, FormIssue};
+use crate::tui::ticket::{
+    ClosingRow, GttSeed, TicketField, TicketIssue, TicketState, build_confirm,
+    gtt_default_trigger_percent, require_above_fill,
+};
 use crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
@@ -27,11 +33,66 @@ impl App {
         }
     }
 
+    /// Compares a ticket with the order it changes, or with the position or
+    /// holding it closes, as the last refresh left them. Its quantity comes
+    /// from there, so once that has moved the ticket has to be read again.
+    pub(super) fn check_ticket_source(&self, state: &mut TicketState) -> Result<(), TicketIssue> {
+        if let Some(target) = &mut state.modify
+            && let Some(order) = self
+                .orders
+                .iter()
+                .flatten()
+                .find(|order| order.order_id == target.order_id)
+        {
+            target.filled = filled_quantity(order);
+        }
+        require_above_fill(state)?;
+
+        let side = state.side;
+        let Some(closing) = state
+            .closing
+            .as_mut()
+            .filter(|closing| closing.side == side)
+        else {
+            return Ok(());
+        };
+        let (held, now) = match &closing.row {
+            ClosingRow::Position(key) => (
+                "position",
+                self.positions.as_ref().map(|positions| {
+                    let row = positions.net.iter().find(|row| position_key(row) == *key);
+                    row.map_or(0, |row| row.quantity)
+                }),
+            ),
+            ClosingRow::Holding { key, mtf } => (
+                "holding",
+                self.holdings.as_ref().map(|holdings| {
+                    let row = holdings.iter().find(|row| holding_key(row) == *key);
+                    row.map_or(0, |row| holding_sell_quantity(row, *mtf))
+                }),
+            ),
+        };
+        let before = closing.quantity;
+        let Some(now) = now.filter(|now| *now != before) else {
+            return Ok(());
+        };
+        closing.quantity = now;
+        Err(FormIssue::at(
+            TicketField::Quantity,
+            format!("the {held} went from {before} to {now}. Check the quantity and review again"),
+        ))
+    }
+
     pub(in crate::tui::app) fn key_ticket(&mut self, key: KeyEvent, mut state: Box<TicketState>) {
         match key.code {
             KeyCode::Esc => return,
             KeyCode::Enter => {
                 if state.is_gtt() && self.auth_expired() {
+                    self.modals.push(Modal::Ticket(state));
+                    return;
+                }
+                if let Err(issue) = self.check_ticket_source(&mut state) {
+                    state.show_issue(issue);
                     self.modals.push(Modal::Ticket(state));
                     return;
                 }
@@ -488,6 +549,146 @@ mod tests {
         assert_eq!(state.qty, "7");
     }
 
+    fn hold(app: &mut App, quantity: i64) {
+        app.on_data(DataEvent::Positions(Ok({
+            let mut row = crate::tui::data::test_models::positions();
+            row.net = vec![position("INFY", 1, quantity, 0.0, 100.0, 100.0)];
+            row
+        })));
+    }
+
+    fn exit_ticket(quantity: i64) -> App {
+        let mut app = listed_app();
+        hold(&mut app, quantity);
+        app.set_pane(PaneId::PortfolioPositions);
+        app.set_selection(0);
+        app.on_key(char_key('x'));
+        edit_ticket(&mut app, |state| state.price = "100".to_string());
+        app
+    }
+
+    fn enter(app: &mut App) {
+        render(app, W, H);
+        app.on_key(char_key_code(KeyCode::Enter));
+    }
+
+    /// The message on the open ticket, or `None` when a review is on top.
+    fn ticket_issue(app: &App) -> Option<String> {
+        match app.modals.last() {
+            Some(Modal::Ticket(state)) => state.issue.as_ref().map(|issue| issue.message.clone()),
+            _ => None,
+        }
+    }
+
+    #[tokio::test]
+    async fn an_exit_is_reviewed_again_when_the_position_has_moved() {
+        for (held, now) in [(10, 4), (10, 0), (10, -4), (-10, 0), (-10, -4)] {
+            let moved = format!(
+                "the position went from {held} to {now}. Check the quantity and review again"
+            );
+
+            let mut app = exit_ticket(held);
+            enter(&mut app);
+            hold(&mut app, now);
+            enter(&mut app);
+            assert!(
+                !app.pending_action,
+                "{held} to {now}: the old review was sent"
+            );
+            assert_eq!(ticket_issue(&app).as_deref(), Some(moved.as_str()));
+            assert_eq!(open_ticket_state(&app).qty, "10", "an edit is kept");
+            enter(&mut app);
+            assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
+            enter(&mut app);
+            assert!(app.pending_action, "the fresh review can be sent");
+
+            let mut app = exit_ticket(held);
+            hold(&mut app, now);
+            enter(&mut app);
+            assert_eq!(ticket_issue(&app).as_deref(), Some(moved.as_str()));
+        }
+
+        let mut app = exit_ticket(10);
+        enter(&mut app);
+        hold(&mut app, 10);
+        enter(&mut app);
+        assert!(
+            app.pending_action,
+            "a refresh that changes nothing is ignored"
+        );
+
+        let mut app = exit_ticket(10);
+        edit_ticket(&mut app, |state| state.side = Side::Buy);
+        hold(&mut app, 4);
+        enter(&mut app);
+        assert!(
+            matches!(app.modals.last(), Some(Modal::Confirm(_))),
+            "an order that adds to the position does not depend on its size"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_holding_sold_elsewhere_stops_an_open_sell() {
+        let mut app = listed_app();
+        let held = |quantity| {
+            DataEvent::Holdings(Ok(vec![holding("INFY", 1, 100.0, 110.0, 100.0, quantity)]))
+        };
+        app.on_data(held(7));
+        app.set_pane(PaneId::PortfolioHoldings);
+        app.on_key(char_key('s'));
+        edit_ticket(&mut app, |state| state.price = "100".to_string());
+        enter(&mut app);
+        app.on_data(held(2));
+        enter(&mut app);
+        assert!(!app.pending_action);
+        assert_eq!(
+            ticket_issue(&app).as_deref(),
+            Some("the holding went from 7 to 2. Check the quantity and review again")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_modify_cannot_go_to_what_has_already_filled() {
+        let order = |filled: f64| {
+            let mut order = sample_order("OPEN");
+            order.quantity = 10.0;
+            order.filled_quantity = filled;
+            order.pending_quantity = 10.0 - filled;
+            order
+        };
+        let modify = |filled: f64, quantity: &str| {
+            let mut app = listed_app();
+            app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
+            app.on_data(DataEvent::Orders(Ok(vec![order(filled)])));
+            app.open_modify_ticket(&order(filled));
+            edit_ticket(&mut app, |state| state.qty = quantity.to_string());
+            enter(&mut app);
+            app
+        };
+        for quantity in ["7", "8"] {
+            let app = modify(8.0, quantity);
+            let issue = ticket_issue(&app).expect("the ticket says why");
+            assert!(issue.starts_with("8 already filled"), "{issue}");
+        }
+        let app = modify(8.0, "9");
+        let Some(Modal::Confirm(review)) = app.modals.last() else {
+            panic!("one share is left to fill");
+        };
+        assert!(
+            review
+                .lines
+                .contains(&("Qty".to_string(), "9 (8 filled, 1 left)".to_string())),
+            "{:?}",
+            review.lines
+        );
+
+        let mut app = modify(8.0, "9");
+        app.on_data(DataEvent::Orders(Ok(vec![order(9.0)])));
+        enter(&mut app);
+        assert!(!app.pending_action, "the order filled during the review");
+        assert!(ticket_issue(&app).unwrap().starts_with("9 already filled"));
+    }
+
     #[tokio::test]
     async fn ticket_prefs_fno_does_not_leak_to_equity() {
         let mut app = strikes_app();
@@ -561,6 +762,7 @@ mod tests {
                 order_id: "OID1".to_string(),
                 variety: "regular".to_string(),
                 quantity_editable: true,
+                filled: 0,
                 order_type: OrderType::Limit,
                 product: "CNC".to_string(),
                 validity: "DAY".to_string(),

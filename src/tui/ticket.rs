@@ -6,6 +6,7 @@ use crate::tui::app::{
 };
 use crate::tui::data::{CancelOrderTarget, MarginPreview, Position};
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
+use crate::tui::pane_state::{HoldingKey, PositionKey};
 use crate::util::wire_value;
 use crossterm::event::KeyCode;
 use kiteconnect::{
@@ -23,10 +24,28 @@ pub struct ModifyTarget {
     pub order_id: String,
     pub variety: String,
     pub quantity_editable: bool,
+    /// How much of the order had filled when the ticket last looked.
+    pub filled: u64,
     pub order_type: OrderType,
     /// A modify cannot change these. The review shows them as unchanged.
     pub product: String,
     pub validity: String,
+}
+
+/// The position or holding a ticket closes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClosingRow {
+    Position(PositionKey),
+    Holding { key: HoldingKey, mtf: bool },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Closing {
+    pub row: ClosingRow,
+    /// The side that closes it. The other one adds to it.
+    pub side: Side,
+    /// What it held when the ticket last looked. A short position is negative.
+    pub quantity: i64,
 }
 
 const TICKET_VARIETIES: [&str; 3] = ["regular", "iceberg", "co"];
@@ -300,6 +319,7 @@ pub struct TicketState {
     pub iceberg_legs: String,
     /// Where the sent quantity is kept, when it should be.
     pub fno_quantity_key: Option<String>,
+    pub closing: Option<Closing>,
 }
 
 impl TicketState {
@@ -1820,9 +1840,14 @@ fn order_review(
     );
     push(
         "Qty",
-        params
-            .quantity
-            .map_or_else(|| kept(&state.qty), |qty| qty.to_string()),
+        match (params.quantity, modify) {
+            (Some(qty), Some(target)) if target.filled > 0 => {
+                let left = qty.cast_unsigned().saturating_sub(target.filled);
+                format!("{qty} ({} filled, {left} left)", target.filled)
+            }
+            (Some(qty), _) => qty.to_string(),
+            (None, _) => kept(&state.qty),
+        },
     );
     if let Some(order_type) = params.order_type {
         push(
@@ -1872,11 +1897,30 @@ fn order_review(
     lines
 }
 
+/// A modify sends the whole new quantity, with what has filled already. At that
+/// quantity or below, nothing is left to fill, which is a cancel.
+pub fn require_above_fill(state: &TicketState) -> Result<(), TicketIssue> {
+    let Some(target) = state.modify.as_ref().filter(|target| target.filled > 0) else {
+        return Ok(());
+    };
+    if !target.quantity_editable || parse_qty(state)? > target.filled {
+        return Ok(());
+    }
+    Err(FormIssue::at(
+        TicketField::Quantity,
+        format!(
+            "{} already filled, so the quantity must be higher. To drop the rest, cancel the order",
+            target.filled
+        ),
+    ))
+}
+
 fn build_modify_confirm(
     state: &TicketState,
     target: &ModifyTarget,
 ) -> Result<ConfirmState, TicketIssue> {
     let qty = parse_qty(state)?;
+    require_above_fill(state)?;
     let variety = wire(&target.variety)?;
     let params = changeable_params(state, qty);
     let existing = Existing {

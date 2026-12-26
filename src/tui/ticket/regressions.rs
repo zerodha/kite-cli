@@ -186,6 +186,7 @@ fn a_cover_leg_modify_keeps_its_parent_id_in_the_wire_request() {
         order_id: "child".into(),
         variety: "co".into(),
         quantity_editable: false,
+        filled: 0,
         order_type: OrderType::Limit,
         product: "CNC".to_string(),
         validity: "DAY".to_string(),

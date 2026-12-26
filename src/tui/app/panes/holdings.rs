@@ -3,7 +3,7 @@ use super::Book;
 use crate::tui::data::{self, Holding};
 
 use crate::tui::pane_state::{self, HoldingKey};
-use crate::tui::ticket::{ConfirmState, PendingAction};
+use crate::tui::ticket::{Closing, ClosingRow, ConfirmState, PendingAction};
 use crate::tui::workspace::PaneId;
 use crossterm::event::{KeyCode, KeyEvent};
 use std::borrow::Cow;
@@ -52,6 +52,15 @@ pub(in crate::tui::app) fn holding_key(holding: &Holding) -> HoldingKey {
     HoldingKey {
         exchange: holding.exchange.clone(),
         symbol: holding.tradingsymbol.clone(),
+    }
+}
+
+/// What a SELL from Holdings can sell of the row, from its MTF part or the rest.
+pub(in crate::tui::app) fn holding_sell_quantity(holding: &Holding, mtf: bool) -> i64 {
+    if mtf {
+        holding.mtf.as_ref().map_or(0, |mtf| mtf.quantity)
+    } else {
+        data::holding_free_quantity(holding)
     }
 }
 
@@ -200,11 +209,7 @@ impl App {
         let mtf = self.holdings_mtf
             || free_quantity == 0 && holding.mtf.as_ref().is_some_and(|mtf| mtf.quantity > 0);
         let product = if mtf { "MTF" } else { "CNC" };
-        let sell_quantity = if mtf {
-            holding.mtf.as_ref().map_or(0, |mtf| mtf.quantity)
-        } else {
-            free_quantity
-        };
+        let sell_quantity = holding_sell_quantity(&holding, mtf);
         match key.code {
             KeyCode::Char('b' | 's') => {
                 let side = if key.code == KeyCode::Char('b') {
@@ -213,6 +218,14 @@ impl App {
                     Side::Sell
                 };
                 let quantity = if side == Side::Sell { sell_quantity } else { 0 };
+                let closing = (side == Side::Sell).then(|| Closing {
+                    row: ClosingRow::Holding {
+                        key: holding_key(&holding),
+                        mtf,
+                    },
+                    side,
+                    quantity,
+                });
                 self.open_ticket(
                     side,
                     holding.exchange,
@@ -221,6 +234,9 @@ impl App {
                     quantity,
                     Some(product),
                 );
+                if let Some(Modal::Ticket(state)) = self.modals.last_mut() {
+                    state.closing = closing;
+                }
             }
             KeyCode::Char('g') => {
                 let quantity = sell_quantity;

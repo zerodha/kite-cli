@@ -11,6 +11,15 @@ use crate::tui::ticket::{
 };
 use kiteconnect::OrderType;
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "Kite counts whole units, but sends them as f64"
+)]
+pub(super) fn filled_quantity(order: &Order) -> u64 {
+    order.filled_quantity as u64
+}
+
 impl App {
     pub(in crate::tui::app) fn contract_segment(&self, token: u32) -> &str {
         self.instruments
@@ -166,6 +175,7 @@ impl App {
             variety: 0,
             iceberg_legs: "2".to_string(),
             fno_quantity_key,
+            closing: None,
         })));
     }
 
@@ -251,6 +261,7 @@ impl App {
             variety: 0,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
+            closing: None,
         })));
     }
 
@@ -289,6 +300,7 @@ impl App {
                 order_id: order.order_id.clone(),
                 variety,
                 quantity_editable,
+                filled: filled_quantity(order),
                 order_type,
                 product: order.product.clone(),
                 validity: validity_label(&order.validity, order.validity_ttl),
@@ -329,6 +341,7 @@ impl App {
             variety: 0,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
+            closing: None,
         })));
     }
 
@@ -425,6 +438,7 @@ impl App {
             variety: 0,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
+            closing: None,
         })));
         self.sync_subscriptions();
     }

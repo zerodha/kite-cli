@@ -44,6 +44,7 @@ impl App {
                 self.tick_candles();
                 self.pump_watch_read();
                 self.recenter_chain();
+                self.ensure_circuits();
                 if self.instrument_reload.start_if_due(now_epoch()) {
                     data::spawn_load_instruments(self.uuid.clone(), self.events_tx.clone());
                 }
@@ -67,14 +68,7 @@ impl App {
     )]
     pub(in crate::tui::app) fn on_data(&mut self, event: DataEvent) {
         match event {
-            DataEvent::Circuits { token, result } => match result {
-                Ok(limits) => {
-                    self.circuits_inflight.remove(&token);
-                    self.circuits.insert(token, limits);
-                }
-
-                Err(err) => self.handle_data_error(err),
-            },
+            DataEvent::Circuits { tokens, result } => self.on_circuits(&tokens, result),
             DataEvent::Positions(Ok(positions)) => {
                 self.positions = Some(positions);
                 self.regroup_positions();
@@ -649,37 +643,31 @@ mod tests {
     }
 
     #[test]
-    fn rest_quote_caches_circuits_on_success_and_retries_failures_after_reconnect() {
+    fn a_circuits_reply_clears_its_tokens_and_a_reconnect_ends_the_backoff() {
         let mut app = test_app();
-        app.circuits_inflight.insert(408_065);
+        app.circuits_inflight.extend([408_065, 999, 1000]);
         app.on_event(AppEvent::Data(DataEvent::Circuits {
-            token: 408_065,
-            result: Ok(Some((100.0, 200.0))),
-        }));
-        assert_eq!(app.circuits.get(&408_065), Some(&Some((100.0, 200.0))));
-        assert!(
-            !app.circuits_inflight.contains(&408_065),
-            "token must be cleared from the inflight set once its fetch lands"
-        );
-
-        app.circuits_inflight.insert(999);
-        app.on_event(AppEvent::Data(DataEvent::Circuits {
-            token: 999,
-            result: Ok(None),
-        }));
-        assert_eq!(app.circuits.get(&999), Some(&None));
-        assert!(!app.circuits_inflight.contains(&999));
-        app.circuits_inflight.insert(1000);
-        app.on_event(AppEvent::Data(DataEvent::Circuits {
-            token: 1000,
+            tokens: vec![1000],
             result: Err("quote request failed".into()),
         }));
         assert!(!app.circuits.contains_key(&1000), "a failure is not cached");
-        assert!(app.circuits_inflight.contains(&1000));
+        assert!(!app.circuits_inflight.contains(&1000));
+        assert_eq!(app.circuit_failures, 1);
+
         app.on_event(AppEvent::Ws(TickerEvent::Connected));
-        assert!(
-            app.circuits_inflight.is_empty(),
-            "a reconnect clears failed fetches so they are retried"
+        assert_eq!(app.circuit_failures, 0);
+        assert_eq!(
+            app.circuits_inflight.len(),
+            2,
+            "a reconnect does not repeat a request that is still out"
         );
+
+        app.on_event(AppEvent::Data(DataEvent::Circuits {
+            tokens: vec![408_065, 999],
+            result: Ok([(408_065, (100.0, 200.0))].into()),
+        }));
+        assert_eq!(app.circuits.get(&408_065), Some(&Some((100.0, 200.0))));
+        assert_eq!(app.circuits.get(&999), Some(&None), "not in the reply");
+        assert!(app.circuits_inflight.is_empty());
     }
 }

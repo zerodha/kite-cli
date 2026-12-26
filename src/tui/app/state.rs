@@ -118,6 +118,8 @@ impl App {
             candles: CandleStore::default(),
             circuits: HashMap::new(),
             circuits_inflight: HashSet::new(),
+            circuits_at: None,
+            circuit_failures: 0,
             candle_requests: CandleRequests::default(),
             recent_legs: Vec::new(),
             leg_visible: false,

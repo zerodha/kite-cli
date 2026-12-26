@@ -850,6 +850,48 @@ mod marketwatch_tests {
     }
 
     #[tokio::test]
+    async fn keys_act_on_the_kept_row_after_the_read_moves_it() {
+        let server = MockServer::start();
+        let detail = server.mock(|when, then| {
+            when.method(GET).path("/api/marketwatch/W1/items");
+            then.status(200).body(
+                json!({"status": "success", "data": detail_body(json!([
+                    row("ITEM:b", "TCS"),
+                    row("ITEM:a", "INFY")
+                ]))})
+                .to_string(),
+            );
+        });
+        let infy = server.mock(|when, then| {
+            when.method(DELETE).path("/api/marketwatch/W1/items/ITEM:a");
+            then.status(200)
+                .body(json!({"status": "success", "data": {}}).to_string());
+        });
+        let (mut app, mut events_rx) = loaded(&server);
+        for (name, id) in [("Swing", "W2"), ("Core", "W1")] {
+            app.exec_watchlist(WatchlistCmd::Switch(name.to_string()));
+            assert_eq!(app.watch_items().is_empty(), id == "W2");
+            settle_until(&mut app, &mut events_rx, |event| {
+                matches!(event, AppEvent::Data(DataEvent::Marketwatch(Event::Detail { watch, .. }))
+                    if watch.as_str() == id)
+            })
+            .await;
+        }
+        detail.assert();
+        assert_eq!(app.watch_items()[0].tradingsymbol, "TCS");
+
+        app.on_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
+        settle_until(&mut app, &mut events_rx, |event| {
+            matches!(
+                event,
+                AppEvent::Data(DataEvent::Marketwatch(Event::Mutation { .. }))
+            )
+        })
+        .await;
+        infy.assert();
+    }
+
+    #[tokio::test]
     async fn cycling_past_seven_lists_reads_the_first_and_the_last() {
         let server = MockServer::start();
         let items = server.mock(|when, then| {

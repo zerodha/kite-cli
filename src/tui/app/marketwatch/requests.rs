@@ -75,6 +75,9 @@ impl App {
         self.prune_unsubscribed(&self.desired_subscriptions());
         let generation = self.watch.open(&watch);
         self.watch_pane.open(watch.clone());
+        // Rows of an earlier visit show at once. Keys must act on the row on
+        // screen even if the read moves it.
+        self.reconcile_watch();
         self.trading_chart.set_cursor(None);
         self.sync_subscriptions();
         let Ok(client) = self.watch.client() else {

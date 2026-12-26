@@ -122,28 +122,25 @@ pub fn inr(value: f64) -> String {
 }
 
 pub fn fit_money(value: f64, full: &str, width: usize) -> String {
-    if display_width(full) <= width {
-        return full.to_string();
-    }
-    let compact = compact_amount(value);
-    if value < 0.0 {
-        format!("-{compact}")
-    } else {
-        format!("+{compact}")
-    }
+    fit_cell(full, &signed_compact_amount(value), width)
+}
+
+pub fn signed_compact_amount(value: f64) -> String {
+    with_sign(compact_amount(value))
 }
 
 pub fn compact_amount(value: f64) -> String {
+    let sign = if value < 0.0 { "-" } else { "" };
     let magnitude = value.abs();
     // Pick the unit after rounding: 99,99,500 is 99.995 lakh, which rounds to
     // 100.00 and so reads as a crore.
     if magnitude < 10_000_000.0 {
         let lakhs = format!("{:.2}", magnitude / 100_000.0);
         if lakhs != "100.00" {
-            return format!("{lakhs}L");
+            return format!("{sign}{lakhs}L");
         }
     }
-    format!("{:.2}Cr", magnitude / 10_000_000.0)
+    format!("{sign}{:.2}Cr", magnitude / 10_000_000.0)
 }
 
 pub fn fit_cell(full: &str, compact: &str, width: usize) -> String {
@@ -989,6 +986,15 @@ mod tests {
     fn fit_money_preserves_negative_sign_in_compact_form() {
         let full = signed_price(-1_000_000.0);
         assert_eq!(fit_money(-1_000_000.0, &full, 12), "-10.00L");
+    }
+
+    #[test]
+    fn a_shortened_amount_keeps_its_sign_or_gives_way_to_an_ellipsis() {
+        assert_eq!(compact_amount(-110_000_000.0), "-11.00Cr");
+        assert_eq!(compact_amount(-1_200_000.0), "-12.00L");
+        let loss = -10_000_000_000_000.0;
+        assert_eq!(fit_money(loss, &signed_price(loss), 13), "-1000000.00Cr");
+        assert_eq!(fit_money(loss, &signed_price(loss), 12), "…");
     }
 
     #[test]

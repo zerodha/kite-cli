@@ -1,6 +1,7 @@
 use super::book_state::{loaded, state_body};
 use super::table::{TableRows, right, right_styled, selectable_table, symbol_cell, symbol_cells};
 use crate::tui::app::App;
+use crate::tui::data::AuctionHolding;
 use crate::tui::format;
 use crate::tui::ui;
 use crate::tui::ui::columns::{
@@ -33,15 +34,33 @@ const AUCTION_LABELS: [(&str, bool); 6] = [
     ("P&L", true),
 ];
 
+fn auction_columns(app: &App, auctions: &[AuctionHolding]) -> [FitCol; 6] {
+    let mut cols = AUCTION_COLS;
+    columns::floor_to_quantities(&mut cols, 2, auctions.iter().map(|row| row.quantity));
+    columns::floor_to_cells(
+        &mut cols,
+        3,
+        auctions
+            .iter()
+            .map(|row| format::price(row.average_price).len()),
+    );
+    columns::floor_to_cells(
+        &mut cols,
+        4,
+        auctions
+            .iter()
+            .map(|row| format::price(app.ltp_or(row.instrument_token, row.last_price)).len()),
+    );
+    cols
+}
+
 fn auction_row(
     app: &App,
-    auction: &crate::tui::data::AuctionHolding,
+    auction: &AuctionHolding,
     fit: &columns::ColumnFit,
     symbol_width: u16,
 ) -> ratatui::widgets::Row<'static> {
-    let ltp = app
-        .live_ltp(auction.instrument_token)
-        .unwrap_or(auction.last_price);
+    let ltp = app.ltp_or(auction.instrument_token, auction.last_price);
     #[expect(
         clippy::cast_precision_loss,
         reason = "auction value is display-only f64 arithmetic"
@@ -115,10 +134,11 @@ pub fn draw_auctions(
         return;
     };
 
-    let fit = columns::fit_columns(table_budget(area.width), 1, &AUCTION_COLS);
+    let cols = auction_columns(app, auctions);
+    let fit = columns::fit_columns(table_budget(area.width), 1, &cols);
     let layout = columns::spread(
         &fit,
-        &AUCTION_COLS,
+        &cols,
         &[columns::text(
             1,
             columns::widest(

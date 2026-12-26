@@ -456,6 +456,99 @@ fn positions_app(net: Vec<crate::tui::data::Position>) -> super::App {
     app
 }
 
+/// The words in the row of `BIGX`, without the row marker.
+fn row_words(app: &super::App, width: u16) -> Vec<String> {
+    let screen = screen(app, width, 40);
+    let row = screen
+        .split(['│', '\n'])
+        .find(|cells| cells.contains("BIGX"))
+        .unwrap_or_else(|| panic!("no BIGX at {width}:\n{screen}"));
+    row.split_whitespace()
+        .filter(|word| *word != "▶" && !word.contains("BIGX"))
+        .map(String::from)
+        .collect()
+}
+
+#[test]
+fn books_show_a_large_number_whole_or_short_but_never_cut() {
+    use super::test_support::holding;
+    use crate::tui::data::test_models;
+
+    let mut net = position("BIGX", 1, -1_072_125, -1_234_567.0, 1_234_500.0, 100.0);
+    net.average_price = 1_234_567.0;
+    net.m2m = net.pnl;
+    let mut book = test_models::positions();
+    book.net = vec![net];
+
+    let held = holding(
+        "BIGX",
+        2,
+        1_234_567.0,
+        1_234_500.0,
+        1_234_500.0,
+        123_456_789,
+    );
+
+    let mut fund = test_models::mf();
+    fund.tradingsymbol = "BIGX".into();
+    fund.quantity = 123_456_789.125;
+    fund.average_price = 1_234_567.5;
+    fund.last_price = 1_234_500.5;
+    fund.pnl = -1_200_000.0;
+
+    let mut auction = test_models::auction();
+    auction.tradingsymbol = "BIGX".into();
+    auction.instrument_token = 3;
+    auction.quantity = 123_456_789;
+    auction.average_price = 1_234_567.0;
+    auction.last_price = 1_234_500.0;
+
+    let mut app = test_app();
+    app.on_data(DataEvent::Positions(Ok(book)));
+    app.on_data(DataEvent::Holdings(Ok(vec![held])));
+    app.on_data(DataEvent::MfHoldings(Ok(vec![fund])));
+    app.on_data(DataEvent::Auctions(Ok(vec![auction])));
+    app.bids_pane
+        .set_section(crate::tui::bids::Section::Auctions);
+
+    let prices = ["12,34,567.00", "12,34,500.00"];
+    for (pane, expected) in [
+        (
+            PaneId::PortfolioPositions,
+            [&prices[..], &["-1072125", "-12.35L"]].concat(),
+        ),
+        (
+            PaneId::OverviewPositions,
+            [&prices[..], &["-1072125", "-12,34,567.00"]].concat(),
+        ),
+        (
+            PaneId::PortfolioHoldings,
+            [&prices[..], &["123456789"]].concat(),
+        ),
+        (PaneId::OverviewHoldings, vec!["12,34,500.00", "123456789"]),
+        (
+            PaneId::PortfolioMf,
+            vec!["123456789.125", "1234567.500", "1234500.500", "-12.00L"],
+        ),
+        (PaneId::InvestBids, [&prices[..], &["123456789"]].concat()),
+    ] {
+        app.set_pane(pane);
+        let whole = row_words(&app, 260);
+        for number in expected {
+            assert!(
+                whole.iter().any(|word| word == number),
+                "{pane:?} has no {number}: {whole:?}"
+            );
+        }
+        // A narrower pane drops columns.
+        for width in (60..260).step_by(7) {
+            for word in row_words(&app, width) {
+                assert!(whole.contains(&word), "{pane:?} at {width} shows {word}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_closed_position_greys_its_symbol_and_pnl() {
     let _theme = crate::tui::settings::theme_guard(

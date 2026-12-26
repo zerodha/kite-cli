@@ -9,8 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The TUI shows the prices and P&L that Kite returns for positions, holdings and auctions while the ticker reconnects. It kept the last tick from before the drop, so a loss could show as a profit, even after `r`.
 - The day return in the TUI's Overview, Holdings and MF totals is right when Kite sends no previous close for a holding. The holding's day P&L was counted without its previous value, so the percentage came out too high.
+- The dry run of `kite request post` and `kite request put` shows every value of a repeated `--form` field, in the order they are sent. It showed only the last one, while `--confirm` sent them all. With `--json`, `body.form` is then a list of `[key, value]` pairs, like `query`; other dry runs keep their object.
 - Pasting text that is not a valid number into a TUI number field no longer enters a different number. Pasting `10.00` into Quantity entered 1000; now the field stays as it was and a message says why.
 - A `BUY` OCO GTT on NSE or BSE is refused before the review in the TUI, and in `kite gtt place` and `kite gtt modify`. Kite takes a `BUY` OCO only for F&O contracts.
+- Large quantities, prices and mutual fund amounts in the TUI no longer lose their minus sign or first digits in Positions, Holdings, MF, Auctions and Overview. A short position of 10,72,125 looked long, and a fund's loss of ₹12 lakh looked like a gain. Quantities and prices are shown in full, and MF amounts that don't fit are shortened, for example `-12.00L`.
 
 ## [0.3.0] - 2026-12-26
 

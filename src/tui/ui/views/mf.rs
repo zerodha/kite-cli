@@ -1,3 +1,4 @@
+use super::bids::fit_amount;
 use super::book_state::{BookState, book_state, state_body};
 use super::headers::{mf_header_sort, mf_sort_targets};
 use super::table::{
@@ -5,7 +6,7 @@ use super::table::{
     totals_strip,
 };
 use crate::tui::app::{App, MfSort};
-use crate::tui::data::{fund_display_name, mf_totals};
+use crate::tui::data::{MfHolding, fund_display_name, mf_totals};
 
 use crate::tui::format;
 use crate::tui::ui;
@@ -25,16 +26,21 @@ fn pct_or_dash(pct: Option<f64>) -> (String, Style) {
 
 const MF_NAME_MIN: u16 = 14;
 const MF_NAME_MAX: u16 = 48;
+const MF_AMOUNT_W: u16 = 13;
+const MF_PNL_W: u16 = 12;
 const MF_PCT_W: u16 = 9;
+const MF_QTY: usize = 1;
+const MF_AVG: usize = 2;
+const MF_NAV: usize = 3;
 
 pub(super) const MF_COLS: [FitCol; 9] = [
     col(MF_NAME_MIN, 0), // FUND
     col(12, 6),          // QTY
     col(10, 8),          // AVG
     col(10, 5),          // NAV
-    col(13, 4),          // INVESTED
-    col(13, 2),          // CUR.VAL
-    col(12, 1),          // P&L
+    col(MF_AMOUNT_W, 4), // INVESTED
+    col(MF_AMOUNT_W, 2), // CUR.VAL
+    col(MF_PNL_W, 1),    // P&L
     col(MF_PCT_W, 3),    // RET%
     col(MF_PCT_W, 7),    // DAY%
 ];
@@ -51,7 +57,30 @@ pub(super) const MF_LABELS: [(&str, bool); 9] = [
     ("DAY%", true),
 ];
 
-fn mf_row(h: &crate::tui::data::MfHolding, fit: &columns::ColumnFit, name_w: u16) -> Row<'static> {
+fn units(value: f64) -> String {
+    format!("{value:.3}")
+}
+
+fn mf_columns(mf: &[MfHolding], sortable: &[usize]) -> Vec<FitCol> {
+    let mut cols = columns::sort_floors(&MF_COLS, &MF_LABELS, sortable);
+    for (idx, value) in [
+        (MF_QTY, (|h| h.quantity) as fn(&MfHolding) -> f64),
+        (MF_AVG, |h| h.average_price),
+        (MF_NAV, |h| h.last_price),
+    ] {
+        columns::floor_to_cells(&mut cols, idx, mf.iter().map(|h| units(value(h)).len()));
+    }
+    cols
+}
+
+fn mf_row(h: &MfHolding, fit: &columns::ColumnFit, name_w: u16) -> Row<'static> {
+    let amount = |value: f64| {
+        right(fit_amount(
+            value,
+            format::price(value),
+            MF_AMOUNT_W as usize,
+        ))
+    };
     fit_row(
         fit,
         &[
@@ -61,12 +90,17 @@ fn mf_row(h: &crate::tui::data::MfHolding, fit: &columns::ColumnFit, name_w: u16
                     name_w as usize,
                 ))
             },
-            &|| right(format!("{:.3}", h.quantity)),
-            &|| right(format!("{:.3}", h.average_price)),
-            &|| right(format!("{:.3}", h.last_price)),
-            &|| right(format::price(crate::tui::data::mf_invested(h))),
-            &|| right(format::price(crate::tui::data::mf_current(h))),
-            &|| right_styled(format::signed_price(h.pnl), format::change_style(h.pnl)),
+            &|| right(units(h.quantity)),
+            &|| right(units(h.average_price)),
+            &|| right(units(h.last_price)),
+            &|| amount(crate::tui::data::mf_invested(h)),
+            &|| amount(crate::tui::data::mf_current(h)),
+            &|| {
+                right_styled(
+                    format::fit_money(h.pnl, &format::signed_price(h.pnl), MF_PNL_W as usize),
+                    format::change_style(h.pnl),
+                )
+            },
             &|| {
                 let (text, style) = pct_or_dash(crate::tui::data::mf_return_pct(h));
                 right_styled(text, style)
@@ -104,7 +138,7 @@ pub fn draw_mf_pane(
     }
 
     let targets = mf_sort_targets();
-    let cols = columns::sort_floors(&MF_COLS, &MF_LABELS, &targets.map(|(idx, _)| idx));
+    let cols = mf_columns(mf, &targets.map(|(idx, _)| idx));
     let fit = columns::fit_columns(table_budget(area.width), 1, &cols);
     let layout = columns::spread(
         &fit,

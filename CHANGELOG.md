@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - See upcoming mainboard and SME IPOs in the TUI's IPO & Bids workspace. Select an upcoming IPO and press `Enter` to open its details on Zerodha.
 - See and change your watchlists with `kite watchlist`: `list`, `show`, `create`, `rename`, `delete`, `add` and `remove`. Changes are dry runs until you pass `--confirm`.
 - Build your own TUI workspaces. `:workspace new NAME` starts one from the panes on screen or from a template (Trade, Invest, Scalper, Simple, Blank), and puts it on `7`, `8` or `9`. Add, move, replace and remove its panes from `Ctrl-K`, or with `:pane right NAME`, `below`, `replace` and `remove`. Layouts are saved in `tui.json`.
+- Check that a release archive was built by this repository's release workflow with `gh attestation verify`. See [Check who built a release](docs/INSTALL.md#check-who-built-a-release).
 - Collapse and expand all position groups in the TUI with `U` on Positions, to see only each group's P&L and day P&L.
 - See your watchlist groups in the TUI. A watchlist with more than one group shows each group's name above its instruments, as Kite web does.
 - Show open interest in lots in the TUI option chain with `o`. The choice is saved in `tui.json`.

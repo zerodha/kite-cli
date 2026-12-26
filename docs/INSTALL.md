@@ -77,6 +77,17 @@ kite doctor
 - `kite auth login` prompts for your Kite user ID, password, and 2FA code in the terminal (the TUI and CLI share the same session).
 - `kite doctor` verifies your configuration and active session.
 
+## Check who built a release
+
+Archives in releases after 0.2.11 carry a GitHub attestation, a signed record that this repository's release workflow built them. Download the archive for your platform from the [releases page](https://github.com/zerodha/kite-cli/releases) and check it with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify kite-VERSION-PLATFORM.tar.gz --repo zerodha/kite-cli \
+    --signer-workflow zerodha/kite-cli/.github/workflows/release.yml
+```
+
+The Windows archive ends in `.zip`. The installers check only the checksum.
+
 ## Reporting issues & security
 
 Report security problems as described in the [security policy](https://github.com/zerodha/kite-cli/blob/main/SECURITY.md), not in a public issue.

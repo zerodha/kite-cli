@@ -1505,9 +1505,9 @@ dependencies = [
 
 [[package]]
 name = "kiteconnect"
-version = "1.0.0"
+version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "341ad7affd038f176264e2421d8d6672f735c040ed791fc940d838f220b01ef6"
+checksum = "0d68c02a96d06f39582312489a56bbf9bc909bc5247364d764f0912d63844e8b"
 dependencies = [
  "chrono",
  "csv",

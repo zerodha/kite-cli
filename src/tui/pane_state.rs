@@ -374,7 +374,14 @@ impl WatchPane {
         self.rows(store).get(self.target(store)?)
     }
 
+    /// Moves the cursor for the user, who then no longer expects it on the row
+    /// an add or a move is still saving.
     pub fn select(&mut self, row: usize, store: &WatchStore) -> bool {
+        self.follow = None;
+        self.select_row(row, store)
+    }
+
+    fn select_row(&mut self, row: usize, store: &WatchStore) -> bool {
         let rows = store.watch(self.watch.as_ref()).rows();
         self.list.select(row, &natural_order(rows.len()), |i| {
             rows.get(i).map(watch_row_id)
@@ -382,6 +389,7 @@ impl WatchPane {
     }
 
     pub fn step(&mut self, delta: isize, store: &WatchStore) -> bool {
+        self.follow = None;
         let rows = store.watch(self.watch.as_ref()).rows();
         self.list.step(delta, &natural_order(rows.len()), |i| {
             rows.get(i).map(watch_row_id)
@@ -414,7 +422,7 @@ impl WatchPane {
         let Some(row) = follow_row(follow, store.watch(id.as_ref()).rows()) else {
             return false;
         };
-        self.select(row, store);
+        self.select_row(row, store);
         true
     }
 

@@ -655,6 +655,65 @@ mod marketwatch_tests {
     }
 
     #[tokio::test]
+    async fn the_cursor_stays_where_the_user_moved_it_after_a_reorder() {
+        let server = MockServer::start();
+        serve_writes_then(
+            &server,
+            json!([
+                row("ITEM:b", "TCS"),
+                row("ITEM:a", "INFY"),
+                row("ITEM:c", "WIPRO"),
+                row("ITEM:d", "SBIN")
+            ]),
+        );
+        server.mock(|when, then| {
+            when.method(PUT).path("/api/marketwatch/W1/items");
+            then.status(200)
+                .body(json!({"status": "success", "data": {}}).to_string());
+        });
+        let selected = |app: &App| {
+            let item = app.watch_pane.selected(&app.watch).unwrap();
+            item.tradingsymbol.clone()
+        };
+        for (steps, expected) in [(0, "INFY"), (2, "SBIN")] {
+            let (mut app, mut events_rx) = watch_app(&server);
+            open_first_watch(&mut app, four_rows());
+            app.on_key(KeyEvent::new(KeyCode::Char('J'), KeyModifiers::SHIFT));
+            for _ in 0..steps {
+                app.on_key(KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE));
+            }
+            assert_eq!(selected(&app), expected);
+            settle(&mut app, &mut events_rx).await;
+            settle(&mut app, &mut events_rx).await;
+            assert_eq!(selected(&app), expected, "after {steps} steps");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_contract_is_not_taken_for_the_expired_one_with_its_token() {
+        let server = MockServer::start();
+        let (mut app, _events_rx) = watch_app(&server);
+        open_first_watch(
+            &mut app,
+            json!([{"id": "ITEM:a", "weight": 1.0, "tradingsymbol": "NIFTY24JANFUT",
+                    "segment": "NFO-FUT", "exchange": "NFO", "instrument_token": 9999}]),
+        );
+        let mut contract = wipro();
+        contract.exchange = "NFO".into();
+        contract.segment = "NFO-FUT".into();
+        contract.instrument_token = 9999;
+        contract.expiry = Some("2027-01-28".into());
+
+        contract.tradingsymbol = "NIFTY24JANFUT".into();
+        app.select_or_add_watch(PaneId::TradingWatch, &contract);
+        assert_eq!(app.watch.pending(), None, "it is on the list");
+
+        contract.tradingsymbol = "NIFTY27JANFUT".into();
+        app.select_or_add_watch(PaneId::TradingWatch, &contract);
+        assert_eq!(app.watch.pending(), Some("adding"));
+    }
+
+    #[tokio::test]
     async fn a_refresh_behind_a_reorder_is_deferred_and_keeps_the_queued_move() {
         let server = MockServer::start();
         let reorder = |body: &'static str| {

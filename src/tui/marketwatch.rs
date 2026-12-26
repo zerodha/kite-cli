@@ -1,4 +1,5 @@
-use crate::tui::instruments::InstrumentStore;
+use crate::tui::instruments::{Instrument, InstrumentStore};
+use crate::watchlists::is_listed_as;
 pub use crate::watchlists::{Catalog, Detail, GroupId, ItemId, Mutation, Summary, WatchId};
 #[cfg(test)]
 pub use crate::watchlists::{Group, Item, Section, WEIGHT_STEP};
@@ -88,6 +89,15 @@ impl WatchItem {
 
     pub fn label(&self) -> String {
         crate::tui::format::instrument_label(&self.exchange, &self.tradingsymbol)
+    }
+
+    pub fn is(&self, instrument: &Instrument) -> bool {
+        is_listed_as(
+            &self.exchange,
+            &self.tradingsymbol,
+            self.instrument_token,
+            instrument,
+        )
     }
 
     pub fn is_index(&self) -> bool {
@@ -518,7 +528,7 @@ impl State {
             .detail()
             .value()
             .ok_or("no watchlist loaded")?;
-        detail.add(&id, index, exchange, tradingsymbol, label)
+        detail.add(&id, Some(index), exchange, tradingsymbol, label)
     }
 
     pub fn reorder_row(

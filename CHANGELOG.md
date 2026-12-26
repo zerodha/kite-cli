@@ -17,6 +17,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Choosing `OCO` in a TUI GTT ticket keeps the trigger, limit and quantity you had, as the target or the stop loss, whichever side of the last price the trigger is on. Only the other leg is suggested, and going back to `single` brings back the leg you started with. A saved target was replaced by a suggested stop loss that kept the target's limit.
 - The TUI refuses an OCO whose stop loss and target are both above or both below the last price. It could review one with a saved target as its stop loss, if you chose `OCO` before the first price arrived.
 - A `BUY` OCO GTT on NSE or BSE is refused before the review in the TUI, and in `kite gtt place` and `kite gtt modify`. Kite takes a `BUY` OCO only for F&O contracts.
+- The cursor in a TUI watchlist stays where you moved it after you reorder a row or add one. It jumped back to that row when the list was saved, so `d` could remove the wrong instrument.
+- `kite watchlist add` puts the instrument in the first group when that group is empty. It used the first group that had an instrument.
+- A new contract can be added to a watchlist that still holds the expired contract whose token it got, in `kite watchlist add` and in the TUI. Kite reuses these tokens, and the new contract was taken for the old one.
+- Enabling an ATO alert in the TUI shows every order in full, and which instrument the condition watches. An order that the TUI cannot edit, such as an `MTF` one, showed only `Kept as saved`.
+- The option chain marks an ATM strike only when it has a price for the underlying. It marked the middle strike instead, so an MCX chain could show an ATM far from the price.
 - Moving the pointer over the TUI no longer redraws the screen when nothing changes. Each cell the pointer crossed drew a full frame; now only moves over a chart do.
 - Large quantities, prices and mutual fund amounts in the TUI no longer lose their minus sign or first digits in Positions, Holdings, MF, Auctions and Overview. A short position of 10,72,125 looked long, and a fund's loss of ₹12 lakh looked like a gain. Quantities and prices are shown in full, and MF amounts that don't fit are shortened, for example `-12.00L`.
 

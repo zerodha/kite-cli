@@ -196,13 +196,19 @@ impl App {
                             };
                             let draft =
                                 crate::tui::alerts::AtoBasketDraft::from_fetched(&basket.items);
-                            let mut lines =
-                                vec![("Condition".to_string(), data::alert_condition(&alert))];
+                            let mut lines = vec![(
+                                "Condition".to_string(),
+                                format!(
+                                    "{} {}",
+                                    data::alert_label(&alert),
+                                    data::alert_condition(&alert)
+                                ),
+                            )];
                             lines.extend(
                                 draft
                                     .items()
                                     .iter()
-                                    .map(|item| (item.label(), item.summary())),
+                                    .map(|item| (item.label(), item.full_summary())),
                             );
                             self.modals
                                 .push(Modal::Confirm(Box::new(ConfirmState::plain(
@@ -251,6 +257,41 @@ mod tests {
     use crate::tui::ticket::{ConfirmState, PendingAction};
     use crate::tui::workspace::PaneId;
     use kiteconnect::{AlertStatus, AlertType};
+
+    #[test]
+    fn enabling_an_ato_alert_shows_orders_the_form_cannot_edit() {
+        let mut app = test_app();
+        app.set_pane(PaneId::OrdersAlerts);
+        let mut alert = ato_alert();
+        alert.status = AlertStatus::Disabled;
+        let mut order = super::super::super::test_support::basket_item(2, "INFY", 20_000);
+        order.params = serde_json::json!({
+            "variety": "regular", "transaction_type": "BUY", "product": "MTF",
+            "order_type": "LIMIT", "quantity": 10, "price": 1400, "trigger_price": 0,
+            "validity": "DAY", "validity_ttl": 0, "disclosed_quantity": 2,
+            "gtt": {"target": 5, "stoploss": 0}, "tags": []
+        });
+        alert.basket.as_mut().unwrap().items.push(order);
+        app.set_alerts(vec![alert]);
+        app.on_key(char_key('r'));
+        let Some(Modal::Confirm(review)) = app.modals.last() else {
+            panic!("enabling asks first");
+        };
+        assert_eq!(
+            review.lines[0],
+            (
+                "Condition".to_string(),
+                "NSE:GOLDBEES Last price >= 110".to_string()
+            )
+        );
+        assert_eq!(
+            review.lines.last().unwrap(),
+            &(
+                "NSE:INFY".to_string(),
+                "BUY 10 MTF LIMIT @ 1400 disclosed quantity 2 gtt target 5 DAY".to_string()
+            )
+        );
+    }
 
     #[test]
     fn the_status_toggle_states_the_alerts_type() {

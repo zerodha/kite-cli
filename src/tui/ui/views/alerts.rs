@@ -148,7 +148,7 @@ fn draw_alert_detail(frame: &mut Frame, area: Rect, alert: &Alert) {
                 } else {
                     format!("{}:{}", item.exchange, item.tradingsymbol)
                 },
-                basket_item_summary(&item.params),
+                crate::tui::alerts::saved_order_parts(&item.params).join(" · "),
             ))));
         }
         if basket.items.len() > ALERT_BASKET_ROWS {
@@ -159,28 +159,6 @@ fn draw_alert_detail(frame: &mut Frame, area: Rect, alert: &Alert) {
         }
     }
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
-}
-
-fn basket_item_summary(params: &serde_json::Value) -> String {
-    let read = |key: &str| match params.get(key) {
-        Some(serde_json::Value::String(text)) => text.clone(),
-        Some(value) if !value.is_null() => value.to_string(),
-        _ => String::new(),
-    };
-    let mut parts: Vec<String> = ["transaction_type", "quantity", "product", "order_type"]
-        .into_iter()
-        .map(read)
-        .filter(|value| !value.is_empty())
-        .collect();
-    let price = read("price");
-    if read("order_type") != "MARKET" && !price.is_empty() && price != "0" {
-        parts.push(format!("@ {price}"));
-    }
-    let trigger = read("trigger_price");
-    if !trigger.is_empty() && trigger != "0" {
-        parts.push(format!("trigger {trigger}"));
-    }
-    parts.join(" · ")
 }
 
 const ALERT_SEL: usize = 0;

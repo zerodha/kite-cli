@@ -654,6 +654,7 @@ Commands:
   summary    Equity holdings, daily movers, available equity margin and open counts
   holdings   Long-term equity holdings
   positions  Short-term positions, returned as net/day groups
+  authorise  Get a link to authorise your holdings at CDSL, so that you can sell them
   auctions   Holdings available in current auctions
   convert    Convert the margin product of an open position. Dry-runs unless --confirm is provided
   help       Print this message or the help of the given subcommand(s)
@@ -724,6 +725,27 @@ Global options:
 
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+```
+
+#### `kite portfolio authorise`
+
+```text
+Get a link to authorise your holdings at CDSL, so that you can sell them
+
+Usage: kite portfolio authorise [OPTIONS]
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+Global options:
+      --json
+          Emit machine-readable JSON. Diagnostics/errors stay JSON-safe and credentials are redacted
+
+      --config <PATH>
+          Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
+
+Accounts without a DDPI or POA need this before a sell. Open the link in a browser and enter your CDSL TPIN and OTP there. The command itself authorises nothing.
 ```
 
 #### `kite portfolio auctions`

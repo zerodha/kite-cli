@@ -191,6 +191,7 @@ $ kite --json request get /quote/ltp -q i=NSE:INFY
 | `kite orders cancel` | `DELETE /orders/:variety/:order_id` |
 | `kite portfolio holdings` | `GET /portfolio/holdings` |
 | `kite portfolio positions` | `GET /portfolio/positions` |
+| `kite portfolio authorise` | `GET /user/profile/full`, `POST /portfolio/holdings/authorise` |
 | `kite portfolio auctions` | `GET /portfolio/holdings/auctions` |
 | `kite portfolio convert` | `PUT /portfolio/positions` |
 | `kite portfolio summary` | `GET /portfolio/holdings`, `GET /portfolio/positions`, `GET /orders`, `GET /user/margins` |

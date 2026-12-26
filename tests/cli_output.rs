@@ -2440,6 +2440,54 @@ fn a_dropped_write_reports_unknown_outcome_without_retrying() {
 }
 
 #[test]
+fn authorise_prints_the_cdsl_link_only_for_accounts_that_need_it() {
+    const URL: &str =
+        "https://kite.zerodha.com/connect/portfolio/authorise/holdings/test-key/request-42";
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let args = ["portfolio", "authorise"];
+    for (poa, sent) in [("consent", 2), ("physical", 0)] {
+        let setup = Setup::new();
+        let mut profile: Value = serde_json::from_str(&fixture("full_profile.json")).unwrap();
+        profile["data"]["meta"]["poa"] = json!(poa);
+        setup.server.mock(|when, then| {
+            when.method(GET).path("/user/profile/full");
+            then.status(200).json_body(profile);
+        });
+        let authorise = setup.server.mock(|when, then| {
+            when.method(POST)
+                .path("/portfolio/holdings/authorise")
+                .form_urlencoded_tuple("overnight", "true")
+                .form_urlencoded_tuple("transfer_type", "");
+            then.status(200)
+                .json_body(json!({"status": "success", "data": {"request_id": "request-42"}}));
+        });
+        let human = setup.run(kite, &args, false);
+        let machine = setup.run(kite, &args, true);
+        let stdout = String::from_utf8(human.stdout).unwrap();
+        let stderr = String::from_utf8(human.stderr).unwrap();
+        let machine: Value = serde_json::from_slice(&machine.stdout).unwrap();
+        if poa == "consent" {
+            assert_eq!(human.status.code(), Some(0), "{stderr}");
+            assert_eq!(stdout, format!("{URL}\n"));
+            assert_eq!(
+                stderr,
+                "hint: open this link in a browser and enter your CDSL TPIN and OTP there\n"
+            );
+            assert_eq!(machine, json!({ "url": URL }));
+        } else {
+            assert_eq!(human.status.code(), Some(1));
+            assert_eq!(stdout, "");
+            assert_eq!(
+                stderr,
+                "error: CDSL authorisation is not required for this account\n"
+            );
+            assert_eq!(machine["ok"], false);
+        }
+        authorise.assert_calls(sent);
+    }
+}
+
+#[test]
 fn an_unauthorised_sell_says_how_to_authorise_and_json_keeps_kites_message() {
     const MESSAGE: &str = "10 shares need to be authorised at CDSL (your demat depository) to \
         sell. Authorise shares and place a fresh sell order. \
@@ -2464,7 +2512,7 @@ fn an_unauthorised_sell_says_how_to_authorise_and_json_keeps_kites_message() {
         "error: 10 shares need to be authorised at CDSL (your demat depository) to sell. \
          Authorise shares and place a fresh sell order. Learn more: https://zrd.sh/cdsl-tpin \
          (InputException, HTTP 428)\n\
-         hint: run `kite tui` and press `a` on Holdings to authorise them, then place the order again\n"
+         hint: run `kite portfolio authorise` to authorise them, then place the order again\n"
     );
     let result = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
     assert_eq!(result.status.code(), Some(1));

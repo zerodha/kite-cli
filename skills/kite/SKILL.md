@@ -86,6 +86,8 @@ This prints the exact request and sends nothing. With `--json`, the dry run is a
 
 Writes that follow this rule: `orders place|modify|cancel`, `portfolio convert`, `gtt place|modify|delete`, `alerts create|modify|enable|disable|delete`, `watchlist create|rename|delete|add|remove`, `request post|put|delete`.
 
+If a sell fails because holdings are not authorised at CDSL, run `kite --json portfolio authorise` and give the user the `url`. They enter the TPIN and OTP in their browser. Never ask for either.
+
 If a confirmed write fails with `"outcome": "unknown"` in its error, Kite may have applied it. Check `kite --json orders list` (or the matching list command) before you retry, so the order is not placed twice.
 
 ## Live ticks

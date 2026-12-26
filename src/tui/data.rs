@@ -60,7 +60,28 @@ impl BookTotals {
     }
 
     pub fn day_pct(&self) -> Option<f64> {
-        (self.prev_value != 0.0).then(|| self.day_pnl / self.prev_value * 100.0)
+        (self.prev_value > 0.0).then(|| self.day_pnl / self.prev_value * 100.0)
+    }
+
+    /// Adds a holding, or returns `false` when it has no P&L to add. Its previous
+    /// value comes from its day P&L, so both count it even without a close price.
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "holding totals are display-only f64 arithmetic"
+    )]
+    pub fn add_holding(&mut self, row: &Holding, live_ltp: Option<f64>) -> bool {
+        if !holding_has_pnl(row, live_ltp) {
+            return false;
+        }
+        let quantity = holding_total_quantity(row) as f64;
+        let value = holding_mark(row, live_ltp) * quantity;
+        let day_pnl = holding_live_day_pnl(row, live_ltp);
+        self.invested += row.average_price * quantity;
+        self.current += value;
+        self.pnl += holding_live_pnl(row, live_ltp);
+        self.day_pnl += day_pnl;
+        self.prev_value += value - day_pnl;
+        true
     }
 }
 
@@ -71,7 +92,7 @@ pub fn mf_totals(holdings: &[MfHolding]) -> BookTotals {
         totals.current += crate::tui::data::mf_current(h);
         totals.pnl += h.pnl;
         totals.day_pnl += h.day_change.unwrap_or(0.0) * h.quantity;
-        totals.prev_value += h.quantity * h.close_price.unwrap_or(0.0);
+        totals.prev_value += h.quantity * mf_previous_nav(h).unwrap_or(0.0);
     }
     totals
 }
@@ -1298,6 +1319,19 @@ mod tests {
     }
 
     #[test]
+    fn a_fund_without_a_previous_nav_counts_on_both_sides_of_the_day_return() {
+        let known = mf(10.0, 80.0, 102.0, 100.0, 220.0, 2.0);
+        let without = mf(10.0, 80.0, 102.0, 0.0, 220.0, 2.0);
+        assert_eq!(
+            mf_totals(&[known.clone(), without.clone()]),
+            mf_totals(&[known.clone(), known])
+        );
+        // With no day change either, the return is unknown.
+        let silent = mf(10.0, 80.0, 102.0, 0.0, 220.0, 0.0);
+        assert_eq!(mf_totals(&[silent]).day_pct(), None);
+    }
+
+    #[test]
     fn mf_day_change_defaults_to_zero_when_percentage_is_absent() {
         let mut holding = crate::tui::data::test_models::mf();
         holding.close_price = Some(84.0);
@@ -1407,7 +1441,7 @@ mod tests {
                 current += h.quantity * h.last_price;
                 pnl += h.pnl;
                 day_pnl += h.day_change.unwrap_or(0.0) * h.quantity;
-                prev_value += h.quantity * h.close_price.unwrap_or(0.0);
+                prev_value += h.quantity * super::mf_previous_nav(h).unwrap_or(0.0);
             }
             prop_assert_eq!(totals.invested.to_bits(), invested.to_bits());
             prop_assert_eq!(totals.current.to_bits(), current.to_bits());
@@ -1418,7 +1452,7 @@ mod tests {
             prop_assert!(totals.invested.is_finite());
             prop_assert!(totals.current.is_finite());
             prop_assert_eq!(totals.pnl_pct().is_none(), totals.invested == 0.0);
-            prop_assert_eq!(totals.day_pct().is_none(), totals.prev_value == 0.0);
+            prop_assert_eq!(totals.day_pct().is_none(), totals.prev_value <= 0.0);
             if let Some(pct) = totals.pnl_pct() {
                 prop_assert!(pct.is_finite(), "pnl_pct not finite");
                 prop_assert_eq!(

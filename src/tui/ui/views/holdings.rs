@@ -212,19 +212,7 @@ fn holdings_rows(
         } else {
             None
         };
-        let has_pnl = crate::tui::data::holding_has_pnl(holding, Some(ltp));
-        if has_pnl {
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "holding totals are display-only f64 arithmetic"
-            )]
-            let qty = qty as f64;
-            totals.invested += holding.average_price * qty;
-            totals.current += value;
-            totals.pnl += pnl;
-            totals.day_pnl += crate::tui::data::holding_live_day_pnl(holding, Some(ltp));
-            totals.prev_value += holding.close_price * qty;
-        }
+        let has_pnl = totals.add_holding(holding, Some(ltp));
         rows.push(fit_row(
             fit,
             &[

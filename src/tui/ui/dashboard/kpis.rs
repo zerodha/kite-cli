@@ -1,6 +1,6 @@
 use super::{signed_inr, tile};
 use crate::tui::app::App;
-use crate::tui::data::Holding;
+use crate::tui::data::{BookTotals, Holding};
 
 use crate::tui::format;
 use crate::tui::ui;
@@ -10,43 +10,10 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-struct HoldingsKpis {
-    current_value: f64,
-    invested: f64,
-    day_pnl: f64,
-    total_pnl: f64,
-    prev_value: f64,
-}
-
-impl HoldingsKpis {
-    fn day_pct(self) -> Option<f64> {
-        (self.prev_value > 0.0).then_some(self.day_pnl / self.prev_value * 100.0)
-    }
-
-    fn total_pct(self) -> Option<f64> {
-        (self.invested > 0.0).then_some(self.total_pnl / self.invested * 100.0)
-    }
-}
-
-fn holdings_kpis(holdings: &[Holding], ltp: impl Fn(u32) -> Option<f64>) -> HoldingsKpis {
-    let mut totals = HoldingsKpis::default();
+fn holdings_totals(holdings: &[Holding], ltp: impl Fn(u32) -> Option<f64>) -> BookTotals {
+    let mut totals = BookTotals::default();
     for holding in holdings {
-        let live_ltp = ltp(holding.instrument_token);
-        if !crate::tui::data::holding_has_pnl(holding, live_ltp) {
-            continue;
-        }
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "overview totals use display-only f64 arithmetic"
-        )]
-        let quantity = crate::tui::data::holding_total_quantity(holding) as f64;
-        let mark = crate::tui::data::holding_mark(holding, live_ltp);
-        totals.current_value += mark * quantity;
-        totals.invested += holding.average_price * quantity;
-        totals.total_pnl += crate::tui::data::holding_live_pnl(holding, live_ltp);
-        totals.day_pnl += crate::tui::data::holding_live_day_pnl(holding, live_ltp);
-        totals.prev_value += holding.close_price * quantity;
+        totals.add_holding(holding, ltp(holding.instrument_token));
     }
     totals
 }
@@ -61,12 +28,12 @@ pub(in crate::tui::ui) fn draw_kpis(frame: &mut Frame, area: Rect, app: &App) {
     let has_holdings = app.holdings.is_some();
     let holdings = app.holdings.as_deref().unwrap_or(&[]);
     let ltp = |token: u32| app.live_ltp(token);
-    let totals = holdings_kpis(holdings, ltp);
+    let totals = holdings_totals(holdings, ltp);
 
     let headline_w = portfolio.width.saturating_sub(2) as usize;
 
     let (pv_value, pv_sub) = if has_holdings {
-        let total = totals.current_value;
+        let total = totals.current;
         let value = money_value(
             total,
             &format::inr(total),
@@ -104,14 +71,14 @@ pub(in crate::tui::ui) fn draw_kpis(frame: &mut Frame, area: Rect, app: &App) {
     kpi_tile(frame, day, "Day P&L", dp_value, dp_sub);
 
     let (tp_value, tp_sub) = if has_holdings {
-        let total = totals.total_pnl;
+        let total = totals.pnl;
         let value = money_value(
             total,
             &signed_inr(total),
             headline_w,
             format::change_style(total).add_modifier(Modifier::BOLD),
         );
-        let sub = totals.total_pct().map(|pct| {
+        let sub = totals.pnl_pct().map(|pct| {
             Line::from(Span::styled(
                 format::percent(pct),
                 format::change_style(total),
@@ -187,9 +154,9 @@ fn kpi_tile(
 
 #[cfg(test)]
 mod tests {
-    use super::{HoldingsKpis, holdings_kpis, money_value};
+    use super::{holdings_totals, money_value};
     use crate::tui::app::App;
-    use crate::tui::data::Holding;
+    use crate::tui::data::{BookTotals, Holding};
     use crate::tui::format;
     use crate::tui::ui::dashboard::fixtures::{
         buffer_rows, find_once, pledged_holding, position, test_app,
@@ -226,14 +193,14 @@ mod tests {
             holding(1, 5, 0.0, 200.0, 100.0),
             holding(2, 2, 50.0, 40.0, 30.0),
         ];
-        let totals = holdings_kpis(&holdings, |token| (token == 1).then_some(210.0));
+        let totals = holdings_totals(&holdings, |token| (token == 1).then_some(210.0));
         assert_eq!(
             totals,
-            HoldingsKpis {
-                current_value: 1_150.0,
+            BookTotals {
+                current: 1_150.0,
                 invested: 560.0,
                 day_pnl: 70.0,
-                total_pnl: 590.0,
+                pnl: 590.0,
                 prev_value: 1_080.0,
             }
         );
@@ -246,9 +213,9 @@ mod tests {
         let mut discrepant = holding(2, 50, 1_000.0, 900.0, 800.0);
         discrepant.discrepancy = true;
         let unpriced = holding(3, 50, 0.0, 900.0, 800.0);
-        let totals = holdings_kpis(&[valid], |_| None);
+        let totals = holdings_totals(&[valid], |_| None);
         assert_eq!(
-            holdings_kpis(
+            holdings_totals(
                 &[holding(1, 5, 110.0, 100.0, 90.0), discrepant, unpriced],
                 |_| None
             ),
@@ -257,9 +224,21 @@ mod tests {
     }
 
     #[test]
+    fn a_holding_without_a_close_price_keeps_the_day_return() {
+        let known = holding(1, 10, 110.0, 100.0, 90.0);
+        let mut without = known.clone();
+        without.close_price = 0.0;
+        without.day_change = Some(10.0);
+        let other = holding(2, 5, 210.0, 200.0, 150.0);
+        let expected = holdings_totals(&[known, other.clone()], |_| None);
+        assert_eq!(expected.day_pct(), Some(7.5));
+        assert_eq!(holdings_totals(&[without, other], |_| None), expected);
+    }
+
+    #[test]
     fn holdings_kpis_are_zero_without_holdings() {
-        assert_eq!(holdings_kpis(&[], |_| None), HoldingsKpis::default());
-        assert_eq!(HoldingsKpis::default().day_pct(), None);
+        assert_eq!(holdings_totals(&[], |_| None), BookTotals::default());
+        assert_eq!(BookTotals::default().day_pct(), None);
     }
 
     #[test]
@@ -289,8 +268,8 @@ mod tests {
     fn holdings_kpis_include_fully_pledged_holding() {
         let mut pledged = holding(1, 0, 100.0, 0.0, 0.0);
         pledged.collateral_quantity = 50; // free_quantity() == 0
-        let totals = holdings_kpis(&[pledged], |_| None);
-        assert_eq!(totals.current_value.to_bits(), 5000.0_f64.to_bits());
+        let totals = holdings_totals(&[pledged], |_| None);
+        assert_eq!(totals.current.to_bits(), 5000.0_f64.to_bits());
     }
 
     #[test]
@@ -302,14 +281,14 @@ mod tests {
             mtf.quantity = 3;
             mtf
         });
-        let totals = holdings_kpis(&[mixed], |_| None);
+        let totals = holdings_totals(&[mixed], |_| None);
         assert_eq!(
             totals,
-            HoldingsKpis {
-                current_value: 4_200.0,
+            BookTotals {
+                current: 4_200.0,
                 invested: 2_800.0,
                 day_pnl: 280.0,
-                total_pnl: 1_400.0,
+                pnl: 1_400.0,
                 prev_value: 3_920.0,
             }
         );

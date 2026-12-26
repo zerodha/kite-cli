@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The day return in the TUI's Overview, Holdings and MF totals is right when Kite sends no previous close for a holding. The holding's day P&L was counted without its previous value, so the percentage came out too high.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

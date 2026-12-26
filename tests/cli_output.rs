@@ -1391,6 +1391,47 @@ fn raw_json_dry_runs_keep_types_structure_and_redaction() {
 }
 
 #[test]
+fn a_cover_order_leg_is_changed_and_cancelled_under_its_parent() {
+    let setup = Setup::new();
+    let binary = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let answer = json!({"status": "success", "data": {"order_id": "child"}});
+    let modify = setup.server.mock(|when, then| {
+        when.method("PUT")
+            .path("/orders/co/child")
+            .form_urlencoded_tuple("trigger_price", "95")
+            .form_urlencoded_tuple("parent_order_id", "parent");
+        then.status(200).json_body(answer.clone());
+    });
+    let cancel = setup.server.mock(|when, then| {
+        when.method("DELETE")
+            .path("/orders/co/child")
+            .query_param("parent_order_id", "parent");
+        then.status(200).json_body(answer);
+    });
+    let leg = ["--variety", "co", "--order-id", "child"];
+    let parent = ["--parent-order-id", "parent"];
+    let commands: [(&[&str], _); 2] = [
+        (&["orders", "modify", "--trigger-price", "95"], &modify),
+        (&["orders", "cancel"], &cancel),
+    ];
+    for (command, sent) in commands {
+        let args = [command, &leg, &parent].concat();
+        let dry_run = setup.run(binary, &args, true);
+        assert!(dry_run.status.success(), "{dry_run:?}");
+        let text = String::from_utf8(dry_run.stdout).unwrap();
+        assert!(text.contains("parent_order_id"), "{text}");
+        assert_eq!(sent.calls(), 0);
+
+        let confirmed = setup.run(binary, &[&args[..], &["--confirm"]].concat(), true);
+        assert!(confirmed.status.success(), "{confirmed:?}");
+        assert_eq!(sent.calls(), 1);
+    }
+    let only_parent = [&["orders", "modify"][..], &leg, &parent].concat();
+    let refused = setup.run(binary, &only_parent, false);
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("nothing to modify"));
+}
+
+#[test]
 fn a_form_dry_run_shows_every_value_a_confirm_sends() {
     let setup = Setup::new();
     let sent = setup.server.mock(|when, then| {

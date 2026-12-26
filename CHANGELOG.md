@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `kite orders modify` and `kite orders cancel` take `--parent-order-id`, for the second leg of a cover order. The TUI already sent it.
+
 ### Fixed
 
 - The TUI shows the prices and P&L that Kite returns for positions, holdings and auctions while the ticker reconnects. It kept the last tick from before the drop, so a loss could show as a profit, even after `r`.

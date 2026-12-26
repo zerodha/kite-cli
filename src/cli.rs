@@ -695,6 +695,9 @@ pub struct OrderModifyArgs {
     /// Kite order_id to modify.
     #[arg(long)]
     pub order_id: String,
+    /// Parent order ID, for the second leg of a cover order.
+    #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub parent_order_id: Option<String>,
     /// New order type.
     #[arg(long, ignore_case = true, value_parser = clap::builder::PossibleValuesParser::new(ORDER_TYPES).map(|value| value.to_ascii_uppercase()))]
     pub order_type: Option<String>,
@@ -735,6 +738,9 @@ pub struct OrderCancelArgs {
     /// Kite order_id to cancel.
     #[arg(long)]
     pub order_id: String,
+    /// Parent order ID, for the second leg of a cover order.
+    #[arg(long, value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    pub parent_order_id: Option<String>,
     #[command(flatten)]
     pub confirm: ConfirmArgs,
 }

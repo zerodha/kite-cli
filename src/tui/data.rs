@@ -1,4 +1,5 @@
 use crate::app_api::screener::ScreenerPreset;
+use crate::orders::modify_request;
 use crate::tui::bids;
 use crate::tui::downloads::ListLoad;
 use crate::tui::event::AppEvent;
@@ -7,7 +8,7 @@ use crate::tui::marketwatch;
 use crate::tui::settings::PollIntervals;
 use kiteconnect::error::api_error_has_hint;
 use kiteconnect::{
-    AlertParams, AlertRhsType, AlertStatus, AlertType, Body, GttParams, KiteConnect, OrderParams,
+    AlertParams, AlertRhsType, AlertStatus, AlertType, GttParams, KiteConnect, OrderParams,
     Request, Variety,
 };
 use serde_json::Value;
@@ -887,28 +888,6 @@ pub fn spawn_place_order(
             });
         send(&tx, DataEvent::OrderPlaced(result)).await;
     });
-}
-
-/// `OrderParams` has no field for the parent of a cover order's second leg.
-pub fn modify_request(
-    client: &KiteConnect,
-    variety: Variety,
-    order_id: &str,
-    parent_order_id: Option<String>,
-    params: OrderParams,
-) -> Request {
-    let request = client
-        .modify_order(variety, order_id, params)
-        .request()
-        .clone();
-    match (parent_order_id, request.body()) {
-        (Some(parent), Body::Form(form)) => {
-            let mut form = form.clone();
-            form.push(("parent_order_id".to_string(), parent));
-            request.form(form)
-        }
-        _ => request,
-    }
 }
 
 pub fn spawn_modify_order(

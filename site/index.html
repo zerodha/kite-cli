@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kite CLI: Zerodha Kite in your terminal</title>
+<meta name="description" content="The official command-line interface and full-screen terminal workspace for Zerodha Kite. Live market data, charts, option chains, portfolio, and orders from your terminal or shell scripts.">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1318" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://cli.kite.trade/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cli.kite.trade/">
+<meta property="og:title" content="Kite CLI: Zerodha Kite in your terminal">
+<meta property="og:description" content="The official command-line interface and full-screen terminal workspace for Zerodha Kite.">
+<meta property="og:image" content="https://cli.kite.trade/assets/screenshots/overview.png">
+<meta property="og:image:alt" content="The Overview workspace of the Kite terminal UI">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='5 13 49 34'%3E%3Cpath fill='%23DB342C' d='M36.717 29.855 21.82 44.753h29.795z'/%3E%3Cpath fill='%23F6461A' d='M36.759 29.897 51.615 15.042H21.862L7 29.898 21.862 44.76z'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #fff;
+  --bg-alt: #fbfbfb;
+  --text: #424242;
+  --muted: #666;
+  --faint: #8a8a8a;
+  --line: #eee;
+  --line-strong: #e1e1e1;
+  --accent: #387ed1;
+  --accent-hover: #2f6fbb;
+  --accent-soft: rgba(56, 126, 209, .08);
+  --code-bg: #f6f7f9;
+  --nav-bg: rgba(255, 255, 255, .92);
+  --shadow: 0 30px 60px -30px rgba(20, 40, 70, .35), 0 12px 24px -16px rgba(20, 40, 70, .25);
+  --term-bg: #0b1016;
+  --term-bar: #151c25;
+  --term-line: #222b36;
+  --term-text: #d3dae3;
+  --term-dim: #7b8794;
+  --term-blue: #62a8ee;
+  --term-green: #3fd47e;
+  --term-red: #f47f7f;
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1318;
+    --bg-alt: #131820;
+    --text: #e2e6eb;
+    --muted: #a6afba;
+    --faint: #7d8793;
+    --line: #212832;
+    --line-strong: #2c3541;
+    --accent: #6aa8ea;
+    --accent-hover: #8bbcf0;
+    --accent-soft: rgba(106, 168, 234, .12);
+    --code-bg: #171d26;
+    --nav-bg: rgba(15, 19, 24, .9);
+    --shadow: 0 30px 60px -30px rgba(0, 0, 0, .8), 0 0 0 1px #222b36;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 80px; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 400 16px/1.7 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--accent); text-decoration: none; font-weight: 500; }
+a:hover { color: var(--accent-hover); }
+h1, h2, h3, p { margin: 0; }
+h1, h2, h3 { font-weight: 500; color: var(--text); letter-spacing: -.01em; text-wrap: balance; }
+code, pre, kbd { font-family: var(--mono); }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+.container { width: 100%; max-width: 1140px; margin: 0 auto; padding: 0 20px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--bg); padding: 8px 12px; z-index: 20; }
+.skip:focus { left: 8px; }
+
+/* Navbar */
+.nav {
+  position: sticky; top: 0; z-index: 10;
+  background: var(--nav-bg);
+  -webkit-backdrop-filter: saturate(180%) blur(10px); backdrop-filter: saturate(180%) blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.nav .container { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+.brand:hover { color: var(--text); }
+.brand svg { width: 30px; height: 21px; flex: none; }
+.brand span span { color: var(--faint); font-weight: 500; }
+.nav-links { display: flex; align-items: center; gap: 30px; list-style: none; margin: 0; padding: 0; }
+.nav-links li { display: flex; }
+.nav-links a { color: var(--muted); font-size: 15px; font-weight: 400; }
+.nav-links a:hover { color: var(--accent); }
+.nav-links .gh { display: inline-flex; align-items: center; gap: 7px; color: var(--text); font-weight: 500; }
+.nav-links .gh svg { width: 18px; height: 18px; }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 11px 26px; border-radius: 4px; border: 1px solid var(--accent);
+  background: var(--accent); color: #fff; font-size: 16px; font-weight: 500; line-height: 1.3;
+  transition: background-color .15s, border-color .15s, color .15s;
+}
+.btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+.btn svg { width: 18px; height: 18px; }
+.btn-ghost { background: transparent; color: var(--muted); border-color: var(--line-strong); }
+.btn-ghost:hover { background: transparent; color: var(--accent); border-color: var(--accent); }
+@media (prefers-color-scheme: dark) {
+  .btn:not(.btn-ghost) { background: #387ed1; border-color: #387ed1; }
+  .btn:not(.btn-ghost):hover { background: #4a8bd8; border-color: #4a8bd8; }
+}
+
+/* Hero */
+.hero { padding: 76px 0 0; text-align: center; }
+.eyebrow { display: inline-block; font-size: 13px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin-bottom: 18px; }
+.hero h1 { font-size: clamp(32px, 5.2vw, 52px); line-height: 1.15; letter-spacing: -.025em; }
+.hero .sub { text-wrap: balance; max-width: 660px; margin: 20px auto 0; font-size: clamp(16px, 1.6vw, 19px); color: var(--muted); }
+
+.install { max-width: 880px; margin: 36px auto 0; text-align: left; }
+.tabs { display: flex; gap: 4px; }
+.tab {
+  background: none; border: 0; border-bottom: 2px solid transparent;
+  padding: 6px 12px 8px; font-size: 14px; color: var(--faint); font-weight: 500;
+  transition: color .15s, border-color .15s;
+}
+.tab:hover { color: var(--text); }
+.tab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.cmd {
+  display: flex; align-items: center; gap: 4px;
+  background: var(--code-bg); border: 1px solid var(--line-strong); border-radius: 6px;
+  padding: 4px 4px 4px 16px; min-width: 0;
+}
+.install .cmd { border-top-left-radius: 0; margin-top: -1px; }
+.cmd pre {
+  flex: 1; min-width: 0; margin: 0; padding: 10px 0; overflow-x: auto; white-space: pre;
+  font-size: 14px; line-height: 1.5; color: var(--text); scrollbar-width: none;
+}
+.cmd pre::-webkit-scrollbar { display: none; }
+.cmd pre::before { content: "$ "; color: var(--faint); user-select: none; }
+.cmd.ps pre::before { content: "> "; }
+.cmd.plain pre::before { content: none; }
+.copy {
+  flex: none; display: inline-flex; align-items: center; gap: 6px;
+  min-width: 78px; justify-content: center;
+  background: var(--bg); border: 1px solid var(--line-strong); border-radius: 4px;
+  padding: 7px 10px; font-size: 13px; font-weight: 500; color: var(--muted);
+  transition: color .15s, border-color .15s;
+}
+.copy:hover { color: var(--accent); border-color: var(--accent); }
+.copy.done { color: #2a9d5c; border-color: #2a9d5c; }
+.copy svg { width: 14px; height: 14px; }
+.install-note { margin-top: 12px; font-size: 13.5px; color: var(--faint); text-align: center; }
+.cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 30px; }
+
+/* Terminal window */
+.term {
+  background: var(--term-bg); border-radius: 10px; overflow: hidden;
+  box-shadow: var(--shadow); text-align: left;
+}
+.term-bar {
+  display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px;
+  background: var(--term-bar); border-bottom: 1px solid var(--term-line);
+}
+.dots { display: flex; gap: 7px; flex: none; }
+.dots i { width: 11px; height: 11px; border-radius: 50%; background: #303a47; }
+.term-title { flex: 1; min-width: 0; text-align: center; font: 400 12.5px var(--mono); color: var(--term-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.term-bar .dots + .term-title { margin-right: 47px; }
+.term img { width: 100%; aspect-ratio: 16 / 9; background: var(--term-bg); }
+
+.showcase { padding: 60px 0 0; }
+.showcase .term { max-width: 1100px; margin: 0 auto; }
+.showcase-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 18px; margin-top: 22px; font-size: 14px; color: var(--faint); }
+.play {
+  display: inline-flex; align-items: center; gap: 8px; background: none;
+  border: 1px solid var(--line-strong); border-radius: 100px; padding: 6px 16px 6px 12px;
+  font-size: 14px; font-weight: 500; color: var(--text);
+  transition: color .15s, border-color .15s;
+}
+.play:hover { color: var(--accent); border-color: var(--accent); }
+.play svg { width: 14px; height: 14px; fill: currentColor; }
+kbd {
+  display: inline-block; min-width: 22px; padding: 1px 6px; text-align: center;
+  font-size: 12.5px; line-height: 1.5; color: var(--text);
+  background: var(--code-bg); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px;
+}
+
+/* Sections */
+section { padding: 96px 0; }
+.alt { background: var(--bg-alt); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.head { max-width: 640px; margin: 0 auto 56px; text-align: center; }
+.head h2, .split h2 { font-size: clamp(26px, 3.2vw, 34px); line-height: 1.25; letter-spacing: -.02em; }
+.head p { text-wrap: balance; }
+.head p, .split .lede { margin-top: 14px; color: var(--muted); font-size: 17px; }
+p code, li code, .note code {
+  font-size: .88em; padding: 2px 6px; border-radius: 4px;
+  background: var(--code-bg); border: 1px solid var(--line); color: var(--text); white-space: nowrap;
+}
+
+/* Features */
+.features { display: grid; grid-template-columns: repeat(4, 1fr); gap: 48px 40px; }
+.feature svg { width: 28px; height: 28px; stroke: var(--accent); fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.feature h3 { margin-top: 16px; font-size: 17px; line-height: 1.4; }
+.feature p { margin-top: 8px; font-size: 15px; line-height: 1.65; color: var(--muted); }
+
+/* Split layout */
+.split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; align-items: center; }
+.split > * { min-width: 0; }
+.ticks { list-style: none; margin: 26px 0 0; padding: 0; display: grid; gap: 14px; }
+.ticks li { position: relative; padding-left: 28px; color: var(--muted); font-size: 15.5px; line-height: 1.6; }
+.ticks li::before {
+  content: ""; position: absolute; left: 2px; top: .45em; width: 12px; height: 6px;
+  border: solid var(--accent); border-width: 0 0 2px 2px; transform: rotate(-45deg);
+}
+.ticks strong { color: var(--text); font-weight: 500; }
+.more { display: inline-block; margin-top: 26px; font-size: 15.5px; }
+.more::after { content: " \2192"; }
+
+/* Shell sessions */
+.term .tabs { flex: 1; min-width: 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.term .tabs::-webkit-scrollbar { display: none; }
+.term .tab { flex: none; padding: 9px 12px; font: 400 12.5px var(--mono); color: var(--term-dim); border-bottom: 2px solid transparent; }
+.term .tab:hover { color: var(--term-text); }
+.term .tab[aria-selected="true"] { color: var(--term-text); border-bottom-color: var(--term-blue); }
+.term :focus-visible { outline-color: var(--term-blue); outline-offset: -2px; }
+.shell {
+  margin: 0; padding: 20px 22px 24px; min-height: 372px; overflow-x: auto;
+  font-size: 13px; line-height: 1.65; color: var(--term-text); white-space: pre; tab-size: 8;
+  scrollbar-color: #2c3642 transparent; scrollbar-width: thin;
+}
+.shell .p { color: var(--term-blue); user-select: none; }
+.shell .c { color: #fff; }
+.shell .d { color: var(--term-dim); }
+.shell .g { color: var(--term-green); }
+.shell .r { color: var(--term-red); }
+.shell .b { color: var(--term-blue); }
+.cursor { display: inline-block; width: .6em; height: 1.15em; vertical-align: text-bottom; background: var(--term-text); animation: blink 1.1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* Gallery */
+.gallery-tabs { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px; margin-bottom: 28px; }
+.gallery-tabs .tab {
+  border: 1px solid transparent; border-radius: 100px; padding: 6px 14px; font-size: 14px; color: var(--muted);
+}
+.gallery-tabs .tab b { font: 500 12px var(--mono); color: var(--faint); margin-right: 6px; }
+.gallery-tabs .tab:hover { color: var(--text); border-color: var(--line-strong); }
+.gallery-tabs .tab[aria-selected="true"] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.gallery-tabs .tab[aria-selected="true"] b { color: var(--accent); }
+.gallery .term { max-width: 1000px; margin: 0 auto; }
+.gallery figure { margin: 0; }
+.gallery figcaption { max-width: 640px; margin: 22px auto 0; text-align: center; color: var(--muted); font-size: 15.5px; }
+
+/* Agents */
+.prompt {
+  background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden;
+}
+.prompt-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--faint); }
+.prompt p { padding: 18px 16px 20px; font: 400 14.5px/1.7 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.prompt p code { padding: 0; border: 0; background: none; font-size: 1em; white-space: normal; }
+.steps { list-style: none; counter-reset: s; margin: 24px 0 0; padding: 0; display: grid; gap: 12px; }
+.steps li { counter-increment: s; position: relative; padding-left: 38px; color: var(--muted); font-size: 15.5px; line-height: 1.6; }
+.steps li::before {
+  content: counter(s); position: absolute; left: 0; top: 0; width: 25px; height: 25px; border-radius: 50%;
+  border: 1px solid var(--line-strong); color: var(--accent); font: 500 12.5px/23px var(--mono); text-align: center;
+}
+.note { margin-top: 20px; padding: 12px 16px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 4px 4px 0; font-size: 14.5px; color: var(--muted); }
+
+/* Quickstart */
+.quick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 26px 24px 24px; background: var(--bg); min-width: 0; }
+.card .n { font: 500 13px var(--mono); color: var(--accent); }
+.card h3 { margin-top: 8px; font-size: 18px; }
+.card p { margin: 8px 0 18px; font-size: 15px; line-height: 1.65; color: var(--muted); }
+.card .cmd + .cmd { margin-top: 8px; }
+
+/* Footer */
+footer { background: var(--bg-alt); border-top: 1px solid var(--line); padding: 56px 0 40px; font-size: 14.5px; }
+.foot { display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); gap: 40px; }
+.foot .brand { font-size: 17px; }
+.foot .about { margin-top: 14px; color: var(--faint); font-size: 13.5px; line-height: 1.7; max-width: 280px; }
+.foot h3 { font-size: 15px; margin-bottom: 12px; }
+.foot ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.foot ul a { color: var(--muted); font-weight: 400; }
+.foot ul a:hover { color: var(--accent); }
+.small { margin-top: 44px; padding-top: 24px; border-top: 1px solid var(--line); color: var(--faint); font-size: 12.5px; line-height: 1.75; }
+.small p + p { margin-top: 10px; }
+.small a { font-weight: 400; }
+
+[hidden] { display: none !important; }
+
+@media (max-width: 960px) {
+  .features { grid-template-columns: repeat(2, 1fr); }
+  .split { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+  .quick { grid-template-columns: minmax(0, 1fr); }
+  .foot { grid-template-columns: repeat(3, 1fr); }
+  .foot > :first-child { grid-column: 1 / -1; }
+  section { padding: 72px 0; }
+}
+@media (max-width: 720px) {
+  .nav-links { gap: 20px; }
+  .nav-links .opt { display: none; }
+}
+@media (max-width: 560px) {
+  .container { padding: 0 16px; }
+  .hero { padding-top: 48px; }
+  .showcase { padding-top: 44px; }
+  section { padding: 60px 0; }
+  .head { margin-bottom: 40px; }
+  .features { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+  .btn { flex: 1 1 100%; }
+  .cmd { padding-left: 12px; }
+  .cmd pre { font-size: 13px; }
+  .copy { min-width: 0; padding: 8px 10px; }
+  .copy span { display: none; }
+  .term { border-radius: 8px; }
+  .term-bar { height: 34px; padding: 0 10px; }
+  .dots i { width: 9px; height: 9px; }
+  .shell { padding: 16px; font-size: 12px; min-height: 340px; }
+  .gallery-tabs { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px 22px; padding: 0 16px; scrollbar-width: none; }
+  .gallery-tabs::-webkit-scrollbar { display: none; }
+  .gallery-tabs .tab { flex: none; }
+  .foot { grid-template-columns: repeat(2, 1fr); gap: 32px 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+
+<header class="nav">
+  <div class="container">
+    <a class="brand" href="#top" aria-label="Kite CLI home">
+      <svg viewBox="5 13 49 34" aria-hidden="true"><path fill="#DB342C" d="M36.717 29.855 21.82 44.753h29.795z"/><path fill="#F6461A" d="M36.759 29.897 51.615 15.042H21.862L7 29.898 21.862 44.76z"/></svg>
+      <span>Kite <span>CLI</span></span>
+    </a>
+    <nav aria-label="Main">
+      <ul class="nav-links">
+        <li class="opt"><a href="#features">Features</a></li>
+        <li class="opt"><a href="#scripting">Scripting</a></li>
+        <li class="opt"><a href="#workspaces">Workspaces</a></li>
+        <li class="opt"><a href="#agents">AI agents</a></li>
+        <li><a href="https://github.com/zerodha/kite-cli/blob/main/docs/guide/README.md">Docs</a></li>
+        <li><a class="gh" href="https://github.com/zerodha/kite-cli">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.33.66.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg>GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<div id="top" class="hero">
+  <div class="container">
+    <span class="eyebrow">The official Zerodha Kite CLI</span>
+    <h1>Kite, in your terminal</h1>
+    <p class="sub">A command-line interface and full-screen terminal workspace for Zerodha Kite. Watch live markets, read charts and option chains, manage your portfolio, and place orders from your terminal or a shell script.</p>
+
+    <div class="install" data-tabs>
+      <div class="tabs" role="tablist" aria-label="Install command by platform">
+        <button class="tab" role="tab" id="t-unix" aria-controls="p-unix" aria-selected="true">macOS and Linux</button>
+        <button class="tab" role="tab" id="t-win" aria-controls="p-win" aria-selected="false" tabindex="-1">Windows</button>
+      </div>
+      <div class="cmd" role="tabpanel" id="p-unix" aria-labelledby="t-unix">
+        <pre tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/install.sh | sh</code></pre>
+        <button class="copy" type="button" aria-label="Copy install command"></button>
+      </div>
+      <div class="cmd ps" role="tabpanel" id="p-win" aria-labelledby="t-win" hidden>
+        <pre tabindex="0"><code>irm https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/install.ps1 | iex</code></pre>
+        <button class="copy" type="button" aria-label="Copy PowerShell install command"></button>
+      </div>
+      <p class="install-note">Prebuilt binaries for Linux, macOS, and Windows. The installer verifies the SHA-256 checksum before extracting <code>kite</code>.</p>
+    </div>
+
+    <div class="cta">
+      <a class="btn" href="https://github.com/zerodha/kite-cli">
+        <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.34c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.17-.89-1.17-.73-.5.05-.49.05-.49.8.06 1.23.83 1.23.83.72 1.22 1.88.87 2.33.66.07-.52.28-.87.5-1.07-1.77-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48v2.19c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg>
+        View on GitHub</a>
+      <a class="btn btn-ghost" href="https://github.com/zerodha/kite-cli/blob/main/docs/guide/getting-started.md">Read the docs</a>
+    </div>
+  </div>
+
+  <div class="showcase">
+    <div class="container">
+      <div class="term">
+        <div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">kite</span></div>
+        <img id="tour" src="assets/screenshots/overview.png" width="1920" height="1080" fetchpriority="high" decoding="async"
+             alt="The Kite terminal UI Overview workspace: portfolio value, day and total P&amp;L, available funds, positions, holdings, indices, and Nifty 50 movers.">
+      </div>
+      <div class="showcase-foot">
+        <button class="play" type="button" id="play" aria-pressed="false">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z"/></svg><span>Play the tour</span>
+        </button>
+        <span>Run <kbd>kite</kbd> to open the workspace. Press <kbd>1</kbd> to <kbd>6</kbd> to switch views, <kbd>?</kbd> for shortcuts.</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<section id="features">
+  <div class="container">
+    <div class="head">
+      <h2>Everything on Kite, keyboard first</h2>
+      <p>One binary gives you a live trading workspace and a composable CLI that share the same session.</p>
+    </div>
+    <div class="features">
+      <div class="feature">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></svg>
+        <h3>Live market data</h3>
+        <p>Stream real-time quotes, indices, 5-level market depth, and top movers across your Kite watchlists or custom instrument lists.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.5 3.1 8 7.5 9.5 4.4-1.5 7.5-5 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg>
+        <h3>Orders with a safety catch</h3>
+        <p>Place, modify, and cancel orders, GTT triggers, and price alerts. Trading commands preview the request and send nothing until you pass <code>--confirm</code>.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg>
+        <h3>Portfolio and funds</h3>
+        <p>Track holdings, net and day positions, real-time profit and loss, and available margins.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v4M7 15v6M17 3v6M17 17v4"/><rect x="5" y="7" width="4" height="8" rx="1"/><rect x="15" y="9" width="4" height="8" rx="1"/></svg>
+        <h3>Charts and indicators</h3>
+        <p>Candlestick charts with volume, multiple intervals, and built-in SMA, EMA, Bollinger Bands, RSI, and MACD.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M3 14.5h18M9 4v16M15 4v16"/></svg>
+        <h3>Option chains</h3>
+        <p>Live option chains with open interest and expiry selection, next to a chart of the underlying instrument.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16V9M10 16V9M14 16V9M18 16V9M3 9l9-5 9 5z"/></svg>
+        <h3>IPOs and bids</h3>
+        <p>Browse open IPOs, government securities, auctions, and corporate actions, then open one on Kite Web to apply.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16M12 12h9"/></svg>
+        <h3>Six workspaces, 22 themes</h3>
+        <p>Switch workspaces with <code>1</code> to <code>6</code>, resize or maximise panes, search from the command palette, keep local notes, and preview themes live with <code>T</code>.</p>
+      </div>
+      <div class="feature">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 7 5 5-5 5M13 17h6"/></svg>
+        <h3>Scriptable CLI</h3>
+        <p>Query quotes, historical candles, orders, and portfolio data from standard UNIX pipelines with structured <code>--json</code> output.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="scripting" class="alt">
+  <div class="container split">
+    <div>
+      <h2>Script it</h2>
+      <p class="lede">Every command works in a pipeline. Readable tables by default, raw Kite JSON when you ask for it.</p>
+      <ul class="ticks">
+        <li><strong><code>--json</code> on every command.</strong> Prints Kite's <code>data</code> payload unchanged, ready for <code>jq</code>.</li>
+        <li><strong>Dry run by default.</strong> Order, GTT, alert, and raw write commands print the exact request and send nothing without <code>--confirm</code>.</li>
+        <li><strong>Predictable exit codes.</strong> <code>0</code> for success, <code>1</code> for runtime or API errors, <code>2</code> for usage errors.</li>
+        <li><strong>Clean streams.</strong> Data goes to <code>stdout</code>, warnings and hints go to <code>stderr</code>, and colour turns off in pipes.</li>
+      </ul>
+      <a class="more" href="https://github.com/zerodha/kite-cli/blob/main/docs/guide/scripting.md">Scripting guide</a>
+    </div>
+
+    <div class="term" data-tabs>
+      <div class="term-bar">
+        <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div class="tabs" role="tablist" aria-label="Shell examples">
+          <button class="tab" role="tab" id="s-quote" aria-controls="sp-quote" aria-selected="true">quote</button>
+          <button class="tab" role="tab" id="s-json" aria-controls="sp-json" aria-selected="false" tabindex="-1">json + jq</button>
+          <button class="tab" role="tab" id="s-dry" aria-controls="sp-dry" aria-selected="false" tabindex="-1">dry run</button>
+          <button class="tab" role="tab" id="s-stream" aria-controls="sp-stream" aria-selected="false" tabindex="-1">stream</button>
+        </div>
+      </div>
+<pre class="shell" role="tabpanel" id="sp-quote" aria-labelledby="s-quote" tabindex="0"><span class="p">$</span> <span class="c">kite market quote NSE:INFY</span>
+NSE:INFY  1,412.95 <span class="g">+23.30 +1.68%</span>
+
+<span class="d">    OPEN      HIGH       LOW     CLOSE     VOLUME  AVG PRICE</span>
+1,396.00  1,421.75  1,395.55  1,389.65  73,60,198   1,412.47
+
+<span class="d">Last trade</span>  5 @ 15:45:52
+<span class="d">Buy / sell</span>  0 / 5,191
+<span class="d">Circuits</span>    1,250.70 – 1,528.60
+<span class="d">Updated</span>     2021-06-08 15:45:56 IST
+
+<span class="d">BID QTY  ORDERS  BID       ASK  ORDERS  ASK QTY</span>
+      –       –    –  <span class="r">1,412.95</span>      13    5,191
+<span class="p">$</span> <span class="cursor"></span></pre>
+<pre class="shell" role="tabpanel" id="sp-json" aria-labelledby="s-json" tabindex="0" hidden><span class="p">$</span> <span class="c">kite --json market ltp NSE:INFY</span>
+{
+  <span class="b">"NSE:INFY"</span>: {
+    <span class="b">"instrument_token"</span>: 408065,
+    <span class="b">"last_price"</span>: 1074.35
+  }
+}
+<span class="p">$</span> <span class="c">kite --json portfolio holdings \</span>
+<span class="c">    | jq -r '.[] | [.tradingsymbol, .quantity, .last_price] | @tsv'</span>
+AARON	1	352.95
+SBIN	16	762.45
+<span class="p">$</span> <span class="c">kite --json doctor | jq -e .ok</span>
+true
+<span class="p">$</span> <span class="cursor"></span></pre>
+<pre class="shell" role="tabpanel" id="sp-dry" aria-labelledby="s-dry" tabindex="0" hidden><span class="p">$</span> <span class="c">kite orders place --exchange NSE --tradingsymbol INFY \</span>
+<span class="c">    --transaction-type BUY --order-type LIMIT --quantity 1 \</span>
+<span class="c">    --product CNC --price 1500 --validity DAY</span>
+<span class="b">DRY RUN</span>  nothing was sent to Kite
+<span class="g">BUY</span> 1 NSE:INFY  LIMIT @ 1,500.00  CNC  DAY
+
+POST /orders/regular
+<span class="d">exchange</span>          NSE
+<span class="d">tradingsymbol</span>     INFY
+<span class="d">transaction_type</span>  BUY
+<span class="d">order_type</span>        LIMIT
+<span class="d">quantity</span>          1
+<span class="d">product</span>           CNC
+<span class="d">price</span>             1500
+<span class="d">validity</span>          DAY
+<span class="d">hint: add --confirm to place the order</span></pre>
+<pre class="shell" role="tabpanel" id="sp-stream" aria-labelledby="s-stream" tabindex="0" hidden><span class="p">$</span> <span class="c">kite stream ticks NSE:INFY --mode full --limit 3</span>
+<span class="d">Streaming NSE:INFY in full mode; stops after 3 ticks (--limit 0 for no limit)</span>
+<span class="d">TIME      INSTRUMENT         LTP         CHG      CHG%        VOLUME</span>
+10:41:27  NSE:INFY      1,573.70       <span class="g">+5.90    +0.38%</span>     11,92,471
+10:41:27  NSE:INFY      1,573.70       <span class="g">+5.90    +0.38%</span>     11,92,471
+10:41:27  NSE:INFY      1,573.70       <span class="g">+5.90    +0.38%</span>     11,92,471
+<span class="d">3 ticks in 0.7s</span>
+<span class="p">$</span> <span class="c">kite --json stream ticks --token 408065 --mode full \</span>
+<span class="c">    --limit 0 --timeout-seconds 1 \</span>
+<span class="c">    | jq -c '{instrument_token, last_price, volume}'</span>
+{"instrument_token":408065,"last_price":1573.7,"volume":1192471}
+{"instrument_token":408065,"last_price":1573.7,"volume":1192471}
+{"instrument_token":408065,"last_price":1573.7,"volume":1192471}
+<span class="p">$</span> <span class="cursor"></span></pre>
+    </div>
+  </div>
+</section>
+
+<section id="workspaces">
+  <div class="container gallery" data-tabs>
+    <div class="head">
+      <h2>Six workspaces, one keystroke apart</h2>
+      <p>Each view is a set of resizable panes. Press a number key to switch, or <code>T</code> to open the theme picker.</p>
+    </div>
+    <div class="gallery-tabs" role="tablist" aria-label="Workspace screenshots">
+      <button class="tab" role="tab" id="g-1" aria-controls="gp-1" aria-selected="false" tabindex="-1"><b>1</b>Overview</button>
+      <button class="tab" role="tab" id="g-2" aria-controls="gp-2" aria-selected="true"><b>2</b>Trading</button>
+      <button class="tab" role="tab" id="g-3" aria-controls="gp-3" aria-selected="false" tabindex="-1"><b>3</b>Portfolio</button>
+      <button class="tab" role="tab" id="g-4" aria-controls="gp-4" aria-selected="false" tabindex="-1"><b>4</b>Option Chain</button>
+      <button class="tab" role="tab" id="g-5" aria-controls="gp-5" aria-selected="false" tabindex="-1"><b>5</b>Orders</button>
+      <button class="tab" role="tab" id="g-6" aria-controls="gp-6" aria-selected="false" tabindex="-1"><b>6</b>IPO &amp; Bids</button>
+      <button class="tab" role="tab" id="g-7" aria-controls="gp-7" aria-selected="false" tabindex="-1"><b>T</b>Themes</button>
+    </div>
+
+    <figure role="tabpanel" id="gp-1" aria-labelledby="g-1" hidden>
+      <div class="term"><div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">kite · Overview</span></div>
+        <img src="assets/screenshots/overview.png" width="1920" height="1080" loading="lazy" decoding="async" alt="Overview workspace screenshot"></div>
+      <figcaption>Portfolio value, day and overall profit and loss, available funds, positions and holdings snapshots, tracked indices, and top market movers.</figcaption>
+    </figure>
+    <figure role="tabpanel" id="gp-2" aria-labelledby="g-2">
+      <div class="term"><div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">kite · Trading</span></div>
+        <img src="assets/screenshots/trading.png" width="1920" height="1080" loading="lazy" decoding="async" alt="Trading workspace screenshot"></div>
+      <figcaption>A real-time watchlist alongside a candlestick chart, a 5-level market depth ladder, and today's order book.</figcaption>
+    </figure>
+    <figure role="tabpanel" id="gp-3" aria-labelledby="g-3" hidden>
+      <div class="term"><div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">kite · Portfolio</span></div>
+        <img src="assets/screenshots/portfolio.png" width="1920" height="1080" loading="lazy" decoding="async" alt="Portfolio workspace screenshot"></div>
+      <figcaption>Open positions, mutual fund holdings, demat and MTF holdings with sortable columns, and a full equity and commodity margin breakdown.</figcaption>
+    </figure>
+    <figure role="tabpanel" id="gp-4" aria-labelledby="g-4" hidden>
+      <div class="term"><div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">kite · Option Chain</span></div>
+        <img src="assets/screenshots/option-chain.png" width="1920" height="1080" loading="lazy" decoding="async" alt="Option Chain workspace screenshot"></div>
+      <figcaption>A live option chain with call and put open interest and expiry selection, alongside a chart of the underlying spot instrument.</figcaption>
+    </figure>
+    <figure role="tabpanel" id="gp-5" aria-labelledby="g-5" hidden>
+      <div class="term"><div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">kite · Orders</span></div>
+        <img src="assets/screenshots/orders.png" width="1920" height="1080" loading="lazy" decoding="async" alt="Orders workspace screenshot"></div>
+      <figcaption>Today's order book, Good Till Triggered (GTT) triggers, and account price alerts, including alert-to-order baskets, in one view.</figcaption>
+    </figure>
+    <figure role="tabpanel" id="gp-6" aria-labelledby="g-6" hidden>
+      <div class="term"><div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">kite · IPO &amp; Bids</span></div>
+        <img src="assets/screenshots/ipo-bids.png" width="1920" height="1080" loading="lazy" decoding="async" alt="IPO and Bids workspace screenshot"></div>
+      <figcaption>Open issues and applications across IPOs, government securities, auctions, and corporate actions.</figcaption>
+    </figure>
+    <figure role="tabpanel" id="gp-7" aria-labelledby="g-7" hidden>
+      <div class="term"><div class="term-bar"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="term-title">kite · Themes</span></div>
+        <img src="assets/screenshots/themes.png" width="1920" height="1080" loading="lazy" decoding="async" alt="Theme picker screenshot"></div>
+      <figcaption>Press <code>T</code> from any workspace to step through the 22 built-in themes with a live preview, then <code>Enter</code> to apply and save.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="agents" class="alt">
+  <div class="container split">
+    <div>
+      <h2>Works with AI coding agents</h2>
+      <p class="lede">Claude Code, Codex, Cursor, and other agents that run shell commands can use <code>kite</code> to analyse your portfolio and research live or historical market data.</p>
+      <ul class="ticks">
+        <li><strong>Structured output.</strong> <code>--json</code> on every command, with <code>stdout</code> kept separate from <code>stderr</code>.</li>
+        <li><strong>Self-discoverable.</strong> Agents read <code>kite --help</code> to find subcommands and flags. No separate MCP server needed.</li>
+        <li><strong>Sign-in stays with you.</strong> The agent never sees your password, 2FA code, or raw access token.</li>
+      </ul>
+      <a class="more" href="https://github.com/zerodha/kite-cli/blob/main/docs/guide/agents.md">Using with AI agents</a>
+    </div>
+    <div>
+      <div class="prompt">
+        <div class="prompt-bar"><span>Give this prompt to your agent</span><button class="copy" type="button" aria-label="Copy agent setup prompt"></button></div>
+        <p><code>Fetch and follow the instructions at https://raw.githubusercontent.com/zerodha/kite-cli/main/skills/prompt.md to set me up with Kite CLI.</code></p>
+      </div>
+      <ol class="steps">
+        <li>Checks whether <code>kite</code> is installed, and runs the official installer if it is not.</li>
+        <li>Downloads the official <code>kite</code> agent skill into your agent's skills directory.</li>
+        <li>Runs <code>kite --json doctor</code> to verify the install and check for an active session.</li>
+      </ol>
+      <p class="note">Agents cannot sign in on your behalf. Run <code>kite auth login</code> in your own terminal, then tell the agent you are done.</p>
+    </div>
+  </div>
+</section>
+
+<section id="quickstart">
+  <div class="container">
+    <div class="head">
+      <h2>Up and running in a minute</h2>
+      <p>Install, then pick your way in. The terminal UI and the CLI share the same session.</p>
+    </div>
+    <div class="quick">
+      <div class="card">
+        <span class="n">01</span>
+        <h3>Launch the workspace</h3>
+        <p>If you are not signed in yet, <code>kite</code> opens a sign-in screen for your Kite user ID, password, and 2FA code.</p>
+        <div class="cmd"><pre><code>kite</code></pre><button class="copy" type="button" aria-label="Copy command"></button></div>
+      </div>
+      <div class="card">
+        <span class="n">02</span>
+        <h3>Or sign in from the shell</h3>
+        <p>For CLI commands without the TUI, sign in from the terminal first, then verify your setup.</p>
+        <div class="cmd"><pre><code>kite auth login</code></pre><button class="copy" type="button" aria-label="Copy command"></button></div>
+        <div class="cmd"><pre><code>kite doctor</code></pre><button class="copy" type="button" aria-label="Copy command"></button></div>
+      </div>
+      <div class="card">
+        <span class="n">03</span>
+        <h3>Stay up to date</h3>
+        <p>Check for a newer release and install it in place. Installed with Nix or a package manager? Upgrade with that instead.</p>
+        <div class="cmd"><pre><code>kite upgrade --check</code></pre><button class="copy" type="button" aria-label="Copy command"></button></div>
+        <div class="cmd"><pre><code>kite upgrade</code></pre><button class="copy" type="button" aria-label="Copy command"></button></div>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="container">
+    <div class="foot">
+      <div>
+        <a class="brand" href="#top" aria-label="Kite CLI home">
+          <svg viewBox="5 13 49 34" aria-hidden="true"><path fill="#DB342C" d="M36.717 29.855 21.82 44.753h29.795z"/><path fill="#F6461A" d="M36.759 29.897 51.615 15.042H21.862L7 29.898 21.862 44.76z"/></svg>
+          <span>Kite <span>CLI</span></span>
+        </a>
+        <p class="about">The official command-line interface for Zerodha Kite. Open source under the MIT License.</p>
+      </div>
+      <div>
+        <h3>Project</h3>
+        <ul>
+          <li><a href="https://github.com/zerodha/kite-cli">GitHub</a></li>
+          <li><a href="https://github.com/zerodha/kite-cli/releases">Releases</a></li>
+          <li><a href="https://github.com/zerodha/kite-cli/blob/main/docs/INSTALL.md">Installation</a></li>
+          <li><a href="https://github.com/zerodha/kite-cli/blob/main/CONTRIBUTING.md">Contributing</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Docs</h3>
+        <ul>
+          <li><a href="https://github.com/zerodha/kite-cli/blob/main/docs/guide/getting-started.md">Getting started</a></li>
+          <li><a href="https://github.com/zerodha/kite-cli/blob/main/docs/guide/tui.md">Terminal UI guide</a></li>
+          <li><a href="https://github.com/zerodha/kite-cli/blob/main/docs/CLI_REFERENCE.md">CLI reference</a></li>
+          <li><a href="https://github.com/zerodha/kite-cli/blob/main/docs/guide/troubleshooting.md">Troubleshooting</a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Zerodha</h3>
+        <ul>
+          <li><a href="https://zerodha.com">zerodha.com</a></li>
+          <li><a href="https://kite.zerodha.com">Kite Web</a></li>
+          <li><a href="https://kite.trade/docs/connect/v3/">Kite Connect API</a></li>
+          <li><a href="https://github.com/zerodha/kiteconnect-rs">kiteconnect-rs</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="small">
+      <p>&copy; 2026 Zerodha Technology Pvt. Ltd. Kite CLI is licensed under the <a href="https://github.com/zerodha/kite-cli/blob/main/LICENSE">MIT License</a>.</p>
+      <p>Investments in the securities market are subject to market risks. Read all the related documents carefully before investing. Screenshots and sample output on this page are illustrative. Never share your password, two-factor codes, or <code>config.json</code>.</p>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function () {
+  var ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>';
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (resolve, reject) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = document.execCommand('copy');
+      ta.remove();
+      ok ? resolve() : reject(new Error('copy failed'));
+    });
+  }
+
+  document.querySelectorAll('.copy').forEach(function (btn) {
+    btn.innerHTML = ICON + '<span>Copy</span>';
+    var label = btn.lastChild, timer;
+    btn.addEventListener('click', function () {
+      var code = btn.closest('.cmd, .prompt').querySelector('code');
+      copyText(code.textContent.trim()).then(function () {
+        btn.classList.add('done');
+        label.textContent = 'Copied';
+      }, function () {
+        label.textContent = 'Failed';
+      }).then(function () {
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          btn.classList.remove('done');
+          label.textContent = 'Copy';
+        }, 1600);
+      });
+    });
+  });
+
+  document.querySelectorAll('[data-tabs]').forEach(function (group) {
+    var tabs = Array.prototype.slice.call(group.querySelectorAll('[role=tab]'));
+    function select(tab, focus) {
+      tabs.forEach(function (t) {
+        var on = t === tab;
+        t.setAttribute('aria-selected', on);
+        t.tabIndex = on ? 0 : -1;
+        document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+      });
+      if (focus) tab.focus();
+    }
+    tabs.forEach(function (tab, i) {
+      tab.addEventListener('click', function () { select(tab); });
+      tab.addEventListener('keydown', function (e) {
+        var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        if (!d) return;
+        e.preventDefault();
+        select(tabs[(i + d + tabs.length) % tabs.length], true);
+      });
+    });
+  });
+
+  var play = document.getElementById('play'), tour = document.getElementById('tour');
+  var still = tour.getAttribute('src'), playing = false;
+  play.addEventListener('click', function () {
+    playing = !playing;
+    tour.src = playing ? 'assets/demo.gif' : still;
+    play.setAttribute('aria-pressed', playing);
+    play.querySelector('span').textContent = playing ? 'Stop the tour' : 'Play the tour';
+    play.firstElementChild.innerHTML = playing ? '<path d="M3.5 3.5h9v9h-9z"/>' : '<path d="M4 2.5v11l9-5.5z"/>';
+  });
+})();
+</script>
+</body>
+</html>

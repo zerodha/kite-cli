@@ -216,7 +216,7 @@ fn holdings(value: &serde_json::Value, mtf: bool, doc: &mut Doc) {
         "".into(),
         "".into(),
         render::price(totals.current, ""),
-        render::change(totals.pnl),
+        render::change(totals.current - totals.invested),
         totals
             .pnl_pct()
             .map_or_else(|| "–".into(), render::change_pct),

@@ -495,7 +495,6 @@ fn books_show_a_large_number_whole_or_short_but_never_cut() {
     fund.quantity = 123_456_789.125;
     fund.average_price = 1_234_567.5;
     fund.last_price = 1_234_500.5;
-    fund.pnl = -1_200_000.0;
 
     let mut auction = test_models::auction();
     auction.tradingsymbol = "BIGX".into();
@@ -529,7 +528,7 @@ fn books_show_a_large_number_whole_or_short_but_never_cut() {
         (PaneId::OverviewHoldings, vec!["12,34,500.00", "123456789"]),
         (
             PaneId::PortfolioMf,
-            vec!["123456789.125", "1234567.500", "1234500.500", "-12.00L"],
+            vec!["123456789.125", "1234567.500", "1234500.500", "-827.16Cr"],
         ),
         (PaneId::InvestBids, [&prices[..], &["123456789"]].concat()),
     ] {

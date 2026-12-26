@@ -1534,6 +1534,44 @@ fn grouped_positions_total_each_group_and_leave_json_alone() {
 }
 
 #[test]
+fn a_positions_total_that_misses_a_value_is_a_dash() {
+    let row = |symbol: &str, pnl: Value, m2m: Value| {
+        json!({
+            "tradingsymbol": symbol, "exchange": "NSE", "product": "MIS", "instrument_token": 1,
+            "quantity": 10, "average_price": 100, "last_price": 101, "pnl": pnl, "m2m": m2m,
+        })
+    };
+    for (pnl, m2m, totals) in [
+        (json!(2000), json!(500), ["+3,000.00", "+1,500.00"]),
+        (json!(null), json!(500), ["–", "+1,500.00"]),
+        (json!(2000), json!(null), ["+3,000.00", "–"]),
+        (json!(0), json!(0), ["+1,000.00", "+1,000.00"]),
+    ] {
+        let setup = Setup::new();
+        let body = json!({"status": "success", "data": {
+            "net": [row("AAA", json!(1000), json!(1000)), row("BBB", pnl, m2m)],
+            "day": [],
+        }});
+        setup.server.mock(|when, then| {
+            when.method(GET).path("/portfolio/positions");
+            then.status(200).json_body(body.clone());
+        });
+        let result = setup.run(
+            Path::new(env!("CARGO_BIN_EXE_kite")),
+            &["portfolio", "positions"],
+            false,
+        );
+        let text = String::from_utf8(result.stdout).unwrap();
+        let total = text.lines().find(|line| line.starts_with("Total")).unwrap();
+        assert_eq!(
+            total.split_whitespace().skip(1).collect::<Vec<_>>(),
+            totals,
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn conversion_outputs_show_both_products_without_order_defaults() {
     let setup = Setup::new();
     setup.server.mock(|when, then| {

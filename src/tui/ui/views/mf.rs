@@ -96,9 +96,10 @@ fn mf_row(h: &MfHolding, fit: &columns::ColumnFit, name_w: u16) -> Row<'static> 
             &|| amount(crate::tui::data::mf_invested(h)),
             &|| amount(crate::tui::data::mf_current(h)),
             &|| {
+                let pnl = crate::tui::data::mf_pnl(h);
                 right_styled(
-                    format::fit_money(h.pnl, &format::signed_price(h.pnl), MF_PNL_W as usize),
-                    format::change_style(h.pnl),
+                    format::fit_money(pnl, &format::signed_price(pnl), MF_PNL_W as usize),
+                    format::change_style(pnl),
                 )
             },
             &|| {

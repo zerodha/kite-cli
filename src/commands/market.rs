@@ -267,7 +267,8 @@ fn quote_detail(
     doc: &mut render::Doc,
 ) {
     use render::{Cell, Col, Table, Tone};
-    let close = value["ohlc"]["close"].as_f64();
+    // Kite sends a close of 0 when it has none to compare with.
+    let close = value["ohlc"]["close"].as_f64().filter(|close| *close > 0.0);
     let last = value["last_price"].as_f64();
     let price = |value: &serde_json::Value| render::nullable_price(value, exchange);
     let delta = last.zip(close).map(|(last, close)| last - close);
@@ -275,13 +276,10 @@ fn quote_detail(
         Cell::from(format!("{symbol} ")).tone(Tone::Bold),
         price(&value["last_price"]).tone(Tone::Bold),
         delta.map_or_else(|| "–".into(), |value| render::price_change(value, exchange)),
-        delta
-            .zip(close)
-            .filter(|(_, close)| *close > 0.0)
-            .map_or_else(
-                || "–".into(),
-                |(delta, close)| render::change_pct(delta / close * 100.0),
-            ),
+        delta.zip(close).map_or_else(
+            || "–".into(),
+            |(delta, close)| render::change_pct(delta / close * 100.0),
+        ),
     ])
     .blank();
     let mut table = Table::new(vec![
@@ -432,6 +430,27 @@ mod tests {
                 .unwrap();
             let text = String::from_utf8(out).unwrap();
             assert_eq!(text.split_whitespace().nth(2), Some(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_quote_without_a_previous_close_has_no_change() {
+        use super::{QuoteKind, quote_view};
+        use crate::app::render::{Doc, Term};
+
+        for close in [serde_json::json!({"close": 0}), serde_json::json!({})] {
+            for kind in [QuoteKind::Full, QuoteKind::Ohlc] {
+                let value = serde_json::json!({
+                    "NSE:DEMO": {"last_price": 125, "ohlc": close}
+                });
+                let mut doc = Doc::default();
+                quote_view(&value, &["NSE:DEMO".to_owned()], &kind, &mut doc);
+                let mut out = Vec::new();
+                doc.write(&mut out, Term::default(), &mut Vec::new(), Term::default())
+                    .unwrap();
+                let text = String::from_utf8(out).unwrap();
+                assert_eq!(text.lines().next(), Some("NSE:DEMO  125.00 – –"), "{text}");
+            }
         }
     }
 

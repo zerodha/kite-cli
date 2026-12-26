@@ -107,12 +107,23 @@ pub fn holding_live_pnl(row: &Holding, live_ltp: Option<f64>) -> f64 {
 )]
 pub fn holding_live_day_pnl(row: &Holding, live_ltp: Option<f64>) -> f64 {
     let mark = holding_mark(row, live_ltp);
-    let change = if mark != 0.0 && row.close_price > 0.0 {
-        mark - row.close_price
-    } else {
-        row.day_change.unwrap_or(0.0)
+    let change = match holding_previous_close(row) {
+        Some(close) if mark != 0.0 => mark - close,
+        _ => row.day_change.unwrap_or(0.0),
     };
     change * holding_total_quantity(row) as f64
+}
+
+/// Without a close price, the day change says what it was, so a newer price is
+/// measured from the same close.
+fn holding_previous_close(row: &Holding) -> Option<f64> {
+    if row.close_price > 0.0 {
+        return Some(row.close_price);
+    }
+    row.day_change
+        .filter(|change| *change != 0.0 && row.last_price > 0.0)
+        .map(|change| row.last_price - change)
+        .filter(|close| *close > 0.0)
 }
 
 pub fn mf_invested(row: &MfHolding) -> f64 {
@@ -121,6 +132,11 @@ pub fn mf_invested(row: &MfHolding) -> f64 {
 
 pub fn mf_current(row: &MfHolding) -> f64 {
     row.quantity * row.last_price
+}
+
+/// Kite sends a `pnl` of 0 for every fund, so this works it out.
+pub fn mf_pnl(row: &MfHolding) -> f64 {
+    row.quantity * (row.last_price - row.average_price)
 }
 
 pub fn mf_return_pct(row: &MfHolding) -> Option<f64> {

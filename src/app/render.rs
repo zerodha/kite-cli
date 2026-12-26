@@ -962,12 +962,12 @@ fn position_has_pnl(row: &Value) -> bool {
     f(row, "quantity") == 0.0 || f(row, "average_price") != 0.0
 }
 
-/// Total P&L and day's P&L, or `None` when no row has a P&L.
-fn position_totals<'a>(rows: impl IntoIterator<Item = &'a Value>) -> Option<(f64, f64)> {
-    rows.into_iter()
-        .filter(|row| position_has_pnl(row))
-        .map(|row| (f(row, "pnl"), f(row, "m2m")))
-        .reduce(|(pnl, day), (row_pnl, row_day)| (pnl + row_pnl, day + row_day))
+/// The total P&L and day's P&L cells, or `None` when no row has a P&L. A total
+/// that misses a value is a dash, as it is in that row.
+fn position_totals<'a>(rows: impl IntoIterator<Item = &'a Value> + Clone) -> Option<(Cell, Cell)> {
+    let total = |key| checked_total(rows.clone(), key).map_or_else(|| "–".into(), change);
+    let totals = (total("pnl"), total("m2m"));
+    rows.into_iter().any(position_has_pnl).then_some(totals)
 }
 
 fn position_groups(
@@ -988,7 +988,7 @@ fn position_groups(
     groups
 }
 
-/// A group's total of `key` for JSON: `None` when no row has a P&L or when a
+/// The total of `key`: `None` when no row has a P&L or when a
 /// value it needs is missing, rather than a sum that leaves rows out.
 fn checked_total<'a>(rows: impl IntoIterator<Item = &'a Value>, key: &str) -> Option<f64> {
     let mut total = None;
@@ -1067,10 +1067,7 @@ pub(crate) fn positions(
         for (group, rows) in &groups {
             if let Some(group) = group {
                 let (pnl, day) = position_totals(rows.iter().map(|&index| &value[key][index]))
-                    .map_or_else(
-                        || ("N/A".into(), "N/A".into()),
-                        |(pnl, day)| (change(pnl), change(day)),
-                    );
+                    .unwrap_or_else(|| ("N/A".into(), "N/A".into()));
                 let label = format!("{} ({})", group.label(year), rows.len());
                 table.row(summary(
                     "".into(),
@@ -1106,8 +1103,8 @@ pub(crate) fn positions(
                 }
             }
         }
-        let (pnl, day) = position_totals(rows).unwrap_or_default();
-        table.total(summary("Total".into(), "".into(), change(pnl), change(day)));
+        let (pnl, day) = position_totals(rows).unwrap_or_else(|| (change(0.0), change(0.0)));
+        table.total(summary("Total".into(), "".into(), pnl, day));
         doc.table(table);
     }
 }

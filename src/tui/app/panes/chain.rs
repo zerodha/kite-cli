@@ -704,6 +704,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reconnect_reloads_every_chart_on_screen() {
+        for (preset, charts) in [(Preset::Trading, 1), (Preset::Derivatives, 2)] {
+            let server = httpmock::MockServer::start_async().await;
+            let any = mock_history(&server).await;
+            let (mut app, mut events) = mock_app(&server);
+            app.watch.test_push(crate::tui::marketwatch::WatchItem {
+                exchange: "NSE".into(),
+                tradingsymbol: "INFY".into(),
+                instrument_token: 408_065,
+                ..Default::default()
+            });
+            app.set_workspace(preset);
+            app.derivatives_chain
+                .install(test_chain(), Some(256_265), None);
+            app.derivatives_chain.select(0);
+            render(&app, 160, 45);
+            app.on_ws(TickerEvent::Connected);
+            app.sync_subscriptions();
+            settle(&mut app, &mut events).await;
+            any.assert_calls_async(charts).await;
+
+            app.on_ws(TickerEvent::Reconnecting {
+                attempt: 1,
+                delay: Duration::from_secs(1),
+                reason: "connection lost".into(),
+            });
+            app.on_ws(TickerEvent::Connected);
+            settle(&mut app, &mut events).await;
+            assert_eq!(any.calls_async().await, 2 * charts, "{preset:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn only_the_recently_charted_legs_keep_their_candles() {
         let server = httpmock::MockServer::start_async().await;
         let _any = mock_history(&server).await;

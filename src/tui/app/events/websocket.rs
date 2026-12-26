@@ -18,7 +18,7 @@ impl App {
             }
             TickerEvent::Connected => {
                 if self.ws_state == WsState::Reconnecting {
-                    self.refetch_legs();
+                    self.refetch_charts();
                 }
                 self.ws_state = WsState::Connected;
                 self.candles.forget_volume_totals();

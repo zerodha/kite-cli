@@ -122,7 +122,11 @@ pub fn inr(value: f64) -> String {
 }
 
 pub fn fit_money(value: f64, full: &str, width: usize) -> String {
-    fit_cell(full, &with_sign(compact_amount(value)), width)
+    fit_cell(full, &signed_compact_amount(value), width)
+}
+
+pub fn signed_compact_amount(value: f64) -> String {
+    with_sign(compact_amount(value))
 }
 
 pub fn compact_amount(value: f64) -> String {

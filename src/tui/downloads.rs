@@ -5,7 +5,7 @@ use crate::tui::instruments::InstrumentStore;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
-use tokio::task::JoinSet;
+use tokio::task::{AbortHandle, JoinSet};
 
 type Outcome = Result<Arc<InstrumentStore>, String>;
 
@@ -23,42 +23,78 @@ impl ListLoad {
         }
     }
 
+    fn running(&self) -> bool {
+        self.0.borrow().is_none() && self.0.has_changed().is_ok()
+    }
+
     fn failed(&self) -> bool {
         matches!(&*self.0.borrow(), Some(Err(_)))
     }
 }
 
+struct Latest {
+    /// The publication the load is for.
+    publication: u64,
+    load: ListLoad,
+    task: AbortHandle,
+    /// Whether a session has waited for it.
+    used: bool,
+}
+
 #[derive(Default)]
 pub struct Downloads {
     tasks: JoinSet<()>,
-    /// The latest load, and the publication it is for.
-    latest: Option<(u64, ListLoad)>,
+    latest: Option<Latest>,
 }
 
 impl Downloads {
-    /// The load of the list published last. It runs `load` unless one for that
-    /// publication is running or has succeeded.
-    pub fn list(
+    /// Runs `load` behind the sign-in screen, unless one is running.
+    pub fn start(
+        &mut self,
+        load: impl Future<Output = Result<InstrumentStore, String>> + Send + 'static,
+    ) {
+        self.current(now(), load);
+    }
+
+    /// The load a new session waits for: the one still running, the one that
+    /// finished behind the sign-in screen, or else `load`. A list that a session
+    /// already had is loaded again, as the saved one can be newer.
+    pub fn for_session(
         &mut self,
         load: impl Future<Output = Result<InstrumentStore, String>> + Send + 'static,
     ) -> ListLoad {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_secs());
+        let latest = self.current(now(), load);
+        latest.used = true;
+        latest.load.clone()
+    }
+
+    fn current(
+        &mut self,
+        now: u64,
+        load: impl Future<Output = Result<InstrumentStore, String>> + Send + 'static,
+    ) -> &mut Latest {
         let publication = last_publication_cutoff(now);
-        if let Some((of, latest)) = &self.latest
-            && *of == publication
-            && !latest.failed()
-        {
-            return latest.clone();
-        }
-        let (outcome, receiver) = watch::channel(None);
-        self.tasks.spawn(async move {
-            let _ = outcome.send(Some(load.await.map(Arc::new)));
+        let reusable = self.latest.take_if(|latest| {
+            latest.publication == publication
+                && (latest.load.running() || !latest.used && !latest.load.failed())
         });
-        let latest = ListLoad(receiver);
-        self.latest = Some((publication, latest.clone()));
-        latest
+        let latest = reusable.unwrap_or_else(|| {
+            if let Some(outdated) = self.latest.take() {
+                // It would replace the newer list in the cache.
+                outdated.task.abort();
+            }
+            let (outcome, receiver) = watch::channel(None);
+            let task = self.tasks.spawn(async move {
+                let _ = outcome.send(Some(load.await.map(Arc::new)));
+            });
+            Latest {
+                publication,
+                load: ListLoad(receiver),
+                task,
+                used: false,
+            }
+        });
+        self.latest.insert(latest)
     }
 
     /// Cancels the loads left and waits for them to remove their files. The
@@ -66,6 +102,12 @@ impl Downloads {
     pub async fn cancel(mut self) {
         self.tasks.shutdown().await;
     }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 #[cfg(test)]
@@ -123,14 +165,17 @@ mod tests {
         let cache = scratch_cache("shared");
         let mut downloads = Downloads::default();
 
-        drop(downloads.list(load_list(&server, &cache)));
+        downloads.start(load_list(&server, &cache));
         requested(&list).await;
         // The first session's token expires at once.
-        let expired = tokio::spawn(downloads.list(load_list(&server, &cache)).outcome());
+        let expired = tokio::spawn(downloads.for_session(load_list(&server, &cache)).outcome());
         expired.abort();
         assert!(!cache.exists(), "the download is still running");
 
-        let store = downloads.list(load_list(&server, &cache)).outcome().await;
+        let store = downloads
+            .for_session(load_list(&server, &cache))
+            .outcome()
+            .await;
         assert_eq!(
             store.unwrap().by_token(408_065).unwrap().tradingsymbol,
             "INFY"
@@ -150,10 +195,12 @@ mod tests {
         let cache = blocker.join("instruments.json");
         let mut downloads = Downloads::default();
 
-        for _ in 0..2 {
-            let load = downloads.list(load_list(&server, &cache));
-            assert_eq!(load.outcome().await.unwrap().len(), 1);
+        downloads.start(load_list(&server, &cache));
+        while downloads.latest.as_ref().unwrap().load.running() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
         }
+        let load = downloads.for_session(load_list(&server, &cache));
+        assert_eq!(load.outcome().await.unwrap().len(), 1);
         assert_eq!(list.calls_async().await, 1);
         std::fs::remove_dir_all(blocker.parent().unwrap()).unwrap();
     }
@@ -164,12 +211,14 @@ mod tests {
         let refused = late_list(&server, 503, Duration::ZERO).await;
         let cache = scratch_cache("failed");
         let mut downloads = Downloads::default();
-        let load = downloads.list(load_list(&server, &cache));
-        assert!(load.outcome().await.is_err());
+        downloads.start(load_list(&server, &cache));
+        while downloads.latest.as_ref().unwrap().load.running() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
 
         refused.delete_async().await;
         late_list(&server, 200, Duration::ZERO).await;
-        let load = downloads.list(load_list(&server, &cache));
+        let load = downloads.for_session(load_list(&server, &cache));
         assert_eq!(load.outcome().await.unwrap().len(), 1);
         std::fs::remove_dir_all(cache.parent().unwrap()).unwrap();
     }
@@ -181,7 +230,7 @@ mod tests {
         let cache = scratch_cache("cancelled");
         let files = || std::fs::read_dir(cache.parent().unwrap()).map_or(0, Iterator::count);
         let mut downloads = Downloads::default();
-        let waiting = downloads.list(load_list(&server, &cache));
+        let waiting = downloads.for_session(load_list(&server, &cache));
         requested(&list).await;
         assert_eq!(files(), 1);
 
@@ -189,5 +238,35 @@ mod tests {
         assert_eq!(files(), 0);
         assert!(waiting.outcome().await.is_err());
         std::fs::remove_dir_all(cache.parent().unwrap()).unwrap();
+    }
+
+    fn list_of(count: usize) -> InstrumentStore {
+        let row: crate::tui::instruments::Instrument = serde_json::from_str(LIST).unwrap();
+        InstrumentStore::new(vec![row; count])
+    }
+
+    #[tokio::test]
+    async fn a_new_session_does_not_get_a_list_that_an_earlier_one_had() {
+        let mut downloads = Downloads::default();
+        for count in [1, 2] {
+            let load = downloads.for_session(async move { Ok(list_of(count)) });
+            assert_eq!(load.outcome().await.unwrap().len(), count);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_publication_stops_the_load_of_the_one_before() {
+        const SEVEN_IST: u64 = 1_791_336_600;
+        let mut downloads = Downloads::default();
+        let old = downloads
+            .current(SEVEN_IST - 1, std::future::pending())
+            .load
+            .clone();
+        let new = downloads
+            .current(SEVEN_IST, async { Ok(list_of(1)) })
+            .load
+            .clone();
+        assert_eq!(new.outcome().await.unwrap().len(), 1);
+        assert!(old.outcome().await.is_err());
     }
 }

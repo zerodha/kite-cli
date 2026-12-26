@@ -98,7 +98,7 @@ async fn sign_in(rt: &Runtime, reason: LoginReason, downloads: &mut Downloads) -
             .is_some_and(|path| !crate::instruments::cache_is_fresh(&path))
     {
         let uuid = rt.app_uuid()?;
-        downloads.list(async move { instruments::load(&uuid).await });
+        downloads.start(async move { instruments::load(&uuid).await });
     }
     login::run_login(rt, reason).await
 }
@@ -160,7 +160,7 @@ async fn run_session(
     let mut tasks =
         spawn_session_tasks(client, ticker_url, events_tx.clone(), &mut app, &settings)?;
     let uuid = app.uuid.clone();
-    let list = downloads.list(async move { instruments::load(&uuid).await });
+    let list = downloads.for_session(async move { instruments::load(&uuid).await });
     tasks.push(data::spawn_await_instruments(list, events_tx.clone()));
     if let Some(token) = saved {
         tasks.push(event::spawn_session_watch(

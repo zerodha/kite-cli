@@ -37,6 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `kite` stops with an error when Kite's server answers with a redirect. It used to follow one to any host: a password or an order could be sent again to a second server, and a redirected write was reported as submitted although nothing had accepted it. A redirected write now says that its outcome is unknown.
 - The TUI shows CDS and BCD prices with four decimal places. A bid of `83.1200` and an ask of `83.1225` both used to appear as `83.12`, and a new price alert started from the rounded price.
 - `market quote`, `market ohlc` and `stream ticks` show price changes on CDS and BCD with four decimal places. A move of `+0.0025` used to appear as `0.00`.
 - A new order, GTT or basket order in the TUI opens only when the instrument's exact tick and lot sizes are known. Before the instrument list loaded, a ticket used a tick of 0.05, a lot of 1 and no freeze limit, and kept them after the list arrived.

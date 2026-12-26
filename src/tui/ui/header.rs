@@ -184,6 +184,14 @@ fn status_line(
         let text = if cost(stale) > budget { "stale" } else { stale };
         fields.push((text.to_string(), Style::default().fg(format::warning())));
     }
+    if let Some(at) = account.updated {
+        let when = if format::date_ist(at) == format::date_ist(now) {
+            format::clock_ist(at)
+        } else {
+            format::datetime_ist_string(at)
+        };
+        fields.push((format!("updated {when} IST"), format::dim()));
+    }
     fields.push((phase.to_string(), phase_style));
     fields.push((format::clock_ist(now), format::dim()));
     if let Some(available) = account.available {
@@ -316,6 +324,7 @@ mod tests {
 
     fn funds(available: Option<f64>) -> AccountStatus {
         AccountStatus {
+            updated: None,
             available,
             stale: None,
         }
@@ -412,9 +421,34 @@ mod tests {
     }
 
     #[test]
+    fn the_focused_book_shows_the_date_only_for_an_older_day() {
+        let _guard = settings::theme_guard(Theme::DEFAULT);
+        for at in [FIXTURE_NOW - 1, FIXTURE_NOW - 86400] {
+            let mut account = funds(None);
+            account.updated = Some(at);
+            let line = text(&status_line(
+                WsState::Connected,
+                None,
+                &account,
+                None,
+                FIXTURE_NOW,
+                FIXTURE_UPTIME,
+                120,
+            ));
+            let timestamp = if at == FIXTURE_NOW - 1 {
+                format::clock_ist(at)
+            } else {
+                format::datetime_ist_string(at)
+            };
+            assert!(line.contains(&format!("updated {timestamp} IST")), "{line}");
+        }
+    }
+
+    #[test]
     fn a_stale_book_never_hides_the_connection() {
         let _guard = settings::theme_guard(Theme::DEFAULT);
         let account = AccountStatus {
+            updated: None,
             available: None,
             stale: Some("positions stale".into()),
         };

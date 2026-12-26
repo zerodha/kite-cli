@@ -177,7 +177,7 @@ The default workspace at session start. It is strictly read-only.
 - **Cancel:** Press `x` to cancel the selected open order after confirmation. Press `Space` to mark individual open orders or `Ctrl-A` to mark all open orders, then press `x` to cancel the marked batch.
 - **Modify:** Press `m` on an open order to open the order ticket in modify mode.
 - **Inspect and sort:** Press `Enter` to view full order details and state history. Press `S` to cycle the sort order (`time`, `status`, `symbol`). Press `c` to open an inline candlestick chart for the order's instrument.
-- **Live updates:** The TUI refreshes visible orders and positions when you place, modify or cancel an order, and when Kite sends a WebSocket order update. Updates close together share a refresh. Hidden orders refresh when you open them. Positions refresh even while hidden, so that an exit starts from the current quantity. A book on screen is also checked every minute, in case an update went missing. See [Background refresh](#background-refresh).
+- **Live updates:** The TUI refreshes visible orders and positions when you place, modify or cancel an order, and when Kite sends a WebSocket order update. Updates close together share a refresh. Hidden orders and positions wait until you open the pane. A book on screen is also checked every minute, in case an update went missing. See [Background refresh](#background-refresh).
 
 ### Portfolio: Positions, MF, Holdings, Funds
 
@@ -200,7 +200,7 @@ The default workspace at session start. It is strictly read-only.
 - **CDSL authorisation and alerts:** On the Holdings pane, `a` opens the CDSL TPIN/OTP authorisation flow (for accounts requiring sell consent), `B` opens the price-alert form for the selected holding, and `A` jumps to the Alerts workspace pane.
 - **Sort and chart:** Press `S` to cycle the sort order. Press `c` to toggle an inline candlestick chart.
 
-**MF** displays your mutual fund holdings: fund name, units, average NAV, current NAV, invested amount, current value, P&L, net return `%`, and day change `%`. The TUI loads this read-only snapshot at startup and on a new day, because units and NAVs change once a day. Press `r` to refresh it. Press `S` to cycle the sort order (`name`, `value`, `P&L`, `day change`). To view mutual fund orders, SIPs, or fund factsheets, use the [`kite mf`](mutual-funds.md) CLI commands.
+**MF** displays your mutual fund holdings: fund name, units, average NAV, current NAV, invested amount, current value, P&L, net return `%`, and day change `%`. The TUI loads this read-only snapshot at startup. Press `r` to refresh it. Press `S` to cycle the sort order (`name`, `value`, `P&L`, `day change`). To view mutual fund orders, SIPs, or fund factsheets, use the [`kite mf`](mutual-funds.md) CLI commands.
 
 **Funds** displays the equity and commodity margin tables side by side. Pressing `F` from anywhere in the TUI opens the same breakdown in a modal.
 
@@ -719,11 +719,17 @@ You can run several TUI instances at once in separate terminals or tmux panes. T
 
 ### Background refresh
 
-The TUI fetches only the books that the panes on screen need. Alerts and available funds are always needed, and positions are also fetched after an order changes. At most eight of these requests start on their own in one second. It fetches a book again when:
+When you focus an account pane, the header shows its last successful refresh in IST if there is room. An older date means the data came from a previous day. The live indicator refers to the price feed. Press `r` to refresh the view (`R` on Alerts).
+
+After sleep or the daily cutoff at 07:00 IST, the TUI marks cached books stale. This alone sends no requests. A WebSocket reconnect or a scheduled check can still refresh the view.
+
+Before opening a position ticket or conversion, selling holdings, creating a GTT from holdings or modifying an order, the TUI checks the source book. If the book is stale, has a pending update or has reached its `poll_secs` age, the TUI waits for a refresh. Review the updated row and press the key again.
+
+The TUI loads holdings and MF holdings at startup. It checks alerts for notifications and funds for the header. Other scheduled reads depend on the panes on screen. At most eight scheduled reads start per second, with the oldest due request first. The TUI refreshes a book when:
 
 - an order, GTT or alert changes, from the TUI or through a WebSocket order update
 - you open a pane and its data is older than `poll_secs`
-- the WebSocket reconnects, the computer wakes from sleep, or a new day starts (07:00 IST)
+- the WebSocket reconnects
 - you press `r` (`R` on Alerts)
 - the data on screen reaches the age below
 

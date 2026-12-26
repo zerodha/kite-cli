@@ -59,14 +59,24 @@ impl Resource {
 /// What the header says about the account.
 #[derive(Default)]
 pub(in crate::tui) struct AccountStatus {
+    pub(in crate::tui) updated: Option<u64>,
     pub(in crate::tui) available: Option<f64>,
     pub(in crate::tui) stale: Option<String>,
+}
+
+#[derive(Default, PartialEq)]
+enum ReadState {
+    #[default]
+    Idle,
+    Pending,
+    BeforeGap,
 }
 
 #[derive(Default)]
 struct Snapshot {
     fetched: Option<Instant>,
-    inflight: bool,
+    updated: Option<u64>,
+    read: ReadState,
     dirty: bool,
     // Retrying resets the failure count, but only a successful read clears staleness.
     stale: bool,
@@ -75,9 +85,13 @@ struct Snapshot {
 }
 
 impl Snapshot {
+    fn inflight(&self) -> bool {
+        self.read != ReadState::Idle
+    }
+
     fn invalidate(&mut self, when: Instant) {
         // An event can neither postpone a pending read nor bypass failure backoff.
-        if self.failures > 2 && !self.inflight && self.due.is_some_and(|at| when >= at) {
+        if self.failures > 2 && !self.inflight() && self.due.is_some_and(|at| when >= at) {
             self.retry(when);
         } else if !self.dirty {
             self.due = Some(when);
@@ -91,14 +105,14 @@ impl Snapshot {
     }
 
     fn ready(&self, now: Instant) -> bool {
-        !self.inflight
+        !self.inflight()
             && (self.dirty || self.fetched.is_none())
             && self.failures <= 2
             && self.due.is_none_or(|at| now >= at)
     }
 
     fn begin(&mut self) {
-        self.inflight = true;
+        self.read = ReadState::Pending;
         self.dirty = false;
         self.due = None;
     }
@@ -106,12 +120,15 @@ impl Snapshot {
     // Reads are single-flight, so each success advances the book. Preserve
     // any invalidation received since dispatch for one trailing read.
     fn complete(&mut self, now: Instant, success: bool) {
-        let follow_up = self.inflight && self.dirty;
-        self.inflight = false;
-        self.stale = !success;
+        let follow_up = self.inflight() && self.dirty;
+        self.stale = !success || self.read == ReadState::BeforeGap;
+        self.read = ReadState::Idle;
         if success {
             self.dirty = follow_up;
             self.fetched = Some(now);
+            if !self.stale {
+                self.updated = Some(now_epoch());
+            }
             self.failures = 0;
         } else {
             self.dirty = true;
@@ -299,19 +316,13 @@ impl Refresh {
         let visible = self.visible.get();
         for resource in ALL {
             let i = resource as usize;
-            // An exit starts from the position held in memory, so a fill must
-            // reach it even while no pane shows it.
-            let hidden = match resource {
-                Holdings | Mf => self.slots[i].fetched.is_none(),
-                Positions => self.slots[i].dirty,
-                _ => false,
-            };
+            let hidden = matches!(resource, Holdings | Mf) && self.slots[i].fetched.is_none();
             if !visible[i] && !hidden {
                 continue;
             }
             let age = self.slots[i].fetched.map(|at| now.duration_since(at));
             let activate = self.wake || (visible[i] && !self.previous[i]);
-            // MF units and NAVs change once a day, which invalidates every book.
+            // MF holdings refresh on demand after the initial load.
             let expired = resource != Mf
                 && age.is_some_and(|elapsed| {
                     (activate && elapsed >= self.age_limit(resource))
@@ -319,12 +330,12 @@ impl Refresh {
                         || (elapsed >= self.interval(resource, now, live, true) && open(resource))
                 });
             let slot = &mut self.slots[i];
-            if !slot.inflight && !slot.dirty && expired {
+            if !slot.inflight() && !slot.dirty && expired {
                 slot.invalidate(now);
             }
             // An outage must not leave a book stale until the next key press.
             let resume = slot.due.is_some_and(|at| now >= at + IDLE);
-            if !slot.inflight && slot.failures > 2 && (activate || resume) {
+            if !slot.inflight() && slot.failures > 2 && (activate || resume) {
                 slot.retry(now);
             }
             due[i] = slot.ready(now);
@@ -387,10 +398,52 @@ impl App {
             0 => format!("{} stale", first.label()),
             others => format!("{} books stale", others + 1),
         });
+        let focused = match self.focused_pane() {
+            PaneId::OverviewPositions | PaneId::PortfolioPositions => Some(Positions),
+            PaneId::OverviewHoldings | PaneId::PortfolioHoldings => Some(Holdings),
+            PaneId::TradingOrders | PaneId::OrdersBook => Some(Orders),
+            PaneId::PortfolioMf => Some(Mf),
+            PaneId::PortfolioFunds => Some(Margins),
+            PaneId::OrdersGtt => Some(Gtt),
+            PaneId::OrdersAlerts => Some(Alerts),
+            PaneId::InvestBids if self.bids_pane.section() == bids::Section::Auctions => {
+                Some(Auctions)
+            }
+            _ => None,
+        };
         AccountStatus {
+            updated: focused.and_then(|r| self.refresh.slots[r as usize].updated),
             available: self.available_funds(),
             stale: label,
         }
+    }
+
+    // Never replay a trading key after a refresh. The selected row may have
+    // moved, disappeared or changed quantity while the request was in flight.
+    pub(super) fn ticket_ready(&mut self, resource: Resource) -> bool {
+        let limit = self.refresh.age_limit(resource);
+        let slot = &mut self.refresh.slots[resource as usize];
+        if !slot.stale
+            && !slot.dirty
+            && !slot.inflight()
+            && slot
+                .updated
+                .is_none_or(|at| now_epoch().abs_diff(at) < limit.as_secs())
+        {
+            return true;
+        }
+        if !slot.inflight() {
+            slot.retry(Instant::now());
+            slot.dirty = true;
+        }
+        self.toast(
+            super::ToastLevel::Info,
+            format!(
+                "refreshing {}, review the row and try again",
+                resource.label()
+            ),
+        );
+        false
     }
 
     pub(in crate::tui) fn refresh_accounts(&mut self) {
@@ -399,8 +452,17 @@ impl App {
 
     fn refresh_at(&mut self, now: Instant, epoch: u64) {
         if self.refresh.clock_jumped(now, epoch) {
-            self.refresh.invalidate_all(now);
-            self.refresh.wake = true;
+            // A clock change is not evidence of an account change. Warn without
+            // scheduling reads. A request started before sleep can also be old.
+            self.refresh.recent_orders.clear();
+            for slot in &mut self.refresh.slots {
+                if slot.fetched.is_some() {
+                    slot.stale = true;
+                }
+                if slot.inflight() {
+                    slot.read = ReadState::BeforeGap;
+                }
+            }
         }
         // Prefer subscribing before the snapshot. Still load the UI if the
         // handshake stalls, then reconcile the early reads on connection.
@@ -426,7 +488,9 @@ impl App {
         };
         let live = self.ws_state == WsState::Connected;
         let due = self.refresh.due(now, live, open);
-        for r in ALL {
+        let mut pending = ALL;
+        pending.sort_by_key(|&r| self.refresh.slots[r as usize].due);
+        for r in pending {
             // A book that has to wait stays due for the next pass.
             if due[r as usize] && self.refresh.may_start(now) {
                 self.request_snapshot(r);
@@ -438,7 +502,7 @@ impl App {
         let now = Instant::now();
         for r in [Orders, Positions, Margins, Holdings, Auctions, Gtt] {
             let slot = &mut self.refresh.slots[r as usize];
-            if slot.inflight || slot.fetched.is_some() {
+            if slot.inflight() || slot.fetched.is_some() {
                 slot.invalidate(now);
             }
         }
@@ -504,7 +568,7 @@ impl App {
 
     pub(super) fn request_snapshot(&mut self, resource: Resource) {
         let slot = &mut self.refresh.slots[resource as usize];
-        if slot.inflight {
+        if slot.inflight() {
             // That read may predate what the trader wants to see: read once more after it.
             slot.invalidate(Instant::now());
             return;
@@ -675,7 +739,7 @@ mod tests {
         let now = Instant::now();
         app.refresh = loaded(now);
         app.request_snapshot(Orders);
-        assert!(app.refresh.slots[Orders as usize].inflight);
+        assert!(app.refresh.slots[Orders as usize].inflight());
         app.request_snapshot(Orders);
         app.request_snapshot(Orders);
         app.on_event(AppEvent::Data(DataEvent::Orders(Ok(vec![]))));
@@ -804,10 +868,10 @@ mod tests {
         let start = app.started_at;
         render(&app, 135, 36);
         app.refresh_at(start, NOON);
-        assert!(!app.refresh.slots.iter().any(|s| s.inflight));
+        assert!(!app.refresh.slots.iter().any(Snapshot::inflight));
         app.refresh_at(start + CONNECT_GRACE, NOON);
-        assert!(app.refresh.slots[Orders as usize].inflight);
-        assert!(app.refresh.slots[Positions as usize].inflight);
+        assert!(app.refresh.slots[Orders as usize].inflight());
+        assert!(app.refresh.slots[Positions as usize].inflight());
         app.on_event(AppEvent::Data(DataEvent::Orders(Ok(vec![]))));
         app.on_event(AppEvent::Ws(TickerEvent::Connected));
         let now = Instant::now();
@@ -952,9 +1016,9 @@ mod tests {
             app.set_alerts(vec![alert]);
             let at = now + Duration::from_secs(61);
             app.refresh_at(at, 45_000); // 18:00 IST, Thursday
-            assert!(!app.refresh.slots[Alerts as usize].inflight);
+            assert!(!app.refresh.slots[Alerts as usize].inflight());
             app.refresh_at(at, 16_200); // 10:00 IST, Thursday
-            assert!(app.refresh.slots[Alerts as usize].inflight);
+            assert!(app.refresh.slots[Alerts as usize].inflight());
         }
     }
 
@@ -1071,10 +1135,10 @@ mod tests {
         app.set_alerts(vec![server_alert("INFY", "NSE", ">", 1.0)]);
         let evening = 45_000; // 18:00 IST on a Thursday
         app.refresh_at(now + Duration::from_secs(61), evening);
-        assert!(!app.refresh.slots[Alerts as usize].inflight);
+        assert!(!app.refresh.slots[Alerts as usize].inflight());
         app.set_alerts(vec![server_alert("GOLD", "MCX", ">", 1.0)]);
         app.refresh_at(now + Duration::from_secs(61), evening);
-        assert!(app.refresh.slots[Alerts as usize].inflight);
+        assert!(app.refresh.slots[Alerts as usize].inflight());
     }
 
     /// An app with every book read at `now`, whose clock last read `epoch`.
@@ -1082,67 +1146,104 @@ mod tests {
         let (mut app, _rx) = mock_app(server);
         app.refresh = loaded(now);
         app.refresh_at(now, epoch);
-        assert!(!app.refresh.slots.iter().any(|slot| slot.inflight));
+        assert!(!app.refresh.slots.iter().any(Snapshot::inflight));
         app
     }
 
     #[tokio::test]
-    async fn waking_from_sleep_reads_the_books_on_screen_again() {
+    async fn sleep_and_day_changes_warn_without_starting_reads() {
         let server = httpmock::MockServer::start_async().await;
         let now = Instant::now();
-        let later = now + Duration::from_secs(1);
-
-        // `Instant` stops while the computer is suspended. The wall clock does not.
-        let mut app = app_at(&server, now, NOON);
-        app.refresh.slots[Positions as usize].failures = 3;
-        app.refresh.slots[Positions as usize].due = Some(later + COALESCE);
-        app.refresh_at(later, NOON + 2 * 3600);
-        for r in ALL {
-            assert!(app.refresh.slots[r as usize].inflight, "{r:?}");
-        }
-
-        for epoch in [NOON, NOON + 1, NOON + 3, NOON - 3600] {
+        for elapsed in [7200, 86400] {
             let mut app = app_at(&server, now, NOON);
-            app.refresh_at(later, epoch);
+            let funds = &mut app.refresh.slots[Margins as usize];
+            funds.updated = Some(NOON);
+            funds.begin();
+            app.refresh_at(now + Duration::from_secs(1), NOON + elapsed);
+            let funds = &mut app.refresh.slots[Margins as usize];
+            funds.complete(now, true);
+            assert_eq!(funds.updated, Some(NOON));
             assert!(
-                !app.refresh.slots.iter().any(|slot| slot.inflight),
-                "an awake computer, or a clock set back: {epoch}"
+                app.refresh
+                    .slots
+                    .iter()
+                    .all(|s| s.stale && !s.inflight() && !s.dirty)
             );
+            assert!(app.funds_stale());
+        }
+    }
+
+    #[test]
+    fn hidden_positions_wait_for_the_view_even_after_an_order() {
+        let mut app = test_app();
+        app.refresh = loaded(Instant::now());
+        app.set_workspace(Preset::Orders);
+        render(&app, 160, 45);
+        app.order_update(sample_order("COMPLETE"));
+        let at = Instant::now() + COALESCE;
+        assert!(!app.refresh.due(at, true, |_| true)[Positions as usize]);
+        assert!(!app.ticket_ready(Positions));
+        app.set_workspace(Preset::Portfolio);
+        render(&app, 160, 45);
+        assert!(app.refresh.due(at, true, |_| true)[Positions as usize]);
+    }
+
+    #[test]
+    fn trading_keys_refresh_only_the_book_the_ticket_uses() {
+        for (pane, key, book) in [
+            (PaneId::PortfolioPositions, 'x', Positions),
+            (PaneId::PortfolioHoldings, 's', Holdings),
+            (PaneId::PortfolioHoldings, 'g', Holdings),
+            (PaneId::OrdersBook, 'm', Orders),
+            (PaneId::TradingOrders, 'm', Orders),
+        ] {
+            let mut app = test_app();
+            app.refresh = loaded(Instant::now());
+            app.set_pane(pane);
+            let at = now_epoch() - 600;
+            app.refresh.slots[book as usize].updated = Some(at);
+            assert_eq!(app.account_status().updated, Some(at));
+            app.key_pane(pane, super::super::test_support::char_key(key));
+            assert!(app.modals.is_empty());
+            for r in ALL {
+                assert_eq!(app.refresh.slots[r as usize].dirty, r == book);
+            }
+        }
+    }
+
+    #[test]
+    fn trading_waits_for_a_successful_read_of_the_relevant_book() {
+        let mut app = test_app();
+        let now = Instant::now();
+        app.refresh = loaded(now);
+        for r in [Positions, Holdings, Orders] {
+            let i = r as usize;
+            app.refresh.slots[i].updated = Some(now_epoch() - 600);
+            assert!(!app.ticket_ready(r));
+            assert!(app.refresh.slots[i].dirty);
+            app.refresh.slots[i].begin();
+            assert!(!app.ticket_ready(r));
+            assert!(!app.refresh.slots[i].dirty);
+            app.refresh.slots[i].complete(now, false);
+            assert!(!app.ticket_ready(r));
+            app.refresh.slots[i].begin();
+            app.refresh.slots[i].complete(now, true);
+            assert!(app.ticket_ready(r));
         }
     }
 
     #[tokio::test]
-    async fn a_new_day_reads_every_book_once() {
+    async fn the_oldest_due_read_gets_the_last_available_start() {
         let server = httpmock::MockServer::start_async().await;
         let now = Instant::now();
-        let seven = MIDNIGHT + 7 * 3600;
-        let mut app = app_at(&server, now, seven - 1);
-        app.refresh_at(now + Duration::from_secs(1), seven);
-        assert!(app.refresh.slots.iter().all(|slot| slot.inflight));
-        app.refresh_at(now + Duration::from_secs(2), seven + 1);
-        assert!(!app.refresh.slots.iter().any(|slot| slot.dirty));
-    }
-
-    #[test]
-    fn hidden_positions_follow_an_order_so_an_exit_starts_from_the_current_quantity() {
-        let mut app = test_app();
-        let now = Instant::now();
-        app.refresh = loaded(now);
-        app.set_workspace(Preset::Orders);
-        render(&app, 160, 45);
-        assert!(!app.refresh.visible.get()[Positions as usize]);
-        app.order_update(sample_order("COMPLETE"));
-        let mut at = Instant::now() + COALESCE;
-        assert!(app.refresh.due(at, true, |_| true)[Positions as usize]);
-
-        // An outage must not turn into a request on every pass.
-        for wait in [2, 10, 10] {
-            let slot = &mut app.refresh.slots[Positions as usize];
-            slot.begin();
-            slot.complete(at, false);
-            at += Duration::from_secs(wait);
-        }
-        assert!(!app.refresh.due(at, true, |_| true)[Positions as usize]);
+        let mut app = app_at(&server, now, NOON);
+        app.refresh.starts.extend([now; STARTS_PER_SECOND - 1]);
+        app.refresh.slots[Alerts as usize].invalidate(now);
+        let later = now + COALESCE;
+        app.refresh.slots[Orders as usize].invalidate(later);
+        app.refresh_at(later, NOON);
+        assert!(app.refresh.slots[Alerts as usize].inflight());
+        assert!(!app.refresh.slots[Orders as usize].inflight());
     }
 
     #[test]
@@ -1180,14 +1281,15 @@ mod tests {
         let mut pass = |app: &mut App, at, epoch| {
             app.refresh_at(at, epoch);
             let mut count = 0;
-            for slot in app.refresh.slots.iter_mut().filter(|slot| slot.inflight) {
+            for slot in app.refresh.slots.iter_mut().filter(|slot| slot.inflight()) {
                 slot.complete(at, true);
                 count += 1;
             }
             started += count;
             count
         };
-        let woke = NOON + 7200;
+        app.refresh.invalidate_all(now);
+        let woke = NOON;
         assert_eq!(pass(&mut app, now, woke), ALL.len());
         app.ws_state = WsState::Reconnecting;
         app.on_event(AppEvent::Ws(TickerEvent::Connected));

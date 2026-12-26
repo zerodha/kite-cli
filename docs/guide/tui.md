@@ -723,7 +723,7 @@ The TUI fetches only the books that the panes on screen need. Alerts and availab
 
 - an order, GTT or alert changes, from the TUI or through a WebSocket order update
 - you open a pane and its data is older than `poll_secs`
-- the WebSocket reconnects, or a new day starts in IST
+- the WebSocket reconnects, the computer wakes from sleep, or a new day starts (07:00 IST)
 - you press `r` (`R` on Alerts)
 - the data on screen reaches the age below
 

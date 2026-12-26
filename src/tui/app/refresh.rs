@@ -1,6 +1,7 @@
 //! One account snapshot per resource per session. Rendering records demand,
 //! while the event loop owns all scheduling and network dispatch.
 use super::{App, charts::now_epoch};
+use crate::instruments::last_publication_cutoff;
 use crate::tui::{
     bids,
     data::{self, DataEvent},
@@ -19,6 +20,7 @@ const COALESCE: Duration = Duration::from_millis(300);
 // Postbacks can go missing, and nothing announces a GTT edited elsewhere, so a
 // book on screen is still checked this often while the ticker is connected.
 const RECONCILE: Duration = Duration::from_secs(60);
+const SUSPEND_GAP: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Resource {
@@ -156,6 +158,8 @@ pub(super) struct Refresh {
     previous: Demand,
     intervals: PollIntervals,
     last_input: Instant,
+    // The monotonic and wall clocks when the schedule last ran.
+    clock: Option<(Instant, u64)>,
     wake: bool,
     start: bool,
 }
@@ -169,6 +173,7 @@ impl Refresh {
             previous: Default::default(),
             intervals,
             last_input: Instant::now(),
+            clock: None,
             wake: false,
             start: true,
         }
@@ -177,6 +182,25 @@ impl Refresh {
     pub(super) fn input(&mut self, now: Instant) {
         self.wake |= now.duration_since(self.last_input) >= IDLE;
         self.last_input = now;
+    }
+
+    /// Whether every book is out of date because the computer slept or a new day
+    /// began. `Instant` stops during sleep on Linux and macOS, so no age shows it.
+    fn clock_jumped(&mut self, now: Instant, epoch: u64) -> bool {
+        let Some((instant, wall)) = self.clock.replace((now, epoch)) else {
+            return false;
+        };
+        let slept = Duration::from_secs(epoch.saturating_sub(wall))
+            .saturating_sub(now.duration_since(instant))
+            >= SUSPEND_GAP;
+        slept || last_publication_cutoff(epoch) > last_publication_cutoff(wall)
+    }
+
+    fn invalidate_all(&mut self, now: Instant) {
+        self.recent_orders.clear();
+        for slot in &mut self.slots {
+            slot.invalidate(now);
+        }
     }
 
     pub(super) fn workspace_changed(&mut self) {
@@ -315,6 +339,10 @@ impl App {
     }
 
     fn refresh_at(&mut self, now: Instant, epoch: u64) {
+        if self.refresh.clock_jumped(now, epoch) {
+            self.refresh.invalidate_all(now);
+            self.refresh.wake = true;
+        }
         // Prefer subscribing before the snapshot. Still load the UI if the
         // handshake stalls, then reconcile the early reads on connection.
         if self.refresh.start
@@ -357,10 +385,7 @@ impl App {
     }
 
     pub(super) fn invalidate_accounts(&mut self) {
-        self.refresh.recent_orders.clear();
-        for slot in &mut self.refresh.slots {
-            slot.invalidate(Instant::now());
-        }
+        self.refresh.invalidate_all(Instant::now());
     }
 
     pub(super) fn order_changed(&mut self) {
@@ -489,6 +514,10 @@ mod tests {
     use crate::tui::event::AppEvent;
     use crate::tui::workspace::Preset;
     use kiteconnect::TickerEvent;
+
+    // Wednesday 2026-10-07 in IST.
+    const MIDNIGHT: u64 = 1_791_345_600 - 9 * 3600 - 1800;
+    const NOON: u64 = MIDNIGHT + 12 * 3600;
 
     fn loaded(now: Instant) -> Refresh {
         let mut state = Refresh::new(crate::tui::settings::Settings::default().poll_intervals());
@@ -719,9 +748,9 @@ mod tests {
         let (mut app, _rx) = mock_app(&server);
         let start = app.started_at;
         render(&app, 135, 36);
-        app.refresh_at(start, 0);
+        app.refresh_at(start, NOON);
         assert!(!app.refresh.slots.iter().any(|s| s.inflight));
-        app.refresh_at(start + CONNECT_GRACE, 0);
+        app.refresh_at(start + CONNECT_GRACE, NOON);
         assert!(app.refresh.slots[Orders as usize].inflight);
         assert!(app.refresh.slots[Positions as usize].inflight);
         app.on_event(AppEvent::Data(DataEvent::Orders(Ok(vec![]))));
@@ -991,5 +1020,51 @@ mod tests {
         app.set_alerts(vec![server_alert("GOLD", "MCX", ">", 1.0)]);
         app.refresh_at(now + Duration::from_secs(61), evening);
         assert!(app.refresh.slots[Alerts as usize].inflight);
+    }
+
+    /// An app with every book read at `now`, whose clock last read `epoch`.
+    fn app_at(server: &httpmock::MockServer, now: Instant, epoch: u64) -> App {
+        let (mut app, _rx) = mock_app(server);
+        app.refresh = loaded(now);
+        app.refresh_at(now, epoch);
+        assert!(!app.refresh.slots.iter().any(|slot| slot.inflight));
+        app
+    }
+
+    #[tokio::test]
+    async fn waking_from_sleep_reads_the_books_on_screen_again() {
+        let server = httpmock::MockServer::start_async().await;
+        let now = Instant::now();
+        let later = now + Duration::from_secs(1);
+
+        // `Instant` stops while the computer is suspended. The wall clock does not.
+        let mut app = app_at(&server, now, NOON);
+        app.refresh.slots[Positions as usize].failures = 3;
+        app.refresh.slots[Positions as usize].due = Some(later + COALESCE);
+        app.refresh_at(later, NOON + 2 * 3600);
+        for r in ALL {
+            assert!(app.refresh.slots[r as usize].inflight, "{r:?}");
+        }
+
+        for epoch in [NOON, NOON + 1, NOON + 3, NOON - 3600] {
+            let mut app = app_at(&server, now, NOON);
+            app.refresh_at(later, epoch);
+            assert!(
+                !app.refresh.slots.iter().any(|slot| slot.inflight),
+                "an awake computer, or a clock set back: {epoch}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_day_reads_every_book_once() {
+        let server = httpmock::MockServer::start_async().await;
+        let now = Instant::now();
+        let seven = MIDNIGHT + 7 * 3600;
+        let mut app = app_at(&server, now, seven - 1);
+        app.refresh_at(now + Duration::from_secs(1), seven);
+        assert!(app.refresh.slots.iter().all(|slot| slot.inflight));
+        app.refresh_at(now + Duration::from_secs(2), seven + 1);
+        assert!(!app.refresh.slots.iter().any(|slot| slot.dirty));
     }
 }

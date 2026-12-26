@@ -869,7 +869,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_chain_chart_that_loads_after_leaving_streams_at_once() {
+    async fn a_chain_chart_still_loading_when_you_leave_misses_no_trades() {
         let server = httpmock::MockServer::start_async().await;
         let any = mock_history(&server).await;
         let (mut app, mut events) = mock_app(&server);
@@ -888,11 +888,29 @@ mod tests {
         app.on_event(AppEvent::Timer);
         let next = SeriesKey::new(1001, ChartInterval::M5);
         assert_eq!(app.candle_requests.inflight(), Some(next));
-        visit(&mut app, &mut events, Preset::Overview).await;
-        assert!(app.last_subs.contains_key(&next.token));
+        app.switch_workspace(Preset::Overview);
+        assert!(app.last_subs.contains_key(&next.token), "still loading");
+        settle(&mut app, &mut events).await;
+        app.sync_subscriptions();
+        assert!(app.last_subs.contains_key(&next.token), "loaded");
 
         visit(&mut app, &mut events, Preset::Derivatives).await;
         any.assert_calls_async(3).await;
+    }
+
+    #[tokio::test]
+    async fn a_chart_no_longer_subscribed_is_not_counted_as_unbroken() {
+        let server = httpmock::MockServer::start_async().await;
+        let _any = mock_history(&server).await;
+        let (mut app, mut events) = mock_app(&server);
+        app.on_ws(TickerEvent::Connected);
+        charted_app(&mut app, &mut events).await;
+        assert!(app.unbroken_series.contains(&SPOT) && app.unbroken_series.contains(&LEG));
+
+        visit(&mut app, &mut events, Preset::Overview).await;
+        app.recent_legs.clear();
+        app.sync_subscriptions();
+        assert!(app.unbroken_series.contains(&SPOT) && !app.unbroken_series.contains(&LEG));
     }
 
     #[tokio::test]

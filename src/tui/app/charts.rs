@@ -142,25 +142,24 @@ impl App {
         if self.derivatives_chain.has_leg(key.token) {
             self.remember_leg(key);
         }
-        if self.keeps_series(key) {
-            // The reply can land after its workspace closed and its token was
-            // unsubscribed.
-            self.sync_subscriptions();
-        }
     }
 
     /// Whether a series stays loaded and live in every workspace: one of the
-    /// option chain's, with no ticks missed. Ticks cannot extend a chart that
-    /// has no candle yet, so an empty one is asked for again.
+    /// option chain's, with no ticks missed. One still loading counts, or it
+    /// would miss the ticks until its reply lands. Ticks cannot extend a chart
+    /// that has no candle yet, so an empty one is asked for again.
     pub(in crate::tui::app) fn keeps_series(&self, key: SeriesKey) -> bool {
+        let loading = self.candle_requests.is_loading(key);
         self.ws_state == WsState::Connected
             && self.unbroken_series.contains(&key)
-            && (self.recent_legs.contains(&key)
-                || self.derivatives_chain.spot_token() == Some(key.token))
-            && self
-                .candles
-                .candles(key)
-                .is_some_and(|candles| !candles.is_empty())
+            && (self.derivatives_chain.spot_token() == Some(key.token)
+                || self.recent_legs.contains(&key)
+                || (loading && self.derivatives_chain.has_leg(key.token)))
+            && (loading
+                || self
+                    .candles
+                    .candles(key)
+                    .is_some_and(|candles| !candles.is_empty()))
     }
 
     /// Stops keeping the charts loaded so far, which miss the ticks between two

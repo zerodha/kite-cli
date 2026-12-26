@@ -84,6 +84,8 @@ impl App {
         self.ticks.retain(|token, _| desired.contains_key(token));
         self.flash.retain(|token, _| desired.contains_key(token));
         self.candles.retain(|key| desired.contains_key(&key.token));
+        self.unbroken_series
+            .retain(|key| desired.contains_key(&key.token));
         if desired != self.last_subs
             && let Some(ticker) = &self.ticker
             && ticker

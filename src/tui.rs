@@ -19,7 +19,7 @@ mod settings;
 mod split;
 mod subscriptions;
 mod ticket;
-mod ticks;
+pub(crate) mod ticks;
 mod ui;
 mod update;
 mod workspace;

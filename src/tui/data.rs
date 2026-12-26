@@ -1372,6 +1372,12 @@ mod tests {
                 Some(-1.0),
             ),
             (held(99.0, 0.0, Some(-1.0)), Some(102.0), 200.0, Some(2.0)),
+            (
+                held(1000.05, 0.0, Some(0.05)),
+                None,
+                5.0,
+                Some(5.0 / 100_000.0 * 100.0),
+            ),
             // Nothing says what the previous close was.
             (held(101.0, 0.0, Some(0.0)), Some(99.0), 0.0, Some(0.0)),
             (held(101.0, 0.0, None), Some(99.0), 0.0, Some(0.0)),
@@ -1385,6 +1391,13 @@ mod tests {
                 row.last_price,
                 row.close_price,
                 row.day_change
+            );
+            let row_pct = crate::tui::data::holding_day_pct(&row, live);
+            let known = row.close_price > 0.0 || row.day_change.is_some_and(|c| c != 0.0);
+            assert_eq!(
+                row_pct,
+                day_pct.filter(|_| known),
+                "a row agrees with its total"
             );
         }
     }

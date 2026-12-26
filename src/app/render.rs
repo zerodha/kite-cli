@@ -1613,18 +1613,9 @@ pub(crate) fn tick_line(
     let last = tick
         .last_price
         .map_or_else(|| "–".into(), |number| price(number, exchange));
-    let delta = tick
-        .last_price
-        .zip(tick.close)
-        .map(|(last, close)| last - close);
-    let change = delta.map_or_else(|| "–".into(), |value| price_change(value, exchange));
-    let percent = delta
-        .zip(tick.close)
-        .filter(|(_, close)| *close > 0.0)
-        .map_or_else(
-            || "–".into(),
-            |(delta, close)| change_pct(delta / close * 100.0),
-        );
+    let change = crate::tui::ticks::change(tick)
+        .map_or_else(|| "–".into(), |value| price_change(value, exchange));
+    let percent = crate::tui::ticks::change_percent(tick).map_or_else(|| "–".into(), change_pct);
     let volume = |number: Option<u64>| number.map_or_else(|| "–".into(), format::group_indian);
     let padded = |cell: &Cell, width: usize| {
         format!(
@@ -1895,6 +1886,20 @@ mod tests {
                     "05:30:00  {token:<10}     72.1234           –         –             –           –           –\n"
                 )
             );
+        }
+    }
+
+    #[test]
+    fn a_tick_without_a_previous_close_has_no_change() {
+        let mut tick = kiteconnect::ticker::Tick::default();
+        tick.last_price = Some(125.0);
+        for close in [Some(0.0), None] {
+            tick.close = close;
+            let mut out = Vec::new();
+            tick_line(&mut out, &tick, "NSE:DEMO", 10, 0, Term::default()).unwrap();
+            let text = String::from_utf8(out).unwrap();
+            let cells: Vec<_> = text.split_whitespace().skip(2).take(3).collect();
+            assert_eq!(cells, ["125.00", "–", "–"], "{text}");
         }
     }
 

@@ -1556,18 +1556,29 @@ fn a_positions_total_that_misses_a_value_is_a_dash() {
             when.method(GET).path("/portfolio/positions");
             then.status(200).json_body(body.clone());
         });
+        let cache = setup.cache_path();
+        fs::create_dir_all(cache.parent().unwrap()).unwrap();
+        fs::write(
+            &cache,
+            json!([{
+                "instrument_token": 1, "tradingsymbol": "AAA", "name": "AAA", "exchange": "NSE",
+                "tick_size": 0.05, "lot_size": 1, "instrument_type": "EQ", "segment": "NSE",
+            }])
+            .to_string(),
+        )
+        .unwrap();
         let result = setup.run(
             Path::new(env!("CARGO_BIN_EXE_kite")),
-            &["portfolio", "positions"],
+            &["portfolio", "positions", "--group-by", "underlying"],
             false,
         );
         let text = String::from_utf8(result.stdout).unwrap();
-        let total = text.lines().find(|line| line.starts_with("Total")).unwrap();
-        assert_eq!(
-            total.split_whitespace().skip(1).collect::<Vec<_>>(),
-            totals,
-            "{text}"
-        );
+        for row in ["Equity (2)", "Total"] {
+            let line = text.lines().find(|line| line.trim_start().starts_with(row));
+            let line = line.unwrap_or_else(|| panic!("no {row}: {text}"));
+            let figures: Vec<_> = line.split_whitespace().rev().take(2).collect();
+            assert_eq!(figures, [totals[1], totals[0]], "{row}: {text}");
+        }
     }
 }
 

@@ -210,11 +210,7 @@ fn holdings_rows(
         let value = ltp * qty as f64;
         let pnl = crate::tui::data::holding_live_pnl(holding, Some(ltp));
         let pnl_pct = holding_pnl_pct(holding.average_price, qty, ltp);
-        let day_pct = if holding.close_price > 0.0 {
-            Some((ltp - holding.close_price) / holding.close_price * 100.0)
-        } else {
-            None
-        };
+        let day_pct = crate::tui::data::holding_day_pct(holding, Some(ltp));
         let has_pnl = totals.add_holding(holding, Some(ltp));
         rows.push(fit_row(
             fit,

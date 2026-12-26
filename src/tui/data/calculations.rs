@@ -106,24 +106,33 @@ pub fn holding_live_pnl(row: &Holding, live_ltp: Option<f64>) -> f64 {
     reason = "display P&L retains existing f64 quantity rounding"
 )]
 pub fn holding_live_day_pnl(row: &Holding, live_ltp: Option<f64>) -> f64 {
-    let mark = holding_mark(row, live_ltp);
-    let change = match holding_previous_close(row) {
-        Some(close) if mark != 0.0 => mark - close,
-        _ => row.day_change.unwrap_or(0.0),
-    };
-    change * holding_total_quantity(row) as f64
+    let change = holding_day_change(row, live_ltp).or(row.day_change);
+    change.unwrap_or(0.0) * holding_total_quantity(row) as f64
 }
 
-/// Without a close price, the day change says what it was, so a newer price is
-/// measured from the same close.
-fn holding_previous_close(row: &Holding) -> Option<f64> {
+/// The move since the previous close, or `None` when that is unknown. Without
+/// a close price, Kite's day change still says what it was at the last refresh.
+fn holding_day_change(row: &Holding, live_ltp: Option<f64>) -> Option<f64> {
+    let mark = holding_mark(row, live_ltp);
+    if mark == 0.0 {
+        return None;
+    }
     if row.close_price > 0.0 {
-        return Some(row.close_price);
+        return Some(mark - row.close_price);
     }
     row.day_change
         .filter(|change| *change != 0.0 && row.last_price > 0.0)
-        .map(|change| row.last_price - change)
-        .filter(|close| *close > 0.0)
+        .map(|change| change + (mark - row.last_price))
+}
+
+pub fn holding_day_pct(row: &Holding, live_ltp: Option<f64>) -> Option<f64> {
+    let change = holding_day_change(row, live_ltp)?;
+    let close = if row.close_price > 0.0 {
+        row.close_price
+    } else {
+        holding_mark(row, live_ltp) - change
+    };
+    (close > 0.0).then(|| change / close * 100.0)
 }
 
 pub fn mf_invested(row: &MfHolding) -> f64 {

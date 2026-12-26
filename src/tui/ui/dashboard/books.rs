@@ -1,6 +1,6 @@
 use super::signed_inr;
 use crate::tui::app::App;
-use crate::tui::data::Position;
+use crate::tui::data::{Holding, Position, holding_total_quantity};
 
 use crate::tui::format;
 use crate::tui::ui::columns::{
@@ -54,6 +54,30 @@ fn position_pnl_pct(position: &Position, ltp: f64) -> Option<f64> {
     Some((ltp - average) / average * 100.0 * side)
 }
 
+fn position_panel_columns(app: &App, positions: &[Position]) -> [FitCol; 6] {
+    let mut cols = PANEL_POS_COLS;
+    columns::floor_to_quantities(&mut cols, 1, positions.iter().map(|row| row.quantity));
+    columns::floor_to_cells(
+        &mut cols,
+        2,
+        positions
+            .iter()
+            .map(|row| format::exchange_price(row.average_price, &row.exchange).len()),
+    );
+    columns::floor_to_cells(
+        &mut cols,
+        3,
+        positions.iter().map(|row| {
+            format::exchange_price(
+                app.ltp_or(row.instrument_token, row.last_price),
+                &row.exchange,
+            )
+            .len()
+        }),
+    );
+    cols
+}
+
 fn position_panel_row(
     app: &App,
     position: &Position,
@@ -61,7 +85,7 @@ fn position_panel_row(
     sym_w: u16,
 ) -> (Row<'static>, f64) {
     let live = app.live_ltp(position.instrument_token);
-    let ltp = live.unwrap_or(position.last_price);
+    let ltp = app.ltp_or(position.instrument_token, position.last_price);
     let pnl = crate::tui::data::position_live_pnl(position, live);
     let pnl_pct = position_pnl_pct(position, ltp);
     let qty_style = if position.quantity == 0 {
@@ -137,10 +161,11 @@ pub(in crate::tui::ui) fn draw_positions_panel(
         return;
     };
 
-    let fit = columns::fit_columns(table_budget(area.width), 1, &PANEL_POS_COLS);
+    let cols = position_panel_columns(app, positions);
+    let fit = columns::fit_columns(table_budget(area.width), 1, &cols);
     let layout = columns::spread(
         &fit,
-        &PANEL_POS_COLS,
+        &cols,
         &[columns::text(
             0,
             columns::widest(
@@ -234,14 +259,21 @@ const PANEL_HOLD_LABELS: [(&str, bool); 6] = [
     ("P&L%", true),
 ];
 
-fn holding_row(
-    app: &App,
-    h: &crate::tui::data::Holding,
-    fit: &columns::ColumnFit,
-    sym_w: u16,
-) -> Row<'static> {
-    let ltp = app.live_ltp(h.instrument_token).unwrap_or(h.last_price);
-    let qty = crate::tui::data::holding_total_quantity(h);
+fn holding_panel_columns(app: &App, holdings: &[Holding], order: &[usize]) -> [FitCol; 6] {
+    let mut cols = PANEL_HOLD_COLS;
+    let listed = || order.iter().map(|&i| &holdings[i]);
+    columns::floor_to_quantities(&mut cols, 1, listed().map(holding_total_quantity));
+    columns::floor_to_cells(
+        &mut cols,
+        2,
+        listed().map(|row| format::price(app.ltp_or(row.instrument_token, row.last_price)).len()),
+    );
+    cols
+}
+
+fn holding_row(app: &App, h: &Holding, fit: &columns::ColumnFit, sym_w: u16) -> Row<'static> {
+    let ltp = app.ltp_or(h.instrument_token, h.last_price);
+    let qty = holding_total_quantity(h);
     #[expect(
         clippy::cast_precision_loss,
         reason = "holding value is display-only f64 arithmetic"
@@ -323,10 +355,11 @@ pub(in crate::tui::ui) fn draw_holdings_panel(
         return;
     };
 
-    let fit = columns::fit_columns(table_budget(area.width), 1, &PANEL_HOLD_COLS);
+    let cols = holding_panel_columns(app, holdings, &order);
+    let fit = columns::fit_columns(table_budget(area.width), 1, &cols);
     let layout = columns::spread(
         &fit,
-        &PANEL_HOLD_COLS,
+        &cols,
         &[columns::text(
             0,
             columns::widest(

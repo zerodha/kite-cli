@@ -3,7 +3,7 @@ use super::ato::{BasketKey, basket_key};
 use crate::tui::alerts::{self, Attribute, Operator};
 use crate::tui::data::Alert;
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
-use crate::tui::ticket::{edit_signed_numeric, step_signed_number};
+use crate::tui::ticket::{NumberEdit, edit_signed_numeric, step_signed_number};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
 use kiteconnect::{AlertParams, AlertRhsType, AlertStatus, AlertType, BasketWrite};
 
@@ -88,6 +88,18 @@ pub struct AlertFormState {
 }
 
 impl AlertFormState {
+    /// The first key replaces a suggested level, so it adds to no text.
+    pub fn focused_number(&self) -> Option<(String, NumberEdit)> {
+        (self.stage == AlertFormStage::Edit && self.focus == AlertFormFocus::Level).then(|| {
+            let level = if self.level_edited {
+                self.level.clone()
+            } else {
+                String::new()
+            };
+            (level, edit_signed_numeric as NumberEdit)
+        })
+    }
+
     fn toggle_kind(&mut self) {
         if !self.ato
             && let Some(reason) = self.ato_ineligible_reason()
@@ -613,6 +625,20 @@ mod tests {
             panic!("BackTab keeps the form open");
         };
         assert_eq!(state.focus, AlertFormFocus::Level);
+    }
+
+    #[test]
+    fn a_pasted_level_replaces_the_suggested_one() {
+        let mut app = test_app();
+        let mut state = alert_form(1, Attribute::LastTradedPrice, Operator::GreaterThanOrEqual);
+        state.focus = AlertFormFocus::Level;
+        state.level = "1520.55".into();
+        state.level_edited = false;
+        app.modals.push(Modal::Alert(state));
+        for (pasted, level) in [("1500-1510", "1520.55"), ("1,500.5", "1500.5")] {
+            app.on_paste(pasted);
+            assert!(matches!(app.modals.last(), Some(Modal::Alert(state)) if state.level == level));
+        }
     }
 
     #[test]

@@ -149,6 +149,11 @@ impl PositionConversionState {
         self.choices.get(self.selected).copied()
     }
 
+    pub fn focused_number(&mut self) -> Option<(&mut String, NumberEdit)> {
+        (self.focus == ConversionField::Quantity)
+            .then_some((&mut self.qty, edit_quantity as NumberEdit))
+    }
+
     pub fn new_product(&self) -> &'static str {
         conversion_target(&self.old_product, &self.exchange)
     }
@@ -672,35 +677,33 @@ impl TicketState {
         }
     }
 
-    fn buffer_mut(&mut self, field: TicketField) -> Option<&mut String> {
-        match field {
-            TicketField::Quantity => Some(&mut self.qty),
-            TicketField::TargetQuantity => Some(&mut self.qty2),
-            TicketField::Trigger => Some(&mut self.trigger),
-            TicketField::TargetPrice => Some(&mut self.price2),
-            TicketField::TargetTrigger => Some(&mut self.trigger2),
-            TicketField::TrailPoints => Some(&mut self.trailing_points),
-            TicketField::Legs => Some(&mut self.iceberg_legs),
-            _ => None,
-        }
+    /// The text of a number field, and how a key changes it.
+    fn number_mut(&mut self, field: TicketField) -> Option<(&mut String, NumberEdit)> {
+        Some(match field {
+            TicketField::Quantity => (&mut self.qty, edit_quantity),
+            TicketField::TargetQuantity => (&mut self.qty2, edit_quantity),
+            TicketField::Legs => (&mut self.iceberg_legs, edit_legs),
+            TicketField::Price => (&mut self.price, edit_numeric),
+            TicketField::Trigger => (&mut self.trigger, edit_numeric),
+            TicketField::TargetPrice => (&mut self.price2, edit_numeric),
+            TicketField::TargetTrigger => (&mut self.trigger2, edit_numeric),
+            TicketField::TrailPoints => (&mut self.trailing_points, edit_numeric),
+            _ => return None,
+        })
+    }
+
+    pub fn focused_number(&mut self) -> Option<(&mut String, NumberEdit)> {
+        self.number_mut(self.focused())
     }
 
     pub fn edit(&mut self, field: TicketField, code: KeyCode) {
-        match field {
-            TicketField::Price => {
-                let len = self.price.len();
-                edit_numeric(&mut self.price, code);
-                if self.price.len() != len {
-                    self.gtt_price_is_default = false;
-                }
-            }
-            TicketField::Quantity => edit_quantity(&mut self.qty, code),
-            TicketField::TargetQuantity => edit_quantity(&mut self.qty2, code),
-            TicketField::Legs => edit_legs(&mut self.iceberg_legs, code),
-            _ => match self.buffer_mut(field) {
-                Some(buffer) => edit_numeric(buffer, code),
-                None => return,
-            },
+        let Some((buffer, edit)) = self.number_mut(field) else {
+            return;
+        };
+        let len = buffer.len();
+        edit(buffer, code);
+        if field == TicketField::Price && buffer.len() != len {
+            self.gtt_price_is_default = false;
         }
         self.clear_issue(field);
         self.viewport.request_reveal();
@@ -725,8 +728,8 @@ impl TicketState {
             TicketField::TrailPoints => {
                 self.trailing_points = step_price(&self.trailing_points, tick, dir, tick);
             }
-            _ => match self.buffer_mut(field) {
-                Some(buffer) => *buffer = step_price(buffer, tick, dir, ltp),
+            _ => match self.number_mut(field) {
+                Some((buffer, _)) => *buffer = step_price(buffer, tick, dir, ltp),
                 None => return,
             },
         }
@@ -871,6 +874,62 @@ impl ConfirmState {
             viewport: FormViewport::default(),
         }
     }
+}
+
+/// How a key changes the text of a number field. It ignores a key the field does not take.
+pub type NumberEdit = fn(&mut String, KeyCode);
+
+/// The keys that enter pasted text into a number field, or `None` when the
+/// field cannot take all of it. Dropping the rest would enter another number.
+pub fn pasted_number(current: &str, edit: NumberEdit, text: &str) -> Option<String> {
+    let number = plain_number(text)?;
+    let mut entered = current.to_string();
+    for digit in number.chars() {
+        edit(&mut entered, KeyCode::Char(digit));
+    }
+    // A quantity drops its leading zeros.
+    let whole = format!("{current}{number}");
+    (entered.trim_start_matches('0') == whole.trim_start_matches('0')).then_some(number)
+}
+
+/// A number without its rupee sign and grouping commas, such as `₹1,00,000.50`.
+fn plain_number(text: &str) -> Option<String> {
+    let text = text.trim();
+    let (sign, text) = match text.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", text.strip_prefix('+').unwrap_or(text)),
+    };
+    let text = ["₹", "Rs.", "Rs"]
+        .iter()
+        .find_map(|sign| text.strip_prefix(sign))
+        .unwrap_or(text)
+        .trim_start();
+    let (whole, fraction) = text
+        .split_once('.')
+        .map_or((text, None), |(whole, fraction)| (whole, Some(fraction)));
+    let digits = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    let groups: Vec<&str> = whole.split(',').collect();
+    let grouped = match groups.as_slice() {
+        [first, middle @ .., last] => {
+            (1..=3).contains(&first.len())
+                && middle.iter().all(|group| matches!(group.len(), 2 | 3))
+                && last.len() == 3
+        }
+        _ => true,
+    };
+    if !grouped
+        || !groups.iter().all(|group| digits(group))
+        || !digits(fraction.unwrap_or_default())
+        || (whole.is_empty() && fraction.unwrap_or_default().is_empty())
+    {
+        return None;
+    }
+    let point = if fraction.is_some() { "." } else { "" };
+    Some(format!(
+        "{sign}{}{point}{}",
+        groups.concat(),
+        fraction.unwrap_or_default()
+    ))
 }
 
 pub fn edit_numeric(buffer: &mut String, code: KeyCode) {

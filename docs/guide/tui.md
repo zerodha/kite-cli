@@ -43,7 +43,7 @@ kite tui --token 408065   # Opens with a temporary watchlist of instrument token
 - **Quit:** Press `q` or `Ctrl-C` to exit. Inside the notes editor and search or filter inputs, `q` types the letter `q`; `Ctrl-C` quits from anywhere.
 - **Changes in flight:** If Kite has not answered an order or another change yet, `kite` closes the full-screen view, waits for the answer and prints it. The rest of a batch, such as several cancels, is still sent. Press `Ctrl-C` to stop waiting; the outcome is then unknown, so check your account.
 
-Bracketed paste inserts text into the focused field. Single-line fields accept only the first line and never treat a pasted newline as confirmation. Pasting on a review screen is ignored. AltGr characters are accepted as text, and `Ctrl-H` acts as `Backspace`.
+Bracketed paste inserts text into the focused field. Single-line fields accept only the first line and never treat a pasted newline as confirmation. A number field takes a pasted number whole or not at all: `1,00,000` and `₹1,234.50` work, but `10.00` in `Quantity` leaves the field as it was and shows a message. Pasting on a review screen is ignored. AltGr characters are accepted as text, and `Ctrl-H` acts as `Backspace`.
 
 ---
 

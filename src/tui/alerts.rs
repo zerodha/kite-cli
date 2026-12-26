@@ -554,7 +554,7 @@ pub fn validate_item(
         ));
     }
     if validity == "TTL"
-        && crate::util::wire_value(exchange)
+        && crate::util::wire_value(&exchange.to_ascii_uppercase())
             .is_ok_and(|exchange| !crate::orders::takes_ttl(exchange))
     {
         return Err(FormIssue::at(

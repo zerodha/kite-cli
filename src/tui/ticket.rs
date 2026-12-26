@@ -32,10 +32,12 @@ pub struct ModifyTarget {
 const TICKET_VARIETIES: [&str; 3] = ["regular", "iceberg", "co"];
 
 pub fn ticket_varieties(exchange: &str) -> &'static [&'static str] {
-    match exchange {
-        "NSE" => &TICKET_VARIETIES,
-        "MCX" | "NCO" | "BCD" => &TICKET_VARIETIES[..1],
-        _ => &TICKET_VARIETIES[..2],
+    if exchange == "NSE" {
+        &TICKET_VARIETIES
+    } else if wire_value(exchange).is_ok_and(|exchange| !orders::takes_iceberg(exchange)) {
+        &TICKET_VARIETIES[..1]
+    } else {
+        &TICKET_VARIETIES[..2]
     }
 }
 
@@ -1632,57 +1634,8 @@ fn gtt_confirmation(
     }
 }
 
-const ICEBERG_MIN_EQUITY_VALUE: f64 = 100_000.0;
-const ICEBERG_MIN_FNO_LOTS: u64 = 5;
-
-fn iceberg_size_rule(state: &TicketState, qty: u64, price: f64) -> Result<(), TicketIssue> {
-    let lot = u64::from(state.lot_size.max(1));
-    if matches!(segment_class(&state.exchange), SegmentClass::Equity) {
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "minimum order value compares quantity with an f64 price"
-        )]
-        let value = qty as f64 * price;
-        if value < ICEBERG_MIN_EQUITY_VALUE {
-            let min_qty = (ICEBERG_MIN_EQUITY_VALUE / price).ceil();
-            return Err(FormIssue::at(
-                TicketField::Quantity,
-                format!(
-                    "Equity Iceberg orders require minimum 1,00,000 value, set order qty. to \
-                     atleast {min_qty:.0} (current value: {value:.2})"
-                ),
-            ));
-        }
-        return Ok(());
-    }
-    if qty / lot < ICEBERG_MIN_FNO_LOTS {
-        return Err(FormIssue::at(
-            TicketField::Quantity,
-            if lot == 1 {
-                "F&O Iceberg orders require minimum 5 lots/qty.".to_string()
-            } else {
-                format!(
-                    "F&O Iceberg orders require minimum 5 lots (or {} order qty.)",
-                    lot * ICEBERG_MIN_FNO_LOTS
-                )
-            },
-        ));
-    }
-    Ok(())
-}
-
-fn iceberg_quantities(
-    state: &TicketState,
-    qty: u64,
-    price: Option<f64>,
-) -> Result<Option<(u64, u64)>, TicketIssue> {
+fn iceberg_quantities(state: &TicketState, qty: u64) -> Result<Option<(u64, u64)>, TicketIssue> {
     if state.variety_is_iceberg() {
-        if !ticket_varieties(&state.exchange).contains(&"iceberg") {
-            return Err(FormIssue::at(
-                TicketField::Variety,
-                format!("iceberg orders are not available on {}", state.exchange),
-            ));
-        }
         let legs: u64 = state
             .iceberg_legs
             .trim()
@@ -1692,10 +1645,6 @@ fn iceberg_quantities(
             .ok_or_else(|| {
                 FormIssue::at(TicketField::Legs, "iceberg legs must be between 2 and 50")
             })?;
-        // Every order type an iceberg takes has a price.
-        if let Some(price) = price {
-            iceberg_size_rule(state, qty, price)?;
-        }
         let per_leg = orders::iceberg_leg_quantity(
             &state.exchange,
             qty.cast_signed(),
@@ -1735,6 +1684,8 @@ fn ticket_issue(issue: &OrderIssue) -> TicketIssue {
         OrderField::Legs => (TicketField::Legs, "iceberg legs"),
         OrderField::Disclosed => (TicketField::Quantity, "disclosed quantity"),
         OrderField::Validity => (TicketField::Validity, "validity"),
+        OrderField::Quantity => (TicketField::Quantity, "quantity"),
+        OrderField::Variety => (TicketField::Variety, "variety"),
     };
     FormIssue::at(field, issue.message(name))
 }
@@ -1932,7 +1883,7 @@ pub fn build_confirm(
     orders::check_place(variety, &params).map_err(|issue| ticket_issue(&issue))?;
     require_order_on_tick(state, &params)?;
     params.product = Some(wire(resolve_product(state)?)?);
-    if let Some((legs, per_leg)) = iceberg_quantities(state, qty, params.price)? {
+    if let Some((legs, per_leg)) = iceberg_quantities(state, qty)? {
         params.iceberg_legs = Some(legs.cast_signed());
         params.iceberg_quantity = Some(per_leg.cast_signed());
     } else if !state.effective_autoslice() {

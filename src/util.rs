@@ -158,6 +158,8 @@ fn flag(field: OrderField) -> &'static str {
         OrderField::Legs => "--iceberg-legs",
         OrderField::Disclosed => "--disclosed-quantity",
         OrderField::Validity => "--validity",
+        OrderField::Quantity => "--quantity",
+        OrderField::Variety => "--variety",
     }
 }
 

@@ -3077,6 +3077,38 @@ fn orders_that_kite_does_not_offer_are_refused() {
             ],
             "error: iceberg orders support LIMIT or SL orders\n",
         ),
+        (
+            vec![
+                "--variety",
+                "iceberg",
+                "--iceberg-legs",
+                "2",
+                "--iceberg-quantity",
+                "50",
+                "--quantity",
+                "100",
+                "--price",
+                "500",
+            ],
+            "error: Equity Iceberg orders require minimum 1,00,000 value, set order qty. to atleast 200 (current value: 50000.00)\n",
+        ),
+        (
+            vec![
+                "--exchange",
+                "MCX",
+                "--product",
+                "NRML",
+                "--variety",
+                "iceberg",
+                "--iceberg-legs",
+                "2",
+                "--iceberg-quantity",
+                "5",
+                "--quantity",
+                "10",
+            ],
+            "error: iceberg orders are not available on MCX\n",
+        ),
     ]);
 }
 

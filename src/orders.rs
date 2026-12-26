@@ -12,6 +12,8 @@ pub enum OrderField {
     Legs,
     Disclosed,
     Validity,
+    Quantity,
+    Variety,
 }
 
 /// A rule an order breaks. Each interface names the field in its own words.
@@ -86,6 +88,54 @@ pub fn oco_refusal(exchange: Exchange, side: TransactionType) -> Option<&'static
 #[must_use]
 pub fn takes_ttl(exchange: Exchange) -> bool {
     !matches!(exchange, Exchange::Bfo | Exchange::Mcx)
+}
+
+/// Whether an order on `exchange` can be an iceberg.
+#[must_use]
+pub fn takes_iceberg(exchange: Exchange) -> bool {
+    !matches!(exchange, Exchange::Mcx | Exchange::Bcd | Exchange::Nco)
+}
+
+const ICEBERG_MIN_EQUITY_VALUE: f64 = 100_000.0;
+const ICEBERG_MIN_FNO_LOTS: i64 = 5;
+
+/// What Kite asks of an iceberg order apart from its lots, in Kite web's words.
+fn check_iceberg(params: &OrderParams, order_type: OrderType) -> Result<(), OrderIssue> {
+    if let Some(exchange) = params.exchange
+        && !takes_iceberg(exchange)
+    {
+        return Err(OrderIssue::new(
+            OrderField::Variety,
+            format!("iceberg orders are not available on {exchange}"),
+        ));
+    }
+    if !needs_price(order_type) {
+        return Err(OrderIssue::new(
+            OrderField::OrderType,
+            "iceberg orders support LIMIT or SL orders",
+        ));
+    }
+    let (Some(Exchange::Nse | Exchange::Bse), Some(price), Some(quantity)) =
+        (params.exchange, params.price, params.quantity)
+    else {
+        return Ok(());
+    };
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "minimum order value compares quantity with an f64 price"
+    )]
+    let value = quantity as f64 * price;
+    if price > 0.0 && value < ICEBERG_MIN_EQUITY_VALUE {
+        let min_qty = (ICEBERG_MIN_EQUITY_VALUE / price).ceil();
+        return Err(OrderIssue::new(
+            OrderField::Quantity,
+            format!(
+                "Equity Iceberg orders require minimum 1,00,000 value, set order qty. to \
+                 atleast {min_qty:.0} (current value: {value:.2})"
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn positive(value: Option<f64>) -> bool {
@@ -186,11 +236,8 @@ pub fn check_place(variety: Variety, params: &OrderParams) -> Result<(), OrderIs
             "cover orders support MARKET or LIMIT entry orders",
         ));
     }
-    if variety == Variety::Iceberg && !needs_price(order_type) {
-        return Err(OrderIssue::new(
-            OrderField::OrderType,
-            "iceberg orders support LIMIT or SL orders",
-        ));
+    if variety == Variety::Iceberg {
+        check_iceberg(params, order_type)?;
     }
     if needs_price(order_type) && !positive(params.price) {
         return Err(OrderIssue::new(
@@ -284,7 +331,8 @@ pub fn check_modify(
 /// legs, rounded up to a whole number of lots.
 ///
 /// # Errors
-/// Returns an error if the order has fewer lots than legs.
+/// Returns an error if the order has fewer lots than legs, or than Kite asks
+/// of an F&O iceberg.
 pub fn iceberg_leg_quantity(
     exchange: &str,
     quantity: i64,
@@ -292,12 +340,22 @@ pub fn iceberg_leg_quantity(
     lot_size: u32,
 ) -> Result<i64, OrderIssue> {
     let lot = i64::from(lot_size.max(1));
+    let equity = matches!(exchange, "NSE" | "BSE");
+    if !equity && quantity / lot < ICEBERG_MIN_FNO_LOTS {
+        return Err(OrderIssue::new(
+            OrderField::Quantity,
+            if lot == 1 {
+                "F&O Iceberg orders require minimum 5 lots/qty.".to_string()
+            } else {
+                format!(
+                    "F&O Iceberg orders require minimum 5 lots (or {} order qty.)",
+                    lot * ICEBERG_MIN_FNO_LOTS
+                )
+            },
+        ));
+    }
     if quantity / lot < legs {
-        let unit = if matches!(exchange, "NSE" | "BSE") {
-            "qty."
-        } else {
-            "lots"
-        };
+        let unit = if equity { "qty." } else { "lots" };
         return Err(OrderIssue::new(
             OrderField::Legs,
             format!("Order {unit} should be greater than Iceberg legs"),
@@ -328,8 +386,8 @@ mod tests {
                 "{quantity} over {legs} legs of lot {lot}"
             );
         }
-        for (exchange, quantity, lot, unit) in [("NFO", 75, 75, "lots"), ("NSE", 4, 1, "qty.")] {
-            let issue = iceberg_leg_quantity(exchange, quantity, 5, lot).unwrap_err();
+        for (exchange, quantity, lot, unit) in [("NFO", 375, 75, "lots"), ("NSE", 5, 1, "qty.")] {
+            let issue = iceberg_leg_quantity(exchange, quantity, 6, lot).unwrap_err();
             assert_eq!(issue.field, OrderField::Legs);
             assert_eq!(
                 issue.message(""),

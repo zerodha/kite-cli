@@ -1203,16 +1203,17 @@ fn commodity_exchanges_reject_iceberg_orders() {
 }
 
 #[test]
-fn iceberg_rejects_bad_legs_and_short_quantity() {
+fn iceberg_rejects_bad_legs() {
     let mut state = ticket();
     state.variety = 1;
-    state.iceberg_legs = "1".to_string();
-    assert!(build_confirm(&state, None, 0).is_err());
-    state.iceberg_legs = "51".to_string();
-    assert!(build_confirm(&state, None, 0).is_err());
-    state.iceberg_legs = "20".to_string();
-    state.qty = "10".to_string();
-    assert!(build_confirm(&state, None, 0).is_err());
+    state.qty = "100".to_string();
+    for legs in ["1", "51"] {
+        state.iceberg_legs = legs.to_string();
+        assert_eq!(
+            build_confirm(&state, None, 0).unwrap_err().field,
+            Some(TicketField::Legs)
+        );
+    }
 }
 
 #[test]

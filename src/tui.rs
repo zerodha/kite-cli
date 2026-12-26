@@ -351,8 +351,12 @@ where
     loop {
         terminal.draw(|frame| ui::draw(frame, app))?;
 
-        let Some(event) = events.recv().await else {
-            return Ok(SessionExit::Quit);
+        let event = loop {
+            match events.recv().await {
+                Some(AppEvent::Mouse(mouse)) if app.is_idle_move(mouse) => {}
+                Some(event) => break event,
+                None => return Ok(SessionExit::Quit),
+            }
         };
         app.on_event(event);
         while let Ok(event) = events.try_recv() {
@@ -476,6 +480,37 @@ mod tests {
         events_tx
             .try_send(AppEvent::Key(KeyEvent::new(code, mods)))
             .expect("channel has room");
+    }
+
+    #[tokio::test]
+    async fn a_pointer_move_that_changes_nothing_draws_no_frame() {
+        let (mut app, mut terminal, _held, _unused, _path) = session("idle-moves");
+        // One slot, so the loop finds an empty queue after each event, as with a real pointer.
+        let (events_tx, mut events_rx) = mpsc::channel(1);
+        tokio::spawn(async move {
+            for column in 0..50 {
+                let _ = events_tx
+                    .send(AppEvent::Mouse(crossterm::event::MouseEvent {
+                        kind: crossterm::event::MouseEventKind::Moved,
+                        column,
+                        row: 0,
+                        modifiers: KeyModifiers::NONE,
+                    }))
+                    .await;
+            }
+            let _ = events_tx.send(AppEvent::Timer).await;
+            let _ = events_tx.send(AppEvent::Shutdown).await;
+        });
+
+        drive(&mut terminal, &mut app, &mut events_rx)
+            .await
+            .expect("the loop ends");
+
+        let mut drawn = 0;
+        terminal
+            .draw(|frame| drawn = frame.count())
+            .expect("a frame");
+        assert_eq!(drawn, 2, "the first frame and the timer's");
     }
 
     fn type_into_a_new_note(events_tx: &mpsc::Sender<AppEvent>, text: &str) {

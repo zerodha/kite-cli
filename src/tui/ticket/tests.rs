@@ -1733,6 +1733,7 @@ fn a_new_oco_seeds_the_stop_loss_on_the_side_kite_expects() {
         let mut state = gtt_ticket();
         state.side = side;
         state.trigger = String::new();
+        state.gtt_price_is_default = true;
         state.select(TicketField::GttType, ControlIntent::Option(1), seed);
         let parsed = |raw: &str| raw.parse::<f64>().unwrap();
         assert_eq!(

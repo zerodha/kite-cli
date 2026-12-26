@@ -214,8 +214,8 @@ fn a_target_limit_moved_by_a_side_change_is_not_replaced() {
         ControlIntent::Option(1),
         seed(Some(100.0)),
     );
-    assert_eq!(state.trigger, "95.00");
     assert_eq!(state.price, "97.00");
+    assert_eq!(state.trigger, "", "a suggested 95 could not sell at 97");
 }
 
 /// The trigger, limit and quantity of the first and the second leg.
@@ -297,6 +297,47 @@ fn a_cleared_quantity_is_not_filled_from_the_other_leg() {
         assert!(build_confirm(&state, Some(1500.0), 0).is_err());
     }
     assert_eq!(state.qty, "");
+}
+
+type Clear = fn(&mut TicketState) -> &mut String;
+
+#[test]
+fn a_cleared_trigger_or_limit_stays_empty_through_single_and_back() {
+    let seed = |ltp| GttSeed {
+        ltp: Some(ltp),
+        percent: 5.0,
+    };
+    let saved = || {
+        let mut state = gtt_ticket();
+        state.kind = TicketKind::Gtt { modify: Some(501) };
+        state.side = Side::Sell;
+        state.gtt_oco = true;
+        [state.trigger, state.price, state.qty] = ["1000.00", "995.00", "100"].map(String::from);
+        [state.trigger2, state.price2, state.qty2] = ["1150.00", "1155.00", "50"].map(String::from);
+        state
+    };
+    let single: [Clear; 2] = [|state| &mut state.trigger, |state| &mut state.price];
+    let other: [Clear; 2] = [|state| &mut state.trigger2, |state| &mut state.price2];
+    for ltp in [1020.0, 1100.0] {
+        for clear in single {
+            let mut state = saved();
+            state.select(TicketField::GttType, ControlIntent::Option(0), seed(ltp));
+            clear(&mut state).clear();
+            state.select(TicketField::GttType, ControlIntent::Option(1), seed(ltp));
+            assert_eq!(clear(&mut state), "");
+            assert!(build_confirm(&state, Some(ltp), 0).is_err());
+        }
+        for clear in other {
+            let mut state = saved();
+            clear(&mut state).clear();
+            for choice in [1, 0, 1] {
+                let choice = ControlIntent::Option(choice);
+                state.select(TicketField::GttType, choice, seed(ltp));
+            }
+            assert_eq!(clear(&mut state), "");
+            assert!(build_confirm(&state, Some(ltp), 0).is_err());
+        }
+    }
 }
 
 #[test]

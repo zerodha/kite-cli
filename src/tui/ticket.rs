@@ -650,6 +650,17 @@ impl TicketState {
         self.issue = None;
     }
 
+    /// The trigger, limit and quantity of the stop loss or the target.
+    fn gtt_leg(&mut self, target: bool) -> [&mut String; 3] {
+        if target {
+            [&mut self.trigger2, &mut self.price2, &mut self.qty2]
+        } else {
+            [&mut self.trigger, &mut self.price, &mut self.qty]
+        }
+    }
+
+    /// An OCO keeps the single leg and suggests the other one. A leg is suggested
+    /// whole, so a field someone cleared stays empty and the review refuses it.
     fn select_gtt_type(&mut self, intent: ControlIntent, seed: GttSeed) {
         let Some(next) = intent.pick(usize::from(self.gtt_oco), 2) else {
             return;
@@ -661,16 +672,14 @@ impl TicketState {
         if !self.gtt_oco {
             return;
         }
-        let (single, other) = if self.gtt_single_is_target {
-            (&self.qty2, &mut self.qty)
-        } else {
-            (&self.qty, &mut self.qty2)
-        };
-        if other.trim().is_empty() {
-            other.clone_from(single);
-        }
-        if was_oco && !self.trigger2.trim().is_empty() {
+        let single_qty = self.gtt_leg(self.gtt_single_is_target)[2].clone();
+        let [trigger, price, qty] = self.gtt_leg(!self.gtt_single_is_target);
+        let unset = trigger.trim().is_empty() && price.trim().is_empty();
+        if was_oco && !unset {
             return;
+        }
+        if !was_oco && unset && qty.trim().is_empty() {
+            *qty = single_qty;
         }
         let Some(ltp) = seed.ltp else { return };
         let below = self.side == Side::Sell;
@@ -681,45 +690,39 @@ impl TicketState {
                 trigger <= ltp
             }
         };
-        // The single leg keeps its values and becomes the leg its trigger is already
-        // on the side of. Only the other one is suggested.
-        let single = if self.gtt_single_is_target {
-            &self.trigger2
-        } else {
-            &self.trigger
-        };
-        if let Ok(trigger) = single.parse::<f64>()
+        if let Ok(trigger) = self.gtt_leg(self.gtt_single_is_target)[0].parse::<f64>()
             && is_target(trigger) != self.gtt_single_is_target
         {
             self.swap_gtt_legs();
             self.gtt_single_is_target = !self.gtt_single_is_target;
         }
-        let stoploss_percent = if below { -seed.percent } else { seed.percent };
-        for (target, percent, trigger, price) in [
-            (false, stoploss_percent, &mut self.trigger, &mut self.price),
-            (
-                true,
-                -stoploss_percent,
-                &mut self.trigger2,
-                &mut self.price2,
-            ),
-        ] {
-            let is_single = target == self.gtt_single_is_target;
-            // The other leg can be left from an earlier OCO, before the single one moved.
-            let misplaced = trigger
-                .parse::<f64>()
-                .is_ok_and(|trigger| is_target(trigger) != target);
-            if trigger.trim().is_empty() || misplaced {
-                *trigger = gtt_seed_trigger(ltp, percent, self.tick_size).unwrap_or_default();
-                if misplaced {
-                    price.clear();
-                }
+        let tick_size = self.tick_size;
+        let suggest = |target: bool| {
+            let percent = if target == below {
+                seed.percent
+            } else {
+                -seed.percent
+            };
+            gtt_seed_trigger(ltp, percent, tick_size).unwrap_or_default()
+        };
+        let single = self.gtt_single_is_target;
+        if std::mem::take(&mut self.gtt_price_is_default) {
+            let [trigger, price, _] = self.gtt_leg(single);
+            if trigger.trim().is_empty() {
+                *trigger = suggest(single);
             }
-            if price.trim().is_empty() || (is_single && self.gtt_price_is_default) {
-                price.clone_from(trigger);
-            }
+            price.clone_from(trigger);
         }
-        self.gtt_price_is_default = false;
+        let other = !single;
+        let [trigger, price, _] = self.gtt_leg(other);
+        // It can be left from an earlier OCO, before the single leg moved.
+        let misplaced = trigger
+            .parse::<f64>()
+            .is_ok_and(|trigger| is_target(trigger) != other);
+        if misplaced || (trigger.trim().is_empty() && price.trim().is_empty()) {
+            *trigger = suggest(other);
+            price.clone_from(trigger);
+        }
     }
 
     /// The text of a number field, and how a key changes it.

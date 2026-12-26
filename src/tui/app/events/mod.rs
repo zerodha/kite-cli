@@ -25,9 +25,11 @@ impl App {
                 self.writes_in_flight = self.writes_in_flight.saturating_sub(1);
                 ToastSource::WriteResult
             }
-            AppEvent::Data(_) | AppEvent::Ws(_) | AppEvent::Timer | AppEvent::Session(_) => {
-                ToastSource::Background
-            }
+            AppEvent::Validated { .. }
+            | AppEvent::Data(_)
+            | AppEvent::Ws(_)
+            | AppEvent::Timer
+            | AppEvent::Session(_) => ToastSource::Background,
             _ => ToastSource::Input,
         };
         if matches!(
@@ -64,6 +66,11 @@ impl App {
             }
             AppEvent::Ws(event) => self.on_ws(event),
             AppEvent::Data(event) => self.on_data(event),
+            AppEvent::Validated {
+                resource,
+                etag,
+                data,
+            } => self.validated_snapshot(resource, etag, data),
             AppEvent::Session(change) => self.session_change = Some(change),
         }
         self.toast_source = ToastSource::Input;

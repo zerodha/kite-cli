@@ -25,18 +25,8 @@ const SUSPEND_GAP: Duration = Duration::from_secs(30);
 // lets every book start at once, but holds a second round back.
 const STARTS_PER_SECOND: usize = ALL.len();
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Resource {
-    Orders,
-    Positions,
-    Holdings,
-    Mf,
-    Margins,
-    Auctions,
-    Gtt,
-    Alerts,
-}
 use Resource::{Alerts, Auctions, Gtt, Holdings, Margins, Mf, Orders, Positions};
+pub(super) use data::Resource;
 const ALL: [Resource; 8] = [
     Orders, Positions, Holdings, Mf, Margins, Auctions, Gtt, Alerts,
 ];
@@ -76,6 +66,9 @@ enum ReadState {
 struct Snapshot {
     fetched: Option<Instant>,
     updated: Option<u64>,
+    // Each resource has one fixed GET per App session. The book in App is the
+    // cached value. Never share validators across logins or query variants.
+    etag: Option<String>,
     read: ReadState,
     dirty: bool,
     // Retrying resets the failure count, but only a successful read clears staleness.
@@ -577,32 +570,58 @@ impl App {
         self.refresh.starts.push_back(Instant::now());
         let client = self.client.clone();
         let tx = self.events_tx.clone();
-        match resource {
-            Orders => {
-                data::spawn_refresh_orders(client, tx);
+        let etag = slot.etag.clone();
+        let requests = self.alert_fetch_requests.clone();
+        tokio::spawn(async move {
+            let event = resource.fetch(&client, etag, &requests).await;
+            let _ = tx.send(event).await;
+        });
+    }
+
+    pub(super) fn validated_snapshot(
+        &mut self,
+        resource: Resource,
+        etag: String,
+        data: Option<DataEvent>,
+    ) {
+        let i = resource as usize;
+        if let Some(event) = data {
+            // Alert writes can supersede a list read before it arrives.
+            let superseded = matches!(&event, DataEvent::Alerts {sequence, ..} if *sequence <= self.alerts_applied);
+            self.on_data(event);
+            let slot = &mut self.refresh.slots[i];
+            if !superseded && !slot.stale && !slot.dirty {
+                slot.etag = Some(etag);
             }
-            Positions => {
-                data::spawn_refresh_positions(client, tx);
+        } else {
+            // A 304 confirms the existing rows. Do not rebuild indexes, move
+            // selections or run alert notifications a second time.
+            let slot = &mut self.refresh.slots[i];
+            if slot.etag.as_ref() != Some(&etag) {
+                // A local write retired the validator while this read was in flight.
+                slot.read = ReadState::Idle;
+                slot.invalidate(Instant::now());
+                return;
             }
-            Holdings => {
-                data::spawn_refresh_holdings(client, tx);
-            }
-            Mf => data::spawn_refresh_mf_holdings(client, tx),
-            Auctions => {
-                data::spawn_refresh_auctions(client, tx);
-            }
-            Gtt => data::spawn_refresh_gtts(client, tx),
-            Margins => {
-                data::spawn_refresh_margins(client, tx);
-            }
-            Alerts => {
-                data::spawn_refresh_alerts(client, tx, self.alert_fetch_requests.clone());
+            slot.complete(Instant::now(), true);
+            match resource {
+                Holdings => self.holdings_error = None,
+                Auctions => self.bids.auctions_error = None,
+                Orders => {
+                    if let Some(orders) = &self.orders {
+                        self.refresh.reconcile_orders(orders);
+                    }
+                }
+                _ => {}
             }
         }
     }
 
     pub(super) fn changed(&mut self, resource: Resource) {
-        self.refresh.slots[resource as usize].invalidate(Instant::now());
+        let slot = &mut self.refresh.slots[resource as usize];
+        // A local mutation can change the rows before a read completes.
+        slot.etag = None;
+        slot.invalidate(Instant::now());
     }
 
     pub(super) fn finish_snapshot(&mut self, event: &DataEvent) {
@@ -617,12 +636,20 @@ impl App {
             DataEvent::Alerts { result, .. } => (Alerts, result.is_ok()),
             _ => return,
         };
-        self.refresh.slots[r as usize].complete(Instant::now(), ok);
+        let slot = &mut self.refresh.slots[r as usize];
+        // A replacement without an ETag must retire the previous validator.
+        if ok {
+            slot.etag = None;
+        }
+        slot.complete(Instant::now(), ok);
         if let DataEvent::Orders(Ok(orders)) = event {
             self.refresh.reconcile_orders(orders);
         }
     }
 }
+
+#[cfg(test)]
+mod etag_tests;
 
 #[cfg(test)]
 mod tests {

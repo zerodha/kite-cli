@@ -12,7 +12,7 @@ use kiteconnect::{
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -25,10 +25,12 @@ mod browser;
 mod candles;
 mod funds;
 mod movers;
+mod snapshots;
+pub use snapshots::Resource;
 
 pub use browser::{spawn_authorise_holdings, spawn_external_link};
 pub use candles::{ChartInterval, spawn_fetch_candles};
-pub use funds::{Funds, FundsSegment, fetch_funds, funds_margin_available};
+pub use funds::{Funds, FundsSegment, funds_margin_available};
 pub use kiteconnect::{
     Alert, AlertBasketItem as FetchedBasketItem, AlertHistory as AlertTrigger,
     AlertHistoryMeta as TriggerQuote, AuctionInstrument as AuctionHolding, Candle,
@@ -326,47 +328,8 @@ pub fn spawn_fetch_circuits(client: KiteConnect, tx: mpsc::Sender<AppEvent>, tok
     });
 }
 
-pub async fn fetch_positions(client: &KiteConnect) -> Result<PositionsData, String> {
-    client.positions().await.map_err(api_err)
-}
-
-pub async fn fetch_holdings(client: &KiteConnect) -> Result<Vec<Holding>, String> {
-    client.holdings().await.map_err(api_err)
-}
-
 pub async fn fetch_profile(client: &KiteConnect) -> Result<Profile, String> {
     client.full_profile().await.map_err(api_err)
-}
-
-pub async fn fetch_auctions(client: &KiteConnect) -> Result<Vec<AuctionHolding>, String> {
-    client.auction_instruments().await.map_err(api_err)
-}
-
-pub async fn fetch_mf_holdings(client: &KiteConnect) -> Result<Vec<MfHolding>, String> {
-    crate::app_api::portfolio::mf_holdings(client)
-        .await
-        .map_err(api_err)
-}
-
-pub async fn fetch_orders(client: &KiteConnect) -> Result<Vec<Order>, String> {
-    let mut orders = client.orders().await.map_err(api_err)?;
-    orders.sort_by(|a, b| {
-        crate::tui::data::order_is_open(b)
-            .cmp(&crate::tui::data::order_is_open(a))
-            .then_with(|| b.order_timestamp.cmp(&a.order_timestamp))
-    });
-    Ok(orders)
-}
-
-pub async fn fetch_gtts(client: &KiteConnect) -> Result<Vec<Gtt>, String> {
-    client.gtts().await.map_err(api_err)
-}
-
-pub async fn fetch_alerts(client: &KiteConnect) -> Result<Vec<Alert>, String> {
-    client
-        .alerts(&std::collections::HashMap::new())
-        .await
-        .map_err(api_err)
 }
 
 pub async fn fetch_alert_history(
@@ -380,79 +343,11 @@ pub(crate) async fn send(tx: &mpsc::Sender<AppEvent>, event: DataEvent) -> bool 
     tx.send(AppEvent::Data(event)).await.is_ok()
 }
 
-pub fn spawn_refresh_positions(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let result = fetch_positions(&client).await;
-        send(&tx, DataEvent::Positions(result)).await;
-    })
-}
-
-pub fn spawn_refresh_holdings(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let result = fetch_holdings(&client).await;
-        send(&tx, DataEvent::Holdings(result)).await;
-    })
-}
-
 pub fn spawn_refresh_profile(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let result = fetch_profile(&client).await;
         send(&tx, DataEvent::Profile(result.map(Box::new))).await;
     })
-}
-
-pub fn spawn_refresh_auctions(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let result = fetch_auctions(&client).await;
-        send(&tx, DataEvent::Auctions(result)).await;
-    })
-}
-
-pub fn spawn_refresh_mf_holdings(client: KiteConnect, tx: mpsc::Sender<AppEvent>) {
-    tokio::spawn(async move {
-        let result = fetch_mf_holdings(&client).await;
-        send(&tx, DataEvent::MfHoldings(result)).await;
-    });
-}
-
-pub fn spawn_refresh_orders(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let result = fetch_orders(&client).await;
-        send(&tx, DataEvent::Orders(result)).await;
-    })
-}
-
-pub fn spawn_refresh_margins(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let result = fetch_funds(&client).await.map(Box::new);
-        send(&tx, DataEvent::Margins(result)).await;
-    })
-}
-
-pub fn spawn_refresh_gtts(client: KiteConnect, tx: mpsc::Sender<AppEvent>) {
-    tokio::spawn(async move {
-        let result = fetch_gtts(&client).await;
-        send(&tx, DataEvent::Gtts(result)).await;
-    });
-}
-
-pub fn spawn_refresh_alerts(
-    client: KiteConnect,
-    tx: mpsc::Sender<AppEvent>,
-    requests: Arc<AtomicU64>,
-) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let event = fetch_alert_snapshot(&client, &requests).await;
-        send(&tx, event).await;
-    })
-}
-
-async fn fetch_alert_snapshot(client: &KiteConnect, requests: &AtomicU64) -> DataEvent {
-    let sequence = AlertListSequence(requests.fetch_add(1, Ordering::Relaxed) + 1);
-    DataEvent::Alerts {
-        sequence,
-        result: fetch_alerts(client).await,
-    }
 }
 
 pub fn spawn_alert_history(
@@ -1497,7 +1392,7 @@ mod tests {
         let client = connect_client(&server);
 
         let profile = super::fetch_profile(&client).await.expect("profile");
-        let funds = super::fetch_mf_holdings(&client)
+        let funds = crate::app_api::portfolio::mf_holdings(&client)
             .await
             .expect("mf holdings");
 
@@ -1546,13 +1441,10 @@ mod tests {
                     .body(r#"{"status":"success"}"#);
             })
             .await;
-        let (tx, mut rx) = mpsc::channel(1);
-
-        super::spawn_refresh_positions(connect_client(&server), tx)
+        match super::Resource::Positions
+            .fixture(&connect_client(&server))
             .await
-            .expect("positions task");
-
-        match next_event(&mut rx).await {
+        {
             DataEvent::Positions(Err(err)) => {
                 assert!(err.starts_with("bad /portfolio/positions payload"), "{err}");
             }

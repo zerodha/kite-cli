@@ -721,6 +721,8 @@ You can run several TUI instances at once in separate terminals or tmux panes. T
 
 When you focus an account pane, the header shows its last successful refresh in IST if there is room. An older date means the data came from a previous day. The live indicator refers to the price feed. Press `r` to refresh the view (`R` on Alerts).
 
+When Kite returns an `ETag`, the TUI keeps it with the account book in memory. The next refresh sends `If-None-Match`. If Kite replies with HTTP 304, the TUI keeps the rows and updates the time. This still counts as one request. Signing out or switching accounts clears the cache.
+
 After sleep or the daily cutoff at 07:00 IST, the TUI marks cached books stale. This alone sends no requests. A WebSocket reconnect or a scheduled check can still refresh the view.
 
 Before opening a position ticket or conversion, selling holdings, creating a GTT from holdings or modifying an order, the TUI checks the source book. If the book is stale, has a pending update or has reached its `poll_secs` age, the TUI waits for a refresh. Review the updated row and press the key again.

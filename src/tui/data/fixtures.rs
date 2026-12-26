@@ -12,7 +12,11 @@ async fn positions_fixture_reaches_the_positions_pane() {
         fixture_data(include_str!("../../../mock_responses/positions.json")),
     )
     .await;
-    let positions = fetch_positions(&connect_client(&server)).await.unwrap();
+    let DataEvent::Positions(Ok(positions)) =
+        Resource::Positions.fixture(&connect_client(&server)).await
+    else {
+        panic!("expected positions")
+    };
     assert_eq!(positions.net[0].tradingsymbol, "LEADMINI17DECFUT");
     assert_eq!(positions.net[0].quantity, 1);
     assert_eq!(
@@ -38,7 +42,11 @@ async fn holdings_fixture_reaches_the_holdings_pane() {
         fixture_data(include_str!("../../../mock_responses/holdings.json")),
     )
     .await;
-    let holdings = fetch_holdings(&connect_client(&server)).await.unwrap();
+    let DataEvent::Holdings(Ok(holdings)) =
+        Resource::Holdings.fixture(&connect_client(&server)).await
+    else {
+        panic!("expected holdings")
+    };
     assert_eq!(holdings[0].tradingsymbol, "AARON");
     assert_eq!(holding_total_quantity(&holdings[0]), 1001);
     assert_eq!(holding_free_quantity(&holdings[0]), 1);
@@ -62,7 +70,10 @@ async fn orders_fixture_reaches_the_order_book() {
         fixture_data(include_str!("../../../mock_responses/orders.json")),
     )
     .await;
-    let orders = fetch_orders(&connect_client(&server)).await.unwrap();
+    let DataEvent::Orders(Ok(orders)) = Resource::Orders.fixture(&connect_client(&server)).await
+    else {
+        panic!("expected orders")
+    };
     let order = orders
         .iter()
         .find(|order| order.order_id == "100000000000000")
@@ -89,7 +100,9 @@ async fn gtt_fixture_reaches_the_gtt_pane() {
         fixture_data(include_str!("../../../mock_responses/gtt_get_orders.json")),
     )
     .await;
-    let gtts = fetch_gtts(&connect_client(&server)).await.unwrap();
+    let DataEvent::Gtts(Ok(gtts)) = Resource::Gtt.fixture(&connect_client(&server)).await else {
+        panic!("expected gtts")
+    };
     assert_eq!(gtts[0].id, 112_127);
     assert_eq!(gtts[0].condition.tradingsymbol, "INFY");
     assert_eq!(gtts[0].condition.trigger_values, [702.0]);
@@ -112,7 +125,12 @@ async fn alerts_fixture_reaches_the_alerts_pane() {
         fixture_data(include_str!("../../../mock_responses/alerts_get.json")),
     )
     .await;
-    let alerts = fetch_alerts(&connect_client(&server)).await.unwrap();
+    let DataEvent::Alerts {
+        result: Ok(alerts), ..
+    } = Resource::Alerts.fixture(&connect_client(&server)).await
+    else {
+        panic!("expected alerts")
+    };
     assert_eq!(alert_label(&alerts[0]), "INDICES:NIFTY 50");
     assert_eq!(alert_condition(&alerts[0]), "Last price >= 27000");
     assert!(alert_is_enabled(&alerts[0]));
@@ -172,7 +190,10 @@ async fn mf_fixture_reaches_the_mf_pane_without_day_nav_fields() {
         fixture_data(include_str!("../../../mock_responses/mf_holdings.json")),
     )
     .await;
-    let holdings = fetch_mf_holdings(&connect_client(&server)).await.unwrap();
+    let DataEvent::MfHoldings(Ok(holdings)) = Resource::Mf.fixture(&connect_client(&server)).await
+    else {
+        panic!("expected mf_holdings")
+    };
     assert_eq!(holdings[0].tradingsymbol, "INF205K01NT8");
     assert_eq!(holdings[0].quantity.to_bits(), 382.488_f64.to_bits());
     assert_eq!(holdings[0].last_price.to_bits(), 84.86_f64.to_bits());
@@ -197,7 +218,10 @@ async fn margins_fixture_reaches_the_funds_pane() {
         fixture_data(include_str!("../../../mock_responses/margins.json")),
     )
     .await;
-    let funds = fetch_funds(&connect_client(&server)).await.unwrap();
+    let DataEvent::Margins(Ok(funds)) = Resource::Margins.fixture(&connect_client(&server)).await
+    else {
+        panic!("expected funds")
+    };
     assert_eq!(
         funds.equity.available.cash.to_bits(),
         245_431.6_f64.to_bits()
@@ -209,7 +233,7 @@ async fn margins_fixture_reaches_the_funds_pane() {
     assert!((funds_margin_available(&funds) - 99725.05).abs() < 1e-8);
     crate::tui::app::App::assert_fixture_renders(
         connect_client(&server),
-        DataEvent::Margins(Ok(Box::new(funds))),
+        DataEvent::Margins(Ok(funds)),
         crate::tui::workspace::Preset::Portfolio,
         "₹99,725",
     );
@@ -245,7 +269,11 @@ async fn auctions_fixture_reaches_the_auction_pane() {
         fixture_data(include_str!("../../../mock_responses/auctions_list.json")),
     )
     .await;
-    let auctions = fetch_auctions(&connect_client(&server)).await.unwrap();
+    let DataEvent::Auctions(Ok(auctions)) =
+        Resource::Auctions.fixture(&connect_client(&server)).await
+    else {
+        panic!("expected auctions")
+    };
     assert_eq!(auctions[0].tradingsymbol, "ASHOKLEY");
     assert_eq!(auctions[0].auction_number, "20");
     assert_eq!(auctions[0].last_price.to_bits(), 142.5_f64.to_bits());
@@ -268,11 +296,9 @@ async fn an_invalid_typed_positions_reply_reaches_the_pane_error() {
         serde_json::json!({"net":[{"tradingsymbol":"INFY"}]}),
     )
     .await;
-    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-    spawn_refresh_positions(connect_client(&server), tx)
-        .await
-        .unwrap();
-    let DataEvent::Positions(Err(error)) = tests::next_event(&mut rx).await else {
+    let DataEvent::Positions(Err(error)) =
+        Resource::Positions.fixture(&connect_client(&server)).await
+    else {
         panic!("expected pane error")
     };
     assert!(error.contains("missing field `exchange`"), "{error}");

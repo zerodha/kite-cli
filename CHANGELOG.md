@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The TUI sends far fewer requests to Kite. It refreshes the books on screen when an order changes and once a minute otherwise, and less often while you are away or the market is closed. Orders and positions were fetched every 5 seconds. While live prices are disconnected, they still are.
+- The TUI reuses account data when Kite confirms it is unchanged with HTTP 304. Each login starts with an empty cache.
 - The TUI header shows when the focused account pane last refreshed. After sleep, press `r` to refresh the view (`R` on Alerts). If a trading action needs a fresh quantity or price, review the updated row and try again.
 - The TUI header names a book that could not be refreshed, and hides the available funds when they are out of date.
 - TUI chart requests start at least 400 ms apart, to stay under Kite's historical data limit.

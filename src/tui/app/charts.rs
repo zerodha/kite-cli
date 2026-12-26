@@ -161,11 +161,11 @@ impl App {
         }
     }
 
-    /// Drops every leg's candles, which miss the ticks of a connection gap, and
-    /// asks again for the one on screen.
-    pub(in crate::tui::app) fn refetch_legs(&mut self) {
-        let legs = std::mem::take(&mut self.recent_legs);
-        self.candles.retain(|key| !legs.contains(&key));
+    /// Drops every chart's candles, which miss the ticks of a connection gap, and
+    /// asks again for the charts on screen.
+    pub(in crate::tui::app) fn refetch_charts(&mut self) {
+        self.recent_legs.clear();
+        self.candles.retain(|_| false);
         self.ensure_candles(false);
     }
 

@@ -107,9 +107,10 @@ const OVERFLOW: &str = "overflow";
 const UNKNOWN: &str = "?";
 
 fn money_value(value: f64, full: &str, width: usize, style: Style) -> Line<'static> {
-    let fitted = format::fit_money(value, full, width);
-    if format::display_width(&fitted) <= width {
-        return Line::from(Span::styled(fitted, style));
+    for text in [full.to_string(), format::signed_compact_amount(value)] {
+        if format::display_width(&text) <= width {
+            return Line::from(Span::styled(text, style));
+        }
     }
     if format::display_width(OVERFLOW) <= width {
         return Line::from(Span::styled(OVERFLOW, format::dim()));

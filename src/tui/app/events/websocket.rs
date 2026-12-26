@@ -146,6 +146,11 @@ impl App {
         self.ticks.get(&token).and_then(|tick| tick.last_price)
     }
 
+    /// The LTP to show for a row that Kite sent with `polled` as its price.
+    pub fn ltp_or(&self, token: u32, polled: f64) -> f64 {
+        self.live_ltp(token).unwrap_or(polled)
+    }
+
     pub fn flash_dir(&self, token: u32) -> Option<i8> {
         self.flash
             .get(&token)

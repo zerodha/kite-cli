@@ -47,7 +47,7 @@ pub fn mf_order(holdings: &[MfHolding], mode: MfSort) -> Vec<usize> {
         let key = |h: &MfHolding| -> f64 {
             match mode {
                 MfSort::Value => crate::tui::data::mf_current(h),
-                MfSort::Pnl => h.pnl,
+                MfSort::Pnl => crate::tui::data::mf_pnl(h),
                 MfSort::DayChange => h.day_change.unwrap_or(0.0) * h.quantity,
                 MfSort::Name => f64::NEG_INFINITY,
             }
@@ -81,7 +81,7 @@ mod tests {
     use super::mf_order;
     use crate::tui::data::MfHolding;
 
-    fn mf(name: &str, qty: f64, nav: f64, pnl: f64, day_change: f64) -> MfHolding {
+    fn mf(name: &str, qty: f64, nav: f64, day_change: f64) -> MfHolding {
         {
             let mut row = crate::tui::data::test_models::mf();
             row.tradingsymbol = name.into();
@@ -89,7 +89,6 @@ mod tests {
             row.average_price = 100.0;
             row.last_price = nav;
             row.close_price = Some(100.0);
-            row.pnl = pnl;
             row.day_change = Some(day_change);
             row.day_change_percentage = Some(0.0);
             row
@@ -99,9 +98,9 @@ mod tests {
     #[test]
     fn mf_sort_name_ascends_by_display_name() {
         let ms = [
-            mf("Zeta Fund - Direct Plan", 1.0, 110.0, 10.0, 1.0),
-            mf("Alpha Fund - Direct Plan", 1.0, 110.0, 10.0, 1.0),
-            mf("Mid Fund", 1.0, 110.0, 10.0, 1.0),
+            mf("Zeta Fund - Direct Plan", 1.0, 110.0, 1.0),
+            mf("Alpha Fund - Direct Plan", 1.0, 110.0, 1.0),
+            mf("Mid Fund", 1.0, 110.0, 1.0),
         ];
         assert_eq!(mf_order(&ms, MfSort::Name), vec![1, 2, 0]);
     }
@@ -109,9 +108,9 @@ mod tests {
     #[test]
     fn mf_sort_value_pnl_and_day_descend() {
         let ms = [
-            mf("A", 10.0, 110.0, 100.0, 1.0),
-            mf("B", 1.0, 130.0, 300.0, 5.0),
-            mf("C", 5.0, 120.0, 50.0, 20.0),
+            mf("A", 10.0, 105.0, 1.0),
+            mf("B", 1.0, 300.0, 5.0),
+            mf("C", 5.0, 102.0, 20.0),
         ];
         assert_eq!(mf_order(&ms, MfSort::Value), vec![0, 2, 1]);
         assert_eq!(mf_order(&ms, MfSort::Pnl), vec![1, 0, 2]);

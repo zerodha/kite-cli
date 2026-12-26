@@ -22,6 +22,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A new contract can be added to a watchlist that still holds the expired contract whose token it got, in `kite watchlist add` and in the TUI. Kite reuses these tokens, and the new contract was taken for the old one.
 - Enabling an ATO alert in the TUI shows every order in full, and which instrument the condition watches. An order that the TUI cannot edit, such as an `MTF` one, showed only `Kept as saved`.
 - The option chain marks an ATM strike only when it has a price for the underlying. It marked the middle strike instead, so an MCX chain could show an ATM far from the price.
+- The TUI shows the P&L of your mutual funds. Kite sends a P&L of 0 for every fund, so each one, and the total, showed `+0.00`. The TUI now works it out from the units, average and NAV, as `kite mf holdings` does.
+- The day P&L of a TUI holding without a previous close follows the live price. It stayed at the figure from the last refresh, so a holding that had fallen could still show a gain. Its day change percentage, and that of a fund without a previous NAV, now agrees with the total, also in `kite portfolio holdings`.
+- `kite market quote`, `kite market ohlc` and `kite stream ticks` show no change for an instrument without a previous close. They showed the whole price as a gain.
+- `kite portfolio positions` shows a dash for a total when Kite leaves out the P&L of a position in it. It counted that position as zero.
 - Moving the pointer over the TUI no longer redraws the screen when nothing changes. Each cell the pointer crossed drew a full frame; now only moves over a chart do.
 - Large quantities, prices and mutual fund amounts in the TUI no longer lose their minus sign or first digits in Positions, Holdings, MF, Auctions and Overview. A short position of 10,72,125 looked long, and a fund's loss of ₹12 lakh looked like a gain. Quantities and prices are shown in full, and MF amounts that don't fit are shortened, for example `-12.00L`.
 

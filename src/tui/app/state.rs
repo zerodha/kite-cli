@@ -139,6 +139,7 @@ impl App {
             alert_request_seq: 0,
             order_history_seq: 0,
             last_postback_refresh: None,
+            postback_refresh_due: false,
             hit: RefCell::new(ui::HitMap::default()),
             books: pane_state::Books::default(),
             watch_pane,

@@ -1,6 +1,6 @@
 use super::super::charts::{candle_bucket, candle_tick_epoch, now_epoch};
 use super::super::{App, FLASH_TTL, ToastLevel};
-use crate::tui::data;
+use crate::tui::data::{self, DataEvent, Order};
 use crate::tui::event::WsState;
 use crate::tui::format;
 use crate::tui::ticks;
@@ -43,16 +43,9 @@ impl App {
                     ToastLevel::Info,
                     format!("order update: {} {}", value.tradingsymbol, value.status),
                 );
-
-                let now = Instant::now();
-                let recent = self
-                    .last_postback_refresh
-                    .is_some_and(|at| now.duration_since(at) < Duration::from_secs(2));
-                if !recent {
-                    self.last_postback_refresh = Some(now);
-                    data::spawn_refresh_orders(self.client.clone(), self.events_tx.clone());
-                    data::spawn_refresh_positions(self.client.clone(), self.events_tx.clone());
-                }
+                self.take_order_update(*value);
+                self.postback_refresh_due = true;
+                self.refresh_after_postback();
             }
             TickerEvent::InvalidOrderUpdate { error, .. } => {
                 self.toast_error(format!("order update could not be decoded: {error}"));
@@ -71,6 +64,51 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Puts an order update in the book, as the refresh after it can be late.
+    fn take_order_update(&mut self, update: Order) {
+        let Some(mut orders) = self.orders.take() else {
+            return;
+        };
+        if let Some(row) = orders
+            .iter_mut()
+            .find(|row| row.order_id == update.order_id)
+            // A refresh may have passed this update on the way.
+            && data::order_is_open(row)
+            && update.filled_quantity >= row.filled_quantity
+        {
+            // A partial fill or a modify can come as UPDATE, which is not an
+            // order status.
+            if update.status != "UPDATE" {
+                row.status = update.status;
+                row.status_message = update.status_message;
+            }
+            row.order_type = update.order_type;
+            row.quantity = update.quantity;
+            row.price = update.price;
+            row.trigger_price = update.trigger_price;
+            row.average_price = update.average_price;
+            row.filled_quantity = update.filled_quantity;
+            row.pending_quantity = update.pending_quantity;
+            row.cancelled_quantity = update.cancelled_quantity;
+        }
+        self.on_data(DataEvent::Orders(Ok(orders)));
+    }
+
+    /// Order updates come in bursts, so they share a refresh every 2 seconds.
+    /// The last one of a burst still gets its own.
+    pub(super) fn refresh_after_postback(&mut self) {
+        let now = Instant::now();
+        let recent = self
+            .last_postback_refresh
+            .is_some_and(|at| now.duration_since(at) < Duration::from_secs(2));
+        if self.postback_refresh_due && !recent {
+            self.postback_refresh_due = false;
+            self.last_postback_refresh = Some(now);
+            data::spawn_refresh_orders(self.client.clone(), self.events_tx.clone());
+            data::spawn_refresh_positions(self.client.clone(), self.events_tx.clone());
         }
     }
 
@@ -212,6 +250,47 @@ impl App {
 mod tests {
     use super::*;
     use crate::tui::app::test_support::test_app;
+
+    #[tokio::test]
+    async fn the_last_order_update_of_a_burst_is_followed_by_a_refresh() {
+        use crate::tui::app::test_support::{mock_app, sample_order};
+        use crate::tui::event::AppEvent;
+
+        let server = httpmock::MockServer::start_async().await;
+        let orders = server
+            .mock_async(|when, then| {
+                when.path("/orders");
+                then.status(200)
+                    .json_body(serde_json::json!({"status": "success", "data": []}));
+            })
+            .await;
+        let (mut app, mut events) = mock_app(&server);
+        let mut wait_for_orders = async || {
+            loop {
+                let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+                    .await
+                    .expect("the refresh is sent");
+                if matches!(event, Some(AppEvent::Data(DataEvent::Orders(_)))) {
+                    return;
+                }
+            }
+        };
+
+        for _ in 0..3 {
+            app.on_ws(TickerEvent::OrderUpdate(Box::new(sample_order("OPEN"))));
+        }
+        wait_for_orders().await;
+        app.on_event(AppEvent::Timer);
+        assert!(app.postback_refresh_due, "the burst waits for its turn");
+
+        app.last_postback_refresh = Instant::now().checked_sub(Duration::from_secs(2));
+        app.on_event(AppEvent::Timer);
+        wait_for_orders().await;
+        assert!(!app.postback_refresh_due);
+        app.last_postback_refresh = None;
+        app.on_event(AppEvent::Timer);
+        orders.assert_calls_async(2).await;
+    }
 
     #[test]
     fn live_volume_keeps_the_history_count_and_adds_observed_trades() {

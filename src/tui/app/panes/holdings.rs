@@ -210,6 +210,14 @@ impl App {
             || free_quantity == 0 && holding.mtf.as_ref().is_some_and(|mtf| mtf.quantity > 0);
         let product = if mtf { "MTF" } else { "CNC" };
         let sell_quantity = holding_sell_quantity(&holding, mtf);
+        let closing = Closing {
+            row: ClosingRow::Holding {
+                key: holding_key(&holding),
+                free: free_quantity,
+                mtf: holding_sell_quantity(&holding, true),
+            },
+            side: Side::Sell,
+        };
         match key.code {
             KeyCode::Char('b' | 's') => {
                 let side = if key.code == KeyCode::Char('b') {
@@ -218,14 +226,6 @@ impl App {
                     Side::Sell
                 };
                 let quantity = if side == Side::Sell { sell_quantity } else { 0 };
-                let closing = (side == Side::Sell).then(|| Closing {
-                    row: ClosingRow::Holding {
-                        key: holding_key(&holding),
-                        mtf,
-                    },
-                    side,
-                    quantity,
-                });
                 self.open_ticket(
                     side,
                     holding.exchange,
@@ -234,9 +234,7 @@ impl App {
                     quantity,
                     Some(product),
                 );
-                if let Some(Modal::Ticket(state)) = self.modals.last_mut() {
-                    state.closing = closing;
-                }
+                self.set_ticket_closing(closing);
             }
             KeyCode::Char('g') => {
                 let quantity = sell_quantity;
@@ -251,6 +249,7 @@ impl App {
                     None,
                     None,
                 );
+                self.set_ticket_closing(closing);
             }
 
             KeyCode::Char('B') => self.open_alert_form(

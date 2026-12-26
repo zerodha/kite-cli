@@ -463,6 +463,8 @@ fn regular_execution_items(state: &TicketState, wide: bool) -> Vec<forms::FormIt
 
 pub(super) fn draw_ticket(frame: &mut Frame, state: &TicketState, app: &App) {
     let area = frame.area();
+    let top = matches!(app.modals.last(), Some(crate::tui::app::Modal::Ticket(top)) if std::ptr::eq(top.as_ref(), state));
+    state.viewport.set_drawn(top && forms::contract_fits(area));
     let ltp = app.live_ltp(state.instrument_token);
     let (title, border) = ticket_identity(state);
     let wide = area.width >= forms::WIDE_TERMINAL;
@@ -710,7 +712,7 @@ mod render_tests {
             order_id: "241010000123456".to_string(),
             variety: "regular".to_string(),
             quantity_editable: true,
-            filled: 0,
+            seen: crate::tui::ticket::SeenOrder::default(),
             order_type: kiteconnect::OrderType::Limit,
             product: "CNC".to_string(),
             validity: "DAY".to_string(),

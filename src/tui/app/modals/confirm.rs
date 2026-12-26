@@ -30,18 +30,16 @@ impl App {
 
                 if matches!(
                     state.action,
-                    PendingAction::Place { .. } | PendingAction::Modify { .. }
+                    PendingAction::Place { .. }
+                        | PendingAction::PlaceGtt { .. }
+                        | PendingAction::Modify { .. }
                 ) && let Some(Modal::Ticket(mut ticket)) = self
                     .modals
                     .pop_if(|modal| matches!(modal, Modal::Ticket(_)))
                 {
-                    let checked = self.check_ticket_source(&mut ticket);
-                    let changed = checked.is_err();
-                    if let Err(issue) = checked {
-                        ticket.show_issue(issue);
-                    }
+                    let unchanged = self.ticket_source_unchanged(&mut ticket);
                     self.modals.push(Modal::Ticket(ticket));
-                    if changed {
+                    if !unchanged {
                         return;
                     }
                 }

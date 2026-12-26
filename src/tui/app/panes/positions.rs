@@ -326,11 +326,13 @@ impl App {
             );
             return;
         }
-        let closes = position.quantity != 0 && side == closing_side(&position);
+        let open = position.quantity != 0;
         let closing = Closing {
-            row: ClosingRow::Position(position_key(&position)),
-            side,
-            quantity: position.quantity,
+            row: ClosingRow::Position {
+                key: position_key(&position),
+                quantity: position.quantity,
+            },
+            side: closing_side(&position),
         };
         self.open_ticket(
             side,
@@ -340,8 +342,8 @@ impl App {
             position.quantity.abs(),
             Some(&position.product),
         );
-        if closes && let Some(Modal::Ticket(state)) = self.modals.last_mut() {
-            state.closing = Some(closing);
+        if open {
+            self.set_ticket_closing(closing);
         }
     }
 

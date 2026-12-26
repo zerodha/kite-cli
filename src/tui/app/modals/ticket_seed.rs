@@ -6,21 +6,27 @@ use super::products::{
 use crate::tui::data::{AuctionHolding, Order};
 use crate::tui::form::FormViewport;
 use crate::tui::ticket::{
-    ModifyTarget, TicketField, TicketKind, TicketState, gtt_default_trigger_percent,
-    gtt_seed_trigger, seed_qty, tick_price,
+    Closing, ClosingRow, ModifyTarget, SeenOrder, TicketField, TicketKind, TicketState,
+    gtt_default_trigger_percent, gtt_seed_trigger, seed_qty, tick_price,
 };
 use kiteconnect::OrderType;
 
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "Kite counts whole units, but sends them as f64"
-)]
-pub(super) fn filled_quantity(order: &Order) -> u64 {
-    order.filled_quantity as u64
+pub(super) fn known_order_type(order: &Order) -> OrderType {
+    ORDER_TYPES
+        .iter()
+        .copied()
+        .find(|t| t.to_string() == order.order_type)
+        .unwrap_or(OrderType::Limit)
 }
 
 impl App {
+    /// Ties the ticket just opened to what it closes.
+    pub(in crate::tui::app) fn set_ticket_closing(&mut self, closing: Closing) {
+        if let Some(Modal::Ticket(state)) = self.modals.last_mut() {
+            state.closing = Some(closing);
+        }
+    }
+
     pub(in crate::tui::app) fn contract_segment(&self, token: u32) -> &str {
         self.instruments
             .as_ref()
@@ -221,6 +227,13 @@ impl App {
         let price = self
             .live_ltp(holding.instrument_token)
             .unwrap_or(holding.last_price);
+        let closing = Closing {
+            row: ClosingRow::Auction {
+                number: holding.auction_number.clone(),
+                quantity: holding.quantity,
+            },
+            side: Side::Sell,
+        };
         self.modals.push(Modal::Ticket(Box::new(TicketState {
             side: Side::Sell,
             exchange: holding.exchange,
@@ -261,7 +274,7 @@ impl App {
             variety: 0,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
-            closing: None,
+            closing: Some(closing),
         })));
     }
 
@@ -285,11 +298,7 @@ impl App {
             order.variety.clone()
         };
         let quantity_editable = !matches!(variety.as_str(), "iceberg" | "co");
-        let order_type = ORDER_TYPES
-            .iter()
-            .copied()
-            .find(|t| t.to_string() == order.order_type)
-            .unwrap_or(OrderType::Limit);
+        let order_type = known_order_type(order);
         self.modals.push(Modal::Ticket(Box::new(TicketState {
             side,
             exchange: order.exchange.clone(),
@@ -300,7 +309,7 @@ impl App {
                 order_id: order.order_id.clone(),
                 variety,
                 quantity_editable,
-                filled: filled_quantity(order),
+                seen: SeenOrder::of(order),
                 order_type,
                 product: order.product.clone(),
                 validity: validity_label(&order.validity, order.validity_ttl),

@@ -45,6 +45,7 @@ impl App {
                 self.pump_watch_read();
                 self.recenter_chain();
                 self.ensure_circuits();
+                self.refresh_after_postback();
                 if self.instrument_reload.start_if_due(now_epoch()) {
                     data::spawn_load_instruments(self.uuid.clone(), self.events_tx.clone());
                 }
@@ -124,6 +125,7 @@ impl App {
                 self.reconcile_marked_orders(&orders);
                 self.orders = Some(orders);
                 self.orders_gen += 1;
+                self.refresh_modify_review();
                 self.reconcile_book(Book::Orders);
                 self.reconcile_chart_target();
                 self.sync_subscriptions();

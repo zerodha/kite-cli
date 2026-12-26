@@ -385,6 +385,7 @@ async fn download_to_file(
 ) -> Result<(), DownloadError> {
     use tokio::io::AsyncWriteExt;
 
+    let requested = SystemTime::now();
     // Each write to a Tokio file goes to another thread, and chunks are small.
     let mut file = tokio::io::BufWriter::with_capacity(1 << 20, file);
     let mut response = download_response(url, client)
@@ -400,6 +401,9 @@ async fn download_to_file(
             .map_err(|_| DownloadError::CacheWrite)?;
     }
     file.flush().await.map_err(|_| DownloadError::CacheWrite)?;
+    // A list requested before a publication and saved after it is the old one, so date
+    // it by the request. If that fails, the list still works.
+    let _ = file.into_inner().into_std().await.set_modified(requested);
     Ok(())
 }
 
@@ -860,6 +864,28 @@ mod tests {
             2,
             "only the master and its table remain"
         );
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// A list requested before 07:00 and saved after it is not the new one.
+    #[tokio::test]
+    async fn a_download_is_dated_by_its_request() {
+        const DELAY: Duration = Duration::from_millis(1500);
+        let server = httpmock::MockServer::start_async().await;
+        server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET).path("/instruments.json");
+                then.delay(DELAY).status(200).body(ROWS[0]);
+            })
+            .await;
+        let path = test_cache_path();
+        let client = super::download_client("5b697354-64d2-49c4-a080-6b25475555e3").unwrap();
+        super::refresh_from(&server.url("/instruments.json"), Some(&path), &client)
+            .await
+            .unwrap();
+
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(modified.elapsed().unwrap() >= DELAY);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

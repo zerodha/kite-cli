@@ -122,7 +122,8 @@ fn selected_attribute_validation_uses_available_value_without_blocking_absence()
             Attribute::HighPrice,
             Operator::GreaterThanOrEqual,
             131.0,
-            Some(130.0)
+            Some(130.0),
+            "NSE"
         )
         .is_ok()
     );
@@ -131,17 +132,19 @@ fn selected_attribute_validation_uses_available_value_without_blocking_absence()
             Attribute::HighPrice,
             Operator::GreaterThanOrEqual,
             130.0,
-            Some(130.0)
+            Some(130.0),
+            "NSE"
         )
         .is_err()
     );
-    assert!(validate_level(Attribute::DayChange, Operator::LessThan, -1.0, None).is_ok());
+    assert!(validate_level(Attribute::DayChange, Operator::LessThan, -1.0, None, "NSE").is_ok());
     assert!(
         validate_level(
             Attribute::DayChangePercent,
             Operator::LessThanOrEqual,
             2.0,
-            None
+            None,
+            "NSE"
         )
         .is_ok()
     );
@@ -780,4 +783,26 @@ fn the_terminal_never_builds_an_ato_alert() {
         panic!("an alert is a form");
     };
     assert!(form.iter().any(|(k, v)| k == "type" && v == "simple"));
+}
+
+#[test]
+fn only_the_price_attributes_of_a_currency_alert_have_four_decimals() {
+    for (attribute, value, text) in [
+        (Attribute::LastTradedPrice, 83.1225, "83.1225"),
+        (Attribute::DayChange, -0.0025, "-0.0025"),
+        (Attribute::DayChangePercent, 0.25, "0.25"),
+        (Attribute::VolumeTraded, 1_000.0, "1,000.00"),
+    ] {
+        assert_eq!(value_text(attribute, value, "CDS"), text);
+    }
+    assert_eq!(
+        validate_level(
+            Attribute::LastTradedPrice,
+            Operator::GreaterThanOrEqual,
+            83.12,
+            Some(83.1225),
+            "CDS"
+        ),
+        Err("condition is already true at current Last price (83.1225)".to_string())
+    );
 }

@@ -72,11 +72,18 @@ pub fn operator_glyph(operator: &str) -> &'static str {
     Operator::from_wire(operator).map_or("\u{2022}", Operator::glyph)
 }
 
+/// `value` of `attribute` for an instrument on `exchange`.
+pub fn value_text(attribute: Attribute, value: f64, exchange: &str) -> String {
+    let exchange = if attribute.is_price() { exchange } else { "" };
+    crate::tui::format::exchange_price(value, exchange)
+}
+
 pub fn validate_level(
     attribute: Attribute,
     operator: Operator,
     level: f64,
     current_value: Option<f64>,
+    exchange: &str,
 ) -> Result<(), String> {
     if !matches!(
         attribute,
@@ -90,8 +97,9 @@ pub fn validate_level(
     }
     match current_value {
         Some(value) if operator.matches(value, level) => Err(format!(
-            "condition is already true at current {} ({value:.2})",
-            attribute.label()
+            "condition is already true at current {} ({})",
+            attribute.label(),
+            value_text(attribute, value, exchange)
         )),
         _ => Ok(()),
     }
@@ -278,6 +286,7 @@ impl DraftItem {
         let Some(params) = self.editable() else {
             return "Kept as saved".to_string();
         };
+        let decimals = crate::tui::format::price_decimals(&self.exchange);
         let mut parts = vec![
             params.transaction_type.clone(),
             params.quantity.to_string(),
@@ -285,10 +294,10 @@ impl DraftItem {
             params.order_type.clone(),
         ];
         if params.order_type != "MARKET" && params.price > 0.0 {
-            parts.push(format!("{:.2}", params.price));
+            parts.push(format!("{:.decimals$}", params.price));
         }
         if params.trigger_price > 0.0 {
-            parts.push(format!("trigger {:.2}", params.trigger_price));
+            parts.push(format!("trigger {:.decimals$}", params.trigger_price));
         }
         if params.validity == "TTL" {
             parts.push(format!("TTL {}", params.validity_ttl));

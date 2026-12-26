@@ -217,6 +217,7 @@ impl App {
                                 ))));
                         } else {
                             self.alert_status_pending.insert(alert.uuid.clone());
+                            self.begin_write();
                             data::spawn_set_alert_status(
                                 self.client.clone(),
                                 self.events_tx.clone(),

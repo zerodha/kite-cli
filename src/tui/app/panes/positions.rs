@@ -271,7 +271,10 @@ impl App {
                 let Some(lot_size) = lot_size else {
                     self.toast(
                         ToastLevel::Info,
-                        "instrument details are still loading; try conversion again shortly",
+                        format!(
+                            "a conversion needs the exact lot size, but {}",
+                            self.instrument_missing_reason()
+                        ),
                     );
                     return;
                 };

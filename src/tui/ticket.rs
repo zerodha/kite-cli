@@ -895,9 +895,10 @@ pub fn pasted_number(current: &str, edit: NumberEdit, text: &str) -> Option<Stri
 /// A number without its rupee sign and grouping commas, such as `₹1,00,000.50`.
 fn plain_number(text: &str) -> Option<String> {
     let text = text.trim();
-    let (sign, text) = text
-        .strip_prefix('-')
-        .map_or(("", text), |rest| ("-", rest));
+    let (sign, text) = match text.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", text.strip_prefix('+').unwrap_or(text)),
+    };
     let text = ["₹", "Rs.", "Rs"]
         .iter()
         .find_map(|sign| text.strip_prefix(sign))

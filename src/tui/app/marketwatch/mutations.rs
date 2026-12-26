@@ -25,7 +25,7 @@ impl App {
         if let Some(idx) = self
             .watch_rows_of(pane)
             .iter()
-            .position(|item| item.instrument_token == inst.instrument_token)
+            .position(|item| item.is(inst))
         {
             self.select_watch_row(pane, idx);
             self.toast(
@@ -124,7 +124,7 @@ impl App {
         match self
             .watch_rows_of(pane)
             .iter()
-            .position(|item| item.instrument_token == inst.instrument_token)
+            .position(|item| item.is(inst))
         {
             Some(idx) => self.select_watch_row(pane, idx),
             None => self.add_watch_item(pane, inst),

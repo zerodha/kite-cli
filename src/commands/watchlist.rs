@@ -3,7 +3,7 @@ use crate::app::output::Output;
 use crate::app::render::{Col, Doc, Table};
 use crate::app::runtime::Runtime;
 use crate::cli::{ConfirmArgs, WatchlistCommands};
-use crate::watchlists::{Catalog, Detail, Item, Mutation, Summary};
+use crate::watchlists::{Catalog, Detail, Item, Mutation, Summary, is_listed_as};
 use anyhow::{Context, Error, Result, bail};
 use kiteconnect::Request;
 use serde_json::Value;
@@ -97,17 +97,21 @@ async fn add(
         .map_err(Error::msg)?;
     let instrument = find_instrument(&store, instrument)?;
     let label = instrument.label();
-    if detail
-        .items()
-        .any(|item| item.instrument_token == instrument.instrument_token)
-    {
+    if detail.items().any(|item| {
+        is_listed_as(
+            &item.exchange,
+            &item.tradingsymbol,
+            item.instrument_token,
+            instrument,
+        )
+    }) {
         bail!("{label} is already on {}", summary.title());
     }
     let done = format!("{label} added to {}", summary.title());
     let mutation = detail
         .add(
             &summary.id,
-            0,
+            None,
             &instrument.exchange,
             &instrument.tradingsymbol,
             label,

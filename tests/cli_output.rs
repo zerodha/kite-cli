@@ -3680,16 +3680,9 @@ fn completions_need_no_session_or_config() {
 }
 
 fn mount_watchlists(setup: &Setup) {
-    let catalog = json!([
-        {"name": "Favorites", "items": [
-            {"id": "W1", "name": "Core", "is_static": false},
-            {"id": "W2", "name": "Nifty 50", "is_static": true}
-        ]},
-        {"name": "Others", "items": [{"id": "W3", "name": "Long term", "is_static": false}]}
-    ]);
-    let detail = json!({
-        "id": "W1", "name": "Core", "is_static": false,
-        "groups": [
+    mount_watchlist(
+        setup,
+        &json!([
             {"id": "GROUP:default", "name": "Default", "weight": 1, "items": [
                 {"id": "ITEM:a", "weight": 1.0001, "tradingsymbol": "INFY",
                  "segment": "NSE", "exchange": "NSE", "instrument_token": 408_065},
@@ -3700,7 +3693,20 @@ fn mount_watchlists(setup: &Setup) {
                 {"id": "ITEM:c", "weight": 2.0001, "tradingsymbol": "NIFTY 50",
                  "segment": "INDICES", "exchange": "NSE", "instrument_token": 256_265}
             ]}
-        ]
+        ]),
+    );
+}
+
+fn mount_watchlist(setup: &Setup, groups: &Value) {
+    let catalog = json!([
+        {"name": "Favorites", "items": [
+            {"id": "W1", "name": "Core", "is_static": false},
+            {"id": "W2", "name": "Nifty 50", "is_static": true}
+        ]},
+        {"name": "Others", "items": [{"id": "W3", "name": "Long term", "is_static": false}]}
+    ]);
+    let detail = json!({
+        "id": "W1", "name": "Core", "is_static": false, "groups": groups
     });
     for (path, data) in [
         ("/api/marketwatch", catalog),
@@ -3815,6 +3821,41 @@ fn watchlist_writes_are_dry_runs_until_confirmed() {
         assert_eq!(setup.normalized(&sent.stdout), format!("✓ {done}\n"));
         write.assert_calls(1);
     }
+}
+
+#[test]
+fn a_watchlist_add_goes_to_the_first_group_even_when_it_is_empty() {
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let setup = Setup::new();
+    let item = json!({"id": "ITEM:c", "weight": 2.0001, "tradingsymbol": "NIFTY 50",
+                      "segment": "INDICES", "exchange": "NSE", "instrument_token": 256_265});
+    mount_watchlist(
+        &setup,
+        &json!([
+            {"id": "GROUP:default", "name": "Default", "weight": 1, "items": []},
+            {"id": "GROUP:b", "name": "Indices", "weight": 2, "items": [item]}
+        ]),
+    );
+    let dry = setup.run(kite, &["watchlist", "add", "Core", "NSE:SBIN"], true);
+    let request: Value = serde_json::from_slice(&dry.stdout).unwrap();
+    assert_eq!(request["body"]["form"]["group"], "GROUP:default");
+}
+
+#[test]
+fn a_contract_can_join_the_watchlist_that_holds_the_expired_one_with_its_token() {
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let setup = Setup::new();
+    mount_watchlists(&setup);
+    let contract = json!({
+        "instrument_token": 9999, "tradingsymbol": "NIFTY27JANFUT", "name": "NIFTY",
+        "exchange": "NFO", "segment": "NFO-FUT", "instrument_type": "FUT",
+        "expiry_date": "2027-01-28", "lot_size": 65, "tick_size": 0.05
+    });
+    fs::write(setup.cache_path(), json!([contract]).to_string()).unwrap();
+    let args = ["watchlist", "add", "Core", "NFO:NIFTY27JANFUT"];
+    let dry = setup.run(kite, &args, true);
+    let request: Value = serde_json::from_slice(&dry.stdout).unwrap();
+    assert_eq!(request["body"]["form"]["tradingsymbol"], "NIFTY27JANFUT");
 }
 
 #[test]

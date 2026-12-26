@@ -211,6 +211,75 @@ pub fn authorable_params(raw: &Value) -> Option<BasketOrderParams> {
     authorable.then_some(params)
 }
 
+/// The side, quantity, product, type and prices of a saved order.
+pub fn saved_order_parts(params: &Value) -> Vec<String> {
+    let read = |key: &str| params.get(key).and_then(saved_value).unwrap_or_default();
+    let mut parts: Vec<String> = ["transaction_type", "quantity", "product", "order_type"]
+        .into_iter()
+        .map(read)
+        .filter(|value| !value.is_empty())
+        .collect();
+    let price = read("price");
+    if read("order_type") != "MARKET" && !price.is_empty() {
+        parts.push(format!("@ {price}"));
+    }
+    let trigger = read("trigger_price");
+    if !trigger.is_empty() {
+        parts.push(format!("trigger {trigger}"));
+    }
+    parts
+}
+
+/// Everything else a saved order sets, such as its validity or its own GTT.
+fn saved_order_extras(params: &Value) -> Vec<String> {
+    const SHOWN: [&str; 6] = [
+        "transaction_type",
+        "quantity",
+        "product",
+        "order_type",
+        "price",
+        "trigger_price",
+    ];
+    let mut extras = Vec::new();
+    for (key, value) in params.as_object().into_iter().flatten() {
+        let name = key.replace('_', " ");
+        match value {
+            _ if SHOWN.contains(&key.as_str()) => {}
+            Value::Object(fields) => extras.extend(fields.iter().filter_map(|(field, value)| {
+                // The legs of an order's own GTT are percentages.
+                let unit = if key == "gtt" { "%" } else { "" };
+                Some(format!("{name} {field} {}{unit}", saved_value(value)?))
+            })),
+            _ => match (key.as_str(), saved_value(value)) {
+                (_, None) => {}
+                ("variety", Some(value)) if value == ATO_VARIETY => {}
+                ("variety" | "validity", Some(value)) => extras.push(value),
+                (_, Some(value)) => extras.push(format!("{name} {value}")),
+            },
+        }
+    }
+    extras
+}
+
+/// Whether an order of this type needs a price, and a trigger.
+fn needed_prices(order_type: &str) -> (bool, bool) {
+    (
+        matches!(order_type, "LIMIT" | "SL"),
+        matches!(order_type, "SL" | "SL-M"),
+    )
+}
+
+/// The text of a value, or `None` for one that sets nothing.
+fn saved_value(value: &Value) -> Option<String> {
+    match value {
+        Value::Null | Value::Bool(false) => None,
+        Value::Number(number) if number.as_f64() == Some(0.0) => None,
+        Value::Array(items) if items.is_empty() => None,
+        Value::String(text) => Some(text.clone()).filter(|text| !text.is_empty()),
+        value => Some(value.to_string()),
+    }
+}
+
 pub const ATO_EXCLUDED_EXCHANGES: [&str; 4] = ["MCX", "NCO", "CDS", "BCD"];
 
 pub const ATO_EXCLUDED_SYMBOLS: [&str; 13] = [
@@ -280,6 +349,35 @@ impl DraftItem {
 
     pub fn label(&self) -> String {
         crate::tui::format::instrument_label(&self.exchange, &self.tradingsymbol)
+    }
+
+    /// What the order does, also when the form cannot edit it. `None` when Kite
+    /// left out something an order of its type needs.
+    pub fn full_summary(&self) -> Option<String> {
+        match &self.params {
+            BasketItemParams::Authored(params) => {
+                let (price, trigger) = needed_prices(&params.order_type);
+                let complete = params.quantity > 0
+                    && (!price || params.price > 0.0)
+                    && (!trigger || params.trigger_price > 0.0);
+                complete.then(|| self.summary())
+            }
+            BasketItemParams::Preserved(params) => {
+                let read = |key: &str| params.get(key).and_then(saved_value);
+                let (price, trigger) = needed_prices(&read("order_type")?);
+                let complete = ["transaction_type", "quantity", "product"]
+                    .into_iter()
+                    .chain(price.then_some("price"))
+                    .chain(trigger.then_some("trigger_price"))
+                    .all(|key| read(key).is_some());
+                complete.then(|| {
+                    let mut parts = saved_order_parts(params);
+                    parts.extend(saved_order_extras(params));
+                    parts.join(" ")
+                })
+            }
+            _ => None,
+        }
     }
 
     pub fn summary(&self) -> String {

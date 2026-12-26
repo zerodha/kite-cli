@@ -137,7 +137,7 @@ mod tests {
 
         let mutations = [
             detail
-                .add(&watch, 0, "NSE", "WIPRO", "NSE:WIPRO".into())
+                .add(&watch, Some(0), "NSE", "WIPRO", "NSE:WIPRO".into())
                 .unwrap(),
             Mutation::Remove {
                 watch: watch.clone(),
@@ -217,7 +217,13 @@ mod tests {
         });
         let detail: Detail = serde_json::from_value(detail_body()).unwrap();
         let add = detail
-            .add(&WatchId::from("W1"), 0, "NSE", "WIPRO", "NSE:WIPRO".into())
+            .add(
+                &WatchId::from("W1"),
+                Some(0),
+                "NSE",
+                "WIPRO",
+                "NSE:WIPRO".into(),
+            )
             .unwrap();
         let err = apply(&client(&server), &add).await.unwrap_err();
         assert!(
@@ -263,7 +269,13 @@ mod tests {
             .unwrap();
         let detail: Detail = serde_json::from_value(detail_body()).unwrap();
         let mutation = detail
-            .add(&WatchId::from("W1"), 0, "NSE", "WIPRO", "NSE:WIPRO".into())
+            .add(
+                &WatchId::from("W1"),
+                Some(0),
+                "NSE",
+                "WIPRO",
+                "NSE:WIPRO".into(),
+            )
             .unwrap();
 
         let err = apply(&client, &mutation).await.unwrap_err();

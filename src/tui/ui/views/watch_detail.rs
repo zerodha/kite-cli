@@ -46,7 +46,7 @@ pub fn draw_depth_leaf(
         return;
     };
     let circuit = app.circuits.get(&item.instrument_token).copied().flatten();
-    draw_ladder(frame, inner, tick, circuit);
+    draw_ladder(frame, inner, tick, circuit, &item.exchange);
 }
 
 fn draw_quote_depth(
@@ -83,12 +83,18 @@ fn draw_quote_depth(
         },
     );
 
-    draw_ladder(frame, depth_area, tick, None);
+    draw_ladder(frame, depth_area, tick, None, &item.exchange);
 }
 
-fn draw_ladder(frame: &mut Frame, area: Rect, tick: &Tick, circuit: Option<(f64, f64)>) {
+fn draw_ladder(
+    frame: &mut Frame,
+    area: Rect,
+    tick: &Tick,
+    circuit: Option<(f64, f64)>,
+    exchange: &str,
+) {
     if let Some(depth) = &tick.depth {
-        draw_depth(frame, area, depth, tick, circuit);
+        draw_depth(frame, area, depth, tick, circuit, exchange);
     } else if tick.is_index {
         draw_detail_message(frame, area, "Market depth not available for indices");
     } else {

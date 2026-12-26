@@ -218,10 +218,15 @@ impl AlertFormState {
 }
 
 impl App {
-    fn seeded_level(&self, token: u32, attribute: Attribute) -> String {
+    fn seeded_level(&self, token: u32, attribute: Attribute, exchange: &str) -> String {
+        let decimals = if attribute.is_price() {
+            crate::tui::format::price_decimals(exchange)
+        } else {
+            2
+        };
         self.tick(token)
             .and_then(|tick| attribute.current_value(tick))
-            .map(|value| format!("{value:.2}"))
+            .map(|value| format!("{value:.decimals$}"))
             .unwrap_or_default()
     }
 
@@ -242,7 +247,7 @@ impl App {
             tradingsymbol: tradingsymbol.to_string(),
             instrument_token: token,
             attribute,
-            level: self.seeded_level(token, attribute),
+            level: self.seeded_level(token, attribute, exchange),
             level_edited: false,
             operator: Operator::GreaterThanOrEqual,
             focus: AlertFormFocus::Kind,
@@ -481,8 +486,14 @@ impl App {
             .tick(state.instrument_token)
             .and_then(|tick| state.attribute.current_value(tick));
 
-        alerts::validate_level(state.attribute, state.operator, level, current_value)
-            .map_err(|message| FormIssue::at(AlertFormFocus::Level, message))?;
+        alerts::validate_level(
+            state.attribute,
+            state.operator,
+            level,
+            current_value,
+            &state.exchange,
+        )
+        .map_err(|message| FormIssue::at(AlertFormFocus::Level, message))?;
         self.stage_alert_save(state, level)
     }
 
@@ -517,7 +528,8 @@ impl App {
                 state.attribute = state.attribute.cycle(delta);
 
                 if !state.level_edited {
-                    state.level = self.seeded_level(state.instrument_token, state.attribute);
+                    state.level =
+                        self.seeded_level(state.instrument_token, state.attribute, &state.exchange);
                 }
                 state.clear_issue(AlertFormFocus::Attribute);
             }
@@ -622,6 +634,27 @@ mod tests {
             panic!("signed step keeps the form open");
         };
         assert_eq!(state.level, "-2.95");
+    }
+
+    #[tokio::test]
+    async fn a_currency_alert_starts_from_the_exact_price() {
+        for (exchange, price) in [("CDS", "83.1225"), ("NSE", "83.12")] {
+            let mut app = test_app();
+            let mut tick = Tick::default();
+            tick.instrument_token = 7;
+            tick.last_price = Some(83.1225);
+            tick.volume = Some(1_000);
+            app.ticks.insert(7, tick);
+            app.open_alert_form(exchange, "USDINR26DECFUT", 7, exchange);
+            let Some(Modal::Alert(state)) = app.modals.last() else {
+                panic!("the alert form must be open");
+            };
+            assert_eq!(state.level, price);
+            assert_eq!(
+                app.seeded_level(7, Attribute::VolumeTraded, exchange),
+                "1000.00"
+            );
+        }
     }
 
     #[tokio::test]

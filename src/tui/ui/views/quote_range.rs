@@ -41,7 +41,13 @@ fn range_bar(low: f64, value: f64, high: f64, width: usize) -> String {
         .collect()
 }
 
-pub(super) fn range_line(label: &str, low: f64, value: f64, high: f64) -> Line<'static> {
+pub(super) fn range_line(
+    label: &str,
+    low: f64,
+    value: f64,
+    high: f64,
+    exchange: &str,
+) -> Line<'static> {
     let frac = if high <= low {
         0.5
     } else {
@@ -54,13 +60,22 @@ pub(super) fn range_line(label: &str, low: f64, value: f64, high: f64) -> Line<'
     } else {
         format::text_muted()
     };
-    range_line_colored(label, low, value, high, marker_color)
+    range_line_colored(label, low, value, high, marker_color, exchange)
 }
 
-fn range_bar_spans(low: f64, value: f64, high: f64, marker_color: Color) -> Vec<Span<'static>> {
+fn range_bar_spans(
+    low: f64,
+    value: f64,
+    high: f64,
+    marker_color: Color,
+    exchange: &str,
+) -> Vec<Span<'static>> {
     let bar = range_bar(low, value, high, RANGE_BAR_W);
     let mut spans: Vec<Span<'static>> = vec![
-        Span::styled(format!("{:>9} ", format::price(low)), format::dim()),
+        Span::styled(
+            format!("{:>9} ", format::exchange_price(low, exchange)),
+            format::dim(),
+        ),
         Span::styled("├".to_string(), format::dim()),
     ];
     if let Some(pos) = bar.find('●') {
@@ -81,7 +96,7 @@ fn range_bar_spans(low: f64, value: f64, high: f64, marker_color: Color) -> Vec<
     }
     spans.push(Span::styled("┤".to_string(), format::dim()));
     spans.push(Span::styled(
-        format!(" {}", format::price(high)),
+        format!(" {}", format::exchange_price(high, exchange)),
         format::dim(),
     ));
     spans
@@ -93,16 +108,17 @@ fn range_line_colored(
     value: f64,
     high: f64,
     marker_color: Color,
+    exchange: &str,
 ) -> Line<'static> {
     let mut spans: Vec<Span<'static>> = vec![Span::styled(format!("{label:<4} "), format::dim())];
-    spans.extend(range_bar_spans(low, value, high, marker_color));
+    spans.extend(range_bar_spans(low, value, high, marker_color, exchange));
     Line::from(spans)
 }
 
-pub(super) fn circuit_line(lower: f64, ltp: f64, upper: f64) -> Line<'static> {
+pub(super) fn circuit_line(lower: f64, ltp: f64, upper: f64, exchange: &str) -> Line<'static> {
     let marker_color = circuit_marker_color(lower, ltp, upper);
     let mut spans: Vec<Span<'static>> = vec![Span::styled("LC ", format::dim())];
-    spans.extend(range_bar_spans(lower, ltp, upper, marker_color));
+    spans.extend(range_bar_spans(lower, ltp, upper, marker_color, exchange));
     spans.push(Span::styled(" UC", format::dim()));
     Line::from(spans)
 }

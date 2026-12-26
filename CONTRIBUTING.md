@@ -1,6 +1,37 @@
 # Contributing
 
-## Set up
+Thanks for taking an interest in Kite CLI. Bug reports and ideas from the people who use it decide much of what we work on.
+
+> [!IMPORTANT]
+> Please open an issue, not a pull request. We don't accept code from outside the team.
+
+`kite` places real orders, so we review every change closely and look after it for years. A clear description of the problem helps us more than a patch. If we agree on a change, we'll write it.
+
+## Report a bug
+
+Search the [existing issues](https://github.com/zerodha/kite-cli/issues?q=is%3Aissue) first. If yours is new, [open one](https://github.com/zerodha/kite-cli/issues/new) with:
+
+- the version, from `kite --version`, your operating system, and your terminal if the bug is in the TUI
+- the command you ran or the keys you pressed
+- what you expected and what happened, with the full error message
+
+Remove access tokens, passwords, 2FA codes and account details from output and screenshots.
+
+Report security problems [privately](SECURITY.md), not in an issue.
+
+## Suggest a change
+
+Open an issue that describes what you're trying to do and what gets in your way today. Keep each issue to one idea.
+
+We keep `kite` small, so we won't take up every suggestion. We may also close an issue that we can't reproduce or that needs more detail. You can add to a closed issue at any time.
+
+Kite CLI is [MIT licensed](LICENSE), so you're welcome to fork it and make it your own.
+
+## Development
+
+The rest of this page is for the team, and for anyone who builds `kite` from source.
+
+### Set up
 
 The shared API fixtures from [`kiteconnect-mocks`](https://github.com/zerodha/kiteconnect-mocks) live in a git submodule at `mock_responses/`. The tests need it. Initialize it once after you clone:
 
@@ -20,7 +51,7 @@ Run `nix flake update` to refresh the pinned Nix inputs. To update Rust, also se
 explicit stable version in `rust-toolchain.toml`; Nix and rustup both read this file.
 Run `nix flake check` and the checks below before sharing an update.
 
-## Tasks
+### Tasks
 
 The `justfile` has the common tasks:
 
@@ -43,19 +74,19 @@ cargo test --workspace
 scripts/test-release-tools.sh
 ```
 
-## Tests
+### Tests
 
 - Tests run against `httpmock` servers and the fixtures in `mock_responses/`. They never call a real Kite account.
 - `tests/cli_output.rs` runs the built binary against a mock server and compares stdout, stderr and exit codes with the files in `tests/fixtures/cli-output/`. If you change human output on purpose, update those files in the same change.
 - Assert literal expected values. Do not assert only that a call did not fail.
 
-## Documentation
+### Documentation
 
 - The user guide is in `docs/guide/`. Every example output in it comes from running the binary against the fixtures. Do not write example output by hand.
 - `docs/CLI_REFERENCE.md` is generated. After you change help text in `src/cli.rs`, run `cargo build && python3 scripts/gen-cli-reference.py`.
 - Add user-visible changes to `CHANGELOG.md` under `[Unreleased]`.
 
-## Code layout
+### Code layout
 
 ```text
 src/main.rs           binary entrypoint
@@ -87,7 +118,7 @@ Rendering reads the app state. Session tasks stop when the session ends.
 Place pane logic in `app/panes/` and rendering in `ui/views/`.
 Keep numeric table cells complete, or hide their column when space is insufficient.
 
-## Release builds
+### Release builds
 
 `just dist` builds a static x86_64 Linux archive in `dist/`. Tagged releases are built by `.github/workflows/release.yml`. Both need `KITE_API_ROOT`, `KITE_DEFAULT_API_KEY` and `KITE_TICKER_URL` at build time. The release archive includes `docs/INSTALL.md`, so keep that file short and self-contained.
 

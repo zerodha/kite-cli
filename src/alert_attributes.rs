@@ -108,6 +108,21 @@ impl Attribute {
         }
     }
 
+    /// Whether the value is a price or a move in price, not a quantity or a percentage.
+    pub fn is_price(self) -> bool {
+        matches!(
+            self,
+            Self::LastTradedPrice
+                | Self::HighPrice
+                | Self::LowPrice
+                | Self::OpenPrice
+                | Self::ClosePrice
+                | Self::DayChange
+                | Self::IntraDayChange
+                | Self::AverageTradePrice
+        )
+    }
+
     /// Value this condition reads from the latest tick. Derived values intentionally
     /// mirror Kite Web's definitions rather than reuse a price-only convenience.
     pub fn current_value(self, tick: &Tick) -> Option<f64> {

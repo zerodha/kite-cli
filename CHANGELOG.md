@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Pasting text that is not a valid number into a TUI number field no longer enters a different number. Pasting `10.00` into Quantity entered 1000; now the field stays as it was and a message says why.
+
 ## [0.3.0] - 2026-12-26
 
 ### Added

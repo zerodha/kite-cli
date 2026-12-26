@@ -1,14 +1,17 @@
 use super::navigation::tests::stocked;
 use super::test_support::{
-    H, W, ato_alert, char_key, char_key_code, master_inst, mock_app, open_and_review,
-    open_ticket_state, position, render, screen, server_alert, test_app,
+    H, W, ato_alert, char_key, char_key_code, listed_app, master_inst, mock_app, open_and_review,
+    open_ticket_state, position, render, screen, server_alert, test_app, ticket_app,
 };
-use super::{Modal, OrderDetailState, SearchPurpose, SearchState, ToastLevel};
+use super::{
+    AlertFormFocus, App, AtoItemFocus, Modal, OrderDetailState, SearchPurpose, SearchState, Side,
+    ToastLevel,
+};
 use crate::tui::candles::SeriesKey;
 use crate::tui::data::{AlertListSequence, DataEvent, Order, OrderHistoryRequest};
 use crate::tui::event::AppEvent;
 use crate::tui::instruments::InstrumentStore;
-use crate::tui::ticket::PendingAction;
+use crate::tui::ticket::{ConversionField, PendingAction, PositionConversionState};
 use crate::tui::workspace::PaneId;
 use crate::tui::workspace::Preset;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -39,6 +42,72 @@ fn paste_into_search_cannot_execute_a_second_line() {
         matches!(app.modals.last(), Some(Modal::Search(_))),
         "missing master must retain search"
     );
+}
+
+#[tokio::test]
+async fn a_pasted_number_never_becomes_another_number() {
+    fn field(app: &mut App) -> &mut String {
+        match app.modals.last_mut() {
+            Some(Modal::Ticket(state)) => state.focused_number().expect("a number field").0,
+            Some(Modal::PositionConvert(state)) => {
+                state.focused_number().expect("a number field").0
+            }
+            Some(Modal::AtoItem(state)) => state.focused_number().expect("a number field").0,
+            Some(Modal::Alert(state)) => &mut state.level,
+            other => panic!("expected a form, got {other:?}"),
+        }
+    }
+    let ticket = ticket_app();
+    let mut gtt = listed_app();
+    gtt.open_gtt_ticket(
+        Side::Sell,
+        "NSE".into(),
+        "INFY".into(),
+        1,
+        5,
+        None,
+        None,
+        None,
+        None,
+    );
+    let mut convert = test_app();
+    let mut net = position("INFY", 1, 10, 0.0, 100.0, 100.0);
+    net.day_buy_quantity = 10;
+    let mut state = PositionConversionState::new(&net, 1).expect("a day bucket is convertible");
+    state.focus = ConversionField::Quantity;
+    convert.modals.push(Modal::PositionConvert(Box::new(state)));
+    let mut alert = test_app();
+    alert.open_alert_edit(&ato_alert());
+    if let Some(Modal::Alert(state)) = alert.modals.last_mut() {
+        state.focus_field(AlertFormFocus::Level);
+    }
+    let mut item = test_app();
+    item.list_contracts_for_test(&[("NSE", "GOLDBEES", 3_693_569)]);
+    item.open_alert_edit(&ato_alert());
+    item.open_ato_item_edit();
+    if let Some(Modal::AtoItem(state)) = item.modals.last_mut() {
+        state.focus = AtoItemFocus::Quantity;
+    }
+    for (name, mut app) in [
+        ("ticket", Box::new(ticket)),
+        ("GTT", Box::new(gtt)),
+        ("conversion", Box::new(convert)),
+        ("alert", Box::new(alert)),
+        ("basket order", Box::new(item)),
+    ] {
+        field(&mut app).clear();
+        app.on_event(AppEvent::Paste("12".into()));
+        assert_eq!(field(&mut app), "12", "{name}");
+        app.on_event(AppEvent::Paste("10 @ 1520.50".into()));
+        assert_eq!(field(&mut app), "12", "{name}");
+        assert!(
+            screen(&app, W, H).contains("nothing pasted"),
+            "{name} does not say why"
+        );
+        field(&mut app).clear();
+        app.on_event(AppEvent::Paste("₹1,000\n".into()));
+        assert_eq!(field(&mut app), "1000", "{name}");
+    }
 }
 
 #[test]

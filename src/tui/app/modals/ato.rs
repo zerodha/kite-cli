@@ -4,7 +4,7 @@ use super::super::{
 use crate::tui::alerts;
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
 use crate::tui::instruments::Instrument;
-use crate::tui::ticket::{edit_numeric, edit_quantity, step_signed_number, tick_price};
+use crate::tui::ticket::{NumberEdit, edit_numeric, edit_quantity, step_signed_number, tick_price};
 use crossterm::event::{KeyCode, KeyEvent};
 use kiteconnect::BasketOrderParams;
 
@@ -78,6 +78,16 @@ pub struct AtoItemFormState {
 impl AtoItemFormState {
     pub fn label(&self) -> String {
         format!("{}:{}", self.exchange, self.tradingsymbol)
+    }
+
+    pub fn focused_number(&mut self) -> Option<(&mut String, NumberEdit)> {
+        Some(match self.focus {
+            AtoItemFocus::Quantity => (&mut self.quantity, edit_quantity),
+            AtoItemFocus::Price => (&mut self.price, edit_numeric),
+            AtoItemFocus::Trigger => (&mut self.trigger, edit_numeric),
+            AtoItemFocus::Ttl => (&mut self.ttl, edit_quantity),
+            _ => return None,
+        })
     }
 
     pub fn products(&self) -> &'static [&'static str] {
@@ -390,13 +400,7 @@ impl App {
         key: KeyEvent,
         mut state: Box<AtoItemFormState>,
     ) {
-        let numeric_focus = matches!(
-            state.focus,
-            AtoItemFocus::Quantity
-                | AtoItemFocus::Price
-                | AtoItemFocus::Trigger
-                | AtoItemFocus::Ttl
-        );
+        let numeric_focus = state.focused_number().is_some();
         match key.code {
             KeyCode::Esc => return,
             KeyCode::Tab => {
@@ -468,20 +472,11 @@ impl App {
             }
             code if numeric_focus => {
                 let focus = state.focus;
-                let field = match focus {
-                    AtoItemFocus::Quantity => &mut state.quantity,
-                    AtoItemFocus::Price => &mut state.price,
-                    AtoItemFocus::Trigger => &mut state.trigger,
-                    _ => &mut state.ttl,
-                };
-
-                let before = field.clone();
-                if matches!(focus, AtoItemFocus::Quantity | AtoItemFocus::Ttl) {
-                    edit_quantity(field, code);
-                } else {
-                    edit_numeric(field, code);
-                }
-                let changed = *field != before;
+                let changed = state.focused_number().is_some_and(|(field, edit)| {
+                    let before = field.clone();
+                    edit(field, code);
+                    *field != before
+                });
                 if changed {
                     state.clear_issue(focus);
                     state.viewport.request_reveal();

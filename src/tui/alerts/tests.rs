@@ -619,6 +619,21 @@ fn a_stop_loss_needs_a_trigger_on_the_right_side_of_its_price() {
 }
 
 #[test]
+fn a_basket_order_on_bfo_cannot_use_ttl() {
+    let item = |exchange: &str, validity: &str| {
+        validate_item(
+            exchange, 1, "BUY", "NRML", "LIMIT", validity, "5", "20", "100.00", "", 20, 0.05, None,
+        )
+    };
+    assert!(item("NFO", "TTL").is_ok());
+    assert!(item("BFO", "DAY").is_ok());
+    assert_eq!(
+        item("BFO", "TTL").unwrap_err().field,
+        Some(AtoItemFocus::Validity)
+    );
+}
+
+#[test]
 fn ttl_validity_needs_minutes_within_the_services_bounds() {
     let ttl = |validity: &str, minutes: &str| {
         validate_item(

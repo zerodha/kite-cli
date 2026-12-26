@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
 ### Added
 
 - Choose a screener preset in the TUI's Movers pane with `Ctrl-P`. Press `p` or `Shift-P` to cycle through presets. The pane remembers your selection and keeps the current index universe.

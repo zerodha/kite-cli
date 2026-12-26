@@ -661,8 +661,13 @@ impl TicketState {
         if !self.gtt_oco {
             return;
         }
-        if self.qty2.trim().is_empty() {
-            self.qty2 = self.qty.clone();
+        let (single, other) = if self.gtt_single_is_target {
+            (&self.qty2, &mut self.qty)
+        } else {
+            (&self.qty, &mut self.qty2)
+        };
+        if other.trim().is_empty() {
+            other.clone_from(single);
         }
         if was_oco && !self.trigger2.trim().is_empty() {
             return;
@@ -1528,6 +1533,26 @@ fn build_gtt_oco_confirm(
     let last_price = gtt_last_price(state, ltp)?;
     require_off_last_price(trigger_a, last_price, TicketField::Trigger)?;
     require_off_last_price(trigger_b, last_price, TicketField::TargetTrigger)?;
+    for (leg, trigger, below, field) in [
+        ("stop loss", trigger_a, stoploss_below, TicketField::Trigger),
+        (
+            "target",
+            trigger_b,
+            !stoploss_below,
+            TicketField::TargetTrigger,
+        ),
+    ] {
+        if (trigger < last_price) != below {
+            let relation = if below { "below" } else { "above" };
+            return Err(FormIssue::at(
+                field,
+                format!(
+                    "{} OCO {leg} trigger must be {relation} the LTP ({last_price})",
+                    state.side.label()
+                ),
+            ));
+        }
+    }
     let kind = match trailing_points {
         Some(trailing_points) => GttTrigger::TrailingTwoLeg {
             lower,

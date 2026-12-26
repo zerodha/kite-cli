@@ -278,3 +278,67 @@ fn an_oco_leg_left_on_the_wrong_side_is_suggested_again() {
         [["1400.00", "1395.00"], ["1575.00", "1575.00"]]
     );
 }
+
+#[test]
+fn a_cleared_quantity_is_not_filled_from_the_other_leg() {
+    let seed = GttSeed {
+        ltp: Some(1500.0),
+        percent: 5.0,
+    };
+    let mut state = gtt_ticket();
+    state.side = Side::Sell;
+    [state.trigger, state.price] = ["1650.00", "1645.00"].map(String::from);
+    state.select(TicketField::GttType, ControlIntent::Option(1), seed);
+    state.qty = "200".into();
+    state.select(TicketField::GttType, ControlIntent::Option(0), seed);
+    state.qty.clear();
+    for choice in [1, 0] {
+        state.select(TicketField::GttType, ControlIntent::Option(choice), seed);
+        assert!(build_confirm(&state, Some(1500.0), 0).is_err());
+    }
+    assert_eq!(state.qty, "");
+}
+
+#[test]
+fn an_oco_whose_legs_are_on_one_side_of_the_ltp_is_refused() {
+    for (side, ltp, field, message) in [
+        (
+            Side::Buy,
+            1600.0,
+            TicketField::Trigger,
+            "BUY OCO stop loss trigger must be above the LTP (1600)",
+        ),
+        (
+            Side::Buy,
+            1400.0,
+            TicketField::TargetTrigger,
+            "BUY OCO target trigger must be below the LTP (1400)",
+        ),
+        (
+            Side::Sell,
+            1400.0,
+            TicketField::Trigger,
+            "SELL OCO stop loss trigger must be below the LTP (1400)",
+        ),
+        (
+            Side::Sell,
+            1600.0,
+            TicketField::TargetTrigger,
+            "SELL OCO target trigger must be above the LTP (1600)",
+        ),
+    ] {
+        let seed = GttSeed {
+            ltp: None,
+            percent: 5.0,
+        };
+        let mut state = oco_ticket();
+        if side == Side::Sell {
+            state.select(TicketField::Side, ControlIntent::Option(1), seed);
+        }
+        let issue = build_confirm(&state, Some(ltp), 0).unwrap_err();
+        assert_eq!(
+            (issue.field, issue.message.as_str()),
+            (Some(field), message)
+        );
+    }
+}

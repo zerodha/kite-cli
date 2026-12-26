@@ -108,6 +108,21 @@ pub fn floor_to_cells(columns: &mut [FitCol], idx: usize, cells: impl IntoIterat
     }
 }
 
+/// [`floor_to_cells`] for a quantity column.
+pub fn floor_to_quantities(
+    columns: &mut [FitCol],
+    idx: usize,
+    quantities: impl IntoIterator<Item = i64>,
+) {
+    floor_to_cells(
+        columns,
+        idx,
+        quantities
+            .into_iter()
+            .map(|quantity| quantity.to_string().len()),
+    );
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableLayout {
     pub inset: u16,

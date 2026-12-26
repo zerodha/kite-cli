@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Pasting text that is not a valid number into a TUI number field no longer enters a different number. Pasting `10.00` into Quantity entered 1000; now the field stays as it was and a message says why.
 - A `BUY` OCO GTT on NSE or BSE is refused before the review in the TUI, and in `kite gtt place` and `kite gtt modify`. Kite takes a `BUY` OCO only for F&O contracts.
 - Moving the pointer over the TUI no longer redraws the screen when nothing changes. Each cell the pointer crossed drew a full frame; now only moves over a chart do.
+- Large quantities, prices and mutual fund amounts in the TUI no longer lose their minus sign or first digits in Positions, Holdings, MF, Auctions and Overview. A short position of 10,72,125 looked long, and a fund's loss of ₹12 lakh looked like a gain. Quantities and prices are shown in full, and MF amounts that don't fit are shortened, for example `-12.00L`.
 
 ## [0.3.0] - 2026-12-26
 

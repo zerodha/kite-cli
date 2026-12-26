@@ -6,7 +6,7 @@ use super::table::{
     symbol_cell, symbol_cells, totals_strip,
 };
 use crate::tui::app::{App, HoldingsSort};
-use crate::tui::data::{BookTotals, Holding};
+use crate::tui::data::{BookTotals, Holding, holding_total_quantity};
 
 use crate::tui::format;
 use crate::tui::ui::columns::{self, FitCol, col, fit_constraints, fit_row, table_budget};
@@ -48,16 +48,19 @@ pub(super) const HOLDINGS_LABELS: [(&str, bool); 8] = [
     ("DAY%", true),
 ];
 
+const HOLDINGS_QTY: usize = 1;
 const HOLDINGS_AVG: usize = 2;
 const HOLDINGS_LTP: usize = 3;
 
-fn holding_ltp(app: &App, holding: &Holding) -> f64 {
-    app.live_ltp(holding.instrument_token)
-        .unwrap_or(holding.last_price)
-}
-
 fn holdings_columns(app: &App, holdings: &[Cow<'_, Holding>], sortable: &[usize]) -> Vec<FitCol> {
     let mut cols = columns::sort_floors(&HOLDINGS_COLS, &HOLDINGS_LABELS, sortable);
+    columns::floor_to_quantities(
+        &mut cols,
+        HOLDINGS_QTY,
+        holdings
+            .iter()
+            .map(|holding| holding_total_quantity(holding)),
+    );
     columns::floor_to_cells(
         &mut cols,
         HOLDINGS_AVG,
@@ -68,9 +71,9 @@ fn holdings_columns(app: &App, holdings: &[Cow<'_, Holding>], sortable: &[usize]
     columns::floor_to_cells(
         &mut cols,
         HOLDINGS_LTP,
-        holdings
-            .iter()
-            .map(|holding| format::price(holding_ltp(app, holding)).len()),
+        holdings.iter().map(|holding| {
+            format::price(app.ltp_or(holding.instrument_token, holding.last_price)).len()
+        }),
     );
     cols
 }
@@ -198,8 +201,8 @@ fn holdings_rows(
     let mut totals = BookTotals::default();
     let mut rows = Vec::with_capacity(holdings.len());
     for holding in holdings {
-        let qty = crate::tui::data::holding_total_quantity(holding);
-        let ltp = holding_ltp(app, holding);
+        let qty = holding_total_quantity(holding);
+        let ltp = app.ltp_or(holding.instrument_token, holding.last_price);
         #[expect(
             clippy::cast_precision_loss,
             reason = "holding value is display-only f64 arithmetic"

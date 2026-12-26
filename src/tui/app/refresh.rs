@@ -684,6 +684,7 @@ mod tests {
         app.on_event(AppEvent::Data(DataEvent::OrderPlaced(Ok(
             data::OrderReply {
                 order_id: "1".into(),
+                switched_to_amo: false,
                 slice_problems: None,
             },
         ))));

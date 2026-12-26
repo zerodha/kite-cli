@@ -2,14 +2,15 @@ mod results;
 mod websocket;
 
 use super::charts::now_epoch;
+use super::notifications::ToastSource;
 use super::refresh::Resource;
 use super::{App, Book, Modal, ToastLevel};
-use crate::instruments::last_publication_cutoff;
 use crate::tui::bids;
 use crate::tui::candles::SeriesKey;
 use crate::tui::data::{self, DataEvent, OrderReply};
 use crate::tui::event::AppEvent;
 use crate::tui::workspace::PaneId;
+use crossterm::event::{MouseEvent, MouseEventKind};
 
 impl App {
     pub fn on_event(&mut self, event: AppEvent) {
@@ -19,6 +20,27 @@ impl App {
         ) {
             self.refresh.input(std::time::Instant::now());
         }
+        self.toast_source = match &event {
+            AppEvent::Data(event) if event.is_write_result() => {
+                self.writes_in_flight = self.writes_in_flight.saturating_sub(1);
+                ToastSource::WriteResult
+            }
+            AppEvent::Data(_) | AppEvent::Ws(_) | AppEvent::Timer | AppEvent::Session(_) => {
+                ToastSource::Background
+            }
+            _ => ToastSource::Input,
+        };
+        if matches!(
+            event,
+            AppEvent::Key(_)
+                | AppEvent::Paste(_)
+                | AppEvent::Mouse(MouseEvent {
+                    kind: MouseEventKind::Down(_),
+                    ..
+                })
+        ) {
+            self.release_seen_failure();
+        }
         match event {
             AppEvent::Key(key) => self.on_key(key),
             AppEvent::Paste(text) => self.on_paste(&text),
@@ -27,9 +49,10 @@ impl App {
             AppEvent::Timer => {
                 self.sample_prices(now_epoch());
                 self.tick_candles();
+                self.pump_watch_read();
                 self.recenter_chain();
-                if self.instrument_reload_due(now_epoch()) {
-                    self.invalidate_accounts();
+                self.ensure_circuits();
+                if self.instrument_reload.start_if_due(now_epoch()) {
                     data::spawn_load_instruments(self.uuid.clone(), self.events_tx.clone());
                 }
             }
@@ -43,16 +66,7 @@ impl App {
             AppEvent::Data(event) => self.on_data(event),
             AppEvent::Session(change) => self.session_change = Some(change),
         }
-    }
-
-    /// Whether a new instrument list was published since this last returned true.
-    fn instrument_reload_due(&mut self, now: u64) -> bool {
-        let cutoff = last_publication_cutoff(now);
-        let due = cutoff > self.instrument_master_cutoff;
-        if due {
-            self.instrument_master_cutoff = cutoff;
-        }
-        due
+        self.toast_source = ToastSource::Input;
     }
 
     #[expect(
@@ -62,14 +76,7 @@ impl App {
     pub(in crate::tui::app) fn on_data(&mut self, event: DataEvent) {
         self.finish_snapshot(&event);
         match event {
-            DataEvent::Circuits { token, result } => match result {
-                Ok(limits) => {
-                    self.circuits_inflight.remove(&token);
-                    self.circuits.insert(token, limits);
-                }
-
-                Err(err) => self.handle_data_error(err),
-            },
+            DataEvent::Circuits { tokens, result } => self.on_circuits(&tokens, result),
             DataEvent::Positions(Ok(positions)) => {
                 self.positions = Some(positions);
                 self.regroup_positions();
@@ -149,6 +156,7 @@ impl App {
                 self.gtts = Some(gtts);
                 self.gtts_gen += 1;
                 self.reconcile_book(Book::Gtt);
+                self.link_gtts();
             }
 
             DataEvent::Alerts {
@@ -274,6 +282,7 @@ impl App {
             }
             DataEvent::Instruments(Ok(store)) => {
                 self.instruments_error = None;
+                self.instrument_reload.finished(true, now_epoch());
 
                 self.watch.enrich(&store);
                 self.refresh_search_results(Some(&store));
@@ -283,6 +292,7 @@ impl App {
                 );
                 self.instruments = Some(store);
                 self.regroup_positions();
+                self.link_gtts();
                 self.rebuild_chain(PaneId::DerivativesChain);
 
                 if matches!(self.modals.last(), Some(Modal::Palette(_)))
@@ -295,6 +305,7 @@ impl App {
             }
             DataEvent::Instruments(Err(err)) => {
                 self.instruments_error = Some(err.clone());
+                self.instrument_reload.finished(false, now_epoch());
                 self.handle_data_error(err);
             }
             DataEvent::Alerts {
@@ -342,6 +353,7 @@ impl App {
                 "modified",
                 result.map(|order_id| OrderReply {
                     order_id,
+                    switched_to_amo: false,
                     slice_problems: None,
                 }),
             ),
@@ -359,7 +371,7 @@ mod tests {
     use super::super::test_support::{
         char_key, char_key_code, holding, master_inst, sample_order, test_app,
     };
-    use super::super::{KeyCode, KeyEvent, KeyModifiers, Modal, Side};
+    use super::super::{InstrumentReload, KeyCode, KeyEvent, KeyModifiers, Modal, Side};
     use crate::tui::data::DataEvent;
     use crate::tui::event::AppEvent;
     use crate::tui::instruments::InstrumentStore;
@@ -443,24 +455,6 @@ mod tests {
         assert_eq!(app.holdings.as_ref().map(Vec::len), Some(1));
     }
 
-    #[test]
-    fn the_instrument_list_reloads_when_a_new_one_is_published() {
-        // Wednesday 2026-10-07 in IST.
-        const MIDNIGHT: u64 = 1_791_345_600 - 9 * 3600 - 1800;
-        const HOUR: u64 = 3600;
-        let mut app = test_app();
-        app.instrument_master_cutoff = super::last_publication_cutoff(MIDNIGHT + 6 * HOUR + 1800);
-
-        assert!(!app.instrument_reload_due(MIDNIGHT + 7 * HOUR - 1));
-        assert!(app.instrument_reload_due(MIDNIGHT + 7 * HOUR), "07:00");
-        assert!(!app.instrument_reload_due(MIDNIGHT + 7 * HOUR + 1));
-        assert!(
-            !app.instrument_reload_due(MIDNIGHT + 24 * HOUR),
-            "midnight publishes nothing"
-        );
-        assert!(app.instrument_reload_due(MIDNIGHT + 31 * HOUR));
-    }
-
     #[tokio::test]
     async fn a_new_publication_always_dispatches_an_instrument_reload() {
         if std::env::var_os("KITE_TEST_ISOLATED_RELOAD").is_none() {
@@ -502,10 +496,10 @@ mod tests {
         app.events_tx = tx;
 
         app.uuid = "invalid\n".into();
-        app.instrument_master_cutoff = 0;
+        app.instrument_reload = InstrumentReload::started(86_400);
+        app.instrument_reload.finished(true, 86_400);
 
         app.on_event(AppEvent::Timer);
-        assert_ne!(app.instrument_master_cutoff, 0);
         let event = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
             .await
             .expect("the reload must produce a result")
@@ -519,6 +513,17 @@ mod tests {
                 .await
                 .is_err(),
             "the same publication must not dispatch another reload"
+        );
+
+        app.instrument_reload.finished(false, 0);
+        app.on_event(AppEvent::Timer);
+        let retry = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv()).await;
+        assert!(
+            matches!(
+                retry,
+                Ok(Some(AppEvent::Data(DataEvent::Instruments(Err(_)))))
+            ),
+            "a failed load is retried: {retry:?}"
         );
     }
 
@@ -645,37 +650,31 @@ mod tests {
     }
 
     #[test]
-    fn rest_quote_caches_circuits_on_success_and_retries_failures_after_reconnect() {
+    fn a_circuits_reply_clears_its_tokens_and_a_reconnect_ends_the_backoff() {
         let mut app = test_app();
-        app.circuits_inflight.insert(408_065);
+        app.circuits_inflight.extend([408_065, 999, 1000]);
         app.on_event(AppEvent::Data(DataEvent::Circuits {
-            token: 408_065,
-            result: Ok(Some((100.0, 200.0))),
-        }));
-        assert_eq!(app.circuits.get(&408_065), Some(&Some((100.0, 200.0))));
-        assert!(
-            !app.circuits_inflight.contains(&408_065),
-            "token must be cleared from the inflight set once its fetch lands"
-        );
-
-        app.circuits_inflight.insert(999);
-        app.on_event(AppEvent::Data(DataEvent::Circuits {
-            token: 999,
-            result: Ok(None),
-        }));
-        assert_eq!(app.circuits.get(&999), Some(&None));
-        assert!(!app.circuits_inflight.contains(&999));
-        app.circuits_inflight.insert(1000);
-        app.on_event(AppEvent::Data(DataEvent::Circuits {
-            token: 1000,
+            tokens: vec![1000],
             result: Err("quote request failed".into()),
         }));
         assert!(!app.circuits.contains_key(&1000), "a failure is not cached");
-        assert!(app.circuits_inflight.contains(&1000));
+        assert!(!app.circuits_inflight.contains(&1000));
+        assert_eq!(app.circuit_failures, 1);
+
         app.on_event(AppEvent::Ws(TickerEvent::Connected));
-        assert!(
-            app.circuits_inflight.is_empty(),
-            "a reconnect clears failed fetches so they are retried"
+        assert_eq!(app.circuit_failures, 0);
+        assert_eq!(
+            app.circuits_inflight.len(),
+            2,
+            "a reconnect does not repeat a request that is still out"
         );
+
+        app.on_event(AppEvent::Data(DataEvent::Circuits {
+            tokens: vec![408_065, 999],
+            result: Ok([(408_065, (100.0, 200.0))].into()),
+        }));
+        assert_eq!(app.circuits.get(&408_065), Some(&Some((100.0, 200.0))));
+        assert_eq!(app.circuits.get(&999), Some(&None), "not in the reply");
+        assert!(app.circuits_inflight.is_empty());
     }
 }

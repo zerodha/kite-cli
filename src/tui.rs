@@ -3,6 +3,7 @@ mod app;
 mod bids;
 mod candles;
 pub(crate) mod data;
+mod downloads;
 mod event;
 mod form;
 pub(crate) mod format;
@@ -25,7 +26,8 @@ mod workspace;
 
 use crate::app::runtime::Runtime;
 use crate::cli::TuiArgs;
-use crate::tui::app::App;
+use crate::tui::app::{App, ToastLevel};
+use crate::tui::downloads::Downloads;
 use crate::tui::event::{AppEvent, SessionChange};
 use crate::tui::login::LoginReason;
 use crate::tui::marketwatch::{WatchId, WatchItem};
@@ -42,7 +44,7 @@ use crossterm::terminal::{
 };
 use kiteconnect::KiteConnect;
 use ratatui::Terminal;
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use tokio::sync::mpsc;
 
 enum SessionExit {
@@ -56,17 +58,23 @@ enum SessionExit {
 /// # Errors
 /// Returns an error if login, client setup, terminal setup, or the session fails.
 pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
+    let mut downloads = Downloads::default();
+    let result = run_sessions(rt, &args, &mut downloads).await;
+    downloads.cancel().await;
+    result
+}
+
+async fn run_sessions(rt: &Runtime, args: &TuiArgs, downloads: &mut Downloads) -> Result<()> {
     if let Some(reason) = startup_login_reason(rt) {
-        login::run_login(rt, reason).await?;
+        sign_in(rt, reason, downloads).await?;
     }
 
+    let mut results = Vec::new();
     loop {
-        let exit = run_session(rt, &args).await?;
+        let exit = run_session(rt, args, downloads, &mut results).await?;
         match exit {
             SessionExit::Quit => return Ok(()),
-            SessionExit::Relogin => {
-                login::run_login(rt, LoginReason::Expired).await?;
-            }
+            SessionExit::Relogin => sign_in(rt, LoginReason::Expired, downloads).await?,
             SessionExit::Logout => {
                 let end = crate::app::logout::end_session(rt).await?;
                 if let Some(warning) = end.warning() {
@@ -77,13 +85,32 @@ pub async fn run(rt: &Runtime, args: TuiArgs) -> Result<()> {
                 }
                 return Ok(());
             }
-            SessionExit::SignedOut => login::run_login(rt, LoginReason::SignedOut).await?,
+            SessionExit::SignedOut => sign_in(rt, LoginReason::SignedOut, downloads).await?,
             SessionExit::Restart => {}
         }
     }
 }
 
-async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
+/// Shows the sign-in screen, and downloads a missing or stale instrument list behind it.
+async fn sign_in(rt: &Runtime, reason: LoginReason, downloads: &mut Downloads) -> Result<()> {
+    if io::stdin().is_terminal()
+        && crate::instruments::cache_path()
+            .is_some_and(|path| !crate::instruments::cache_is_fresh(&path))
+    {
+        let uuid = rt.app_uuid()?;
+        downloads.start(async move { instruments::load(&uuid).await });
+    }
+    login::run_login(rt, reason).await
+}
+
+/// `results` holds what became of the last changes of one session. The next
+/// one shows them again, because its screen covers what was printed.
+async fn run_session(
+    rt: &Runtime,
+    args: &TuiArgs,
+    downloads: &mut Downloads,
+    results: &mut Vec<(ToastLevel, String)>,
+) -> Result<SessionExit> {
     let client = rt.client()?;
 
     let settings = settings::load();
@@ -119,6 +146,10 @@ async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
         &settings,
     );
 
+    for (level, text) in results.drain(..) {
+        app.toast(level, text);
+    }
+
     app.uuid = rt.app_uuid()?;
     let ticker_url =
         url::Url::parse(rt.resolve_credentials()?.ticker_url()?).context("invalid ticker URL")?;
@@ -128,6 +159,9 @@ async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
         .filter(|saved| in_use.as_ref() == Some(saved));
     let mut tasks =
         spawn_session_tasks(client, ticker_url, events_tx.clone(), &mut app, &settings)?;
+    let uuid = app.uuid.clone();
+    let list = downloads.for_session(async move { instruments::load(&uuid).await });
+    tasks.push(data::spawn_await_instruments(list, events_tx.clone()));
     if let Some(token) = saved {
         tasks.push(event::spawn_session_watch(
             rt.clone(),
@@ -154,11 +188,88 @@ async fn run_session(rt: &Runtime, args: &TuiArgs) -> Result<SessionExit> {
 
     restore_terminal(&mut terminal);
 
+    // `eprintln!` panics when the terminal is gone, which would skip the wait.
     if let Some(notice) = app.take_exit_notice() {
-        eprintln!("kite: {notice}");
+        let _ = writeln!(io::stderr(), "kite: {notice}");
     }
 
-    result
+    // Closing the window must not end the wait. Windows gives a program a few
+    // more seconds only while something listens for that.
+    let (hold_tx, _hold) = mpsc::channel(1);
+    let hold = event::spawn_shutdown_events(hold_tx);
+    let stopped = finish_writes(
+        &mut app,
+        &mut events_rx,
+        &mut io::stderr(),
+        results,
+        async {
+            if tokio::signal::ctrl_c().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        },
+    )
+    .await;
+    if let Ok(task) = hold {
+        task.abort();
+    }
+
+    match result {
+        Ok(SessionExit::Logout) => result,
+        // Ctrl-C means stop, not sign in again.
+        Ok(_) if stopped => Ok(SessionExit::Quit),
+        _ => result,
+    }
+}
+
+/// Waits for the changes already sent to Kite and prints what became of each.
+/// Ending the session at once would drop the ones that have not left yet, such
+/// as the rest of a batch. Each request has a timeout, so this ends.
+///
+/// Returns whether `stop` ended the wait. Printing can fail when the terminal
+/// is gone. The changes matter more.
+async fn finish_writes(
+    app: &mut App,
+    events: &mut mpsc::Receiver<AppEvent>,
+    out: &mut impl io::Write,
+    results: &mut Vec<(ToastLevel, String)>,
+    stop: impl Future<Output = ()>,
+) -> bool {
+    let settle = |app: &mut App, event: AppEvent| {
+        if matches!(&event, AppEvent::Data(data) if data.is_write_result()) {
+            app.on_event(event);
+        }
+    };
+    let mut announced = false;
+    tokio::pin!(stop);
+    loop {
+        while let Ok(event) = events.try_recv() {
+            settle(app, event);
+        }
+        for (level, text) in app.take_unread_results() {
+            let _ = writeln!(out, "kite: {text}");
+            results.push((level, text));
+        }
+        if !app.has_writes_in_flight() {
+            return false;
+        }
+        if !announced {
+            announced = true;
+            let _ = writeln!(
+                out,
+                "kite: waiting for Kite to answer your last change; press Ctrl-C to stop waiting"
+            );
+        }
+        tokio::select! {
+            Some(event) = events.recv() => settle(app, event),
+            () = &mut stop => {
+                let _ = writeln!(
+                    out,
+                    "kite: stopped waiting, so the outcome of your last change is unknown; check your orders, GTTs, alerts, positions and watchlists"
+                );
+                return true;
+            }
+        }
+    }
 }
 
 fn spawn_session_tasks(
@@ -188,24 +299,11 @@ fn spawn_session_tasks(
     ];
     tasks.extend(movers_task);
     tasks.extend(marketwatch_tasks);
-    for section in bids::Section::ALL {
-        if section != bids::Section::Auctions {
-            tasks.push(bids::spawn_refresh_instruments(
-                client.clone(),
-                events_tx.clone(),
-                section,
-            ));
-        }
-    }
-    tasks.push(bids::spawn_refresh_applications(
-        client.clone(),
-        events_tx.clone(),
-    ));
+    app.load_shown_bids();
     tasks.push(data::spawn_refresh_profile(client, events_tx.clone()));
     if settings.update_check.unwrap_or(true) && !update::disabled_by_env() {
-        tasks.push(update::spawn_check(events_tx.clone()));
+        tasks.push(update::spawn_check(events_tx));
     }
-    tasks.push(data::spawn_load_instruments(app.uuid.clone(), events_tx));
 
     Ok(tasks)
 }
@@ -308,8 +406,10 @@ pub(crate) fn setup_terminal() -> Result<Terminal<ratatui::backend::CrosstermBac
 }
 
 fn restore_terminal_modes() {
-    let _ = disable_raw_mode();
     leave_screen(&mut io::stdout());
+    // Last, because on Windows the end of mouse capture restores the console
+    // mode from when it began, which was raw. Ctrl-C would then do nothing.
+    let _ = disable_raw_mode();
 }
 
 fn leave_screen(out: &mut impl io::Write) {
@@ -488,6 +588,142 @@ mod tests {
             .expect("loop ends cleanly");
         assert!(app.pending_action, "Enter on a drawn review sends it");
         assert!(app.modals.is_empty());
+    }
+
+    /// Confirms a cancel of five orders and quits before the next frame. Gives
+    /// the app, its events, and the mock that counts the cancels.
+    async fn quit_after_confirming_five_cancels<'a>(
+        server: &'a httpmock::MockServer,
+        name: &str,
+    ) -> (App, mpsc::Receiver<AppEvent>, httpmock::Mock<'a>) {
+        use crate::tui::data::CancelOrderTarget;
+        use crate::tui::ticket::{ConfirmState, PendingAction};
+        let cancels = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::DELETE);
+                then.status(200)
+                    .json_body(serde_json::json!({"status": "success", "data": {"order_id": "1"}}));
+            })
+            .await;
+        let (_, mut terminal, events_tx, mut events_rx, path) = session(name);
+        let client = KiteConnect::builder("test-key")
+            .access_token(kiteconnect::AccessToken::new("tok").unwrap())
+            .base_url(server.base_url())
+            .build()
+            .unwrap();
+        let mut app = App::new(
+            client,
+            events_tx.clone(),
+            marketwatch::State::remote(None, String::new(), None),
+            Pad::default(),
+            false,
+            &crate::tui::settings::Settings::default(),
+        );
+        app.notes_path = Some(path);
+        let targets = (1..=5)
+            .map(|id| CancelOrderTarget {
+                parent_order_id: None,
+                variety: "regular".into(),
+                order_id: id.to_string(),
+            })
+            .collect();
+        app.modals.push(Modal::Confirm(Box::new(ConfirmState::plain(
+            "Cancel 5 orders".into(),
+            vec![("Orders".into(), "5".into())],
+            PendingAction::CancelOrders { targets },
+        ))));
+        key(&events_tx, KeyCode::Char('y'), KeyModifiers::NONE);
+        key(&events_tx, KeyCode::Char('q'), KeyModifiers::NONE);
+        let exit = event_loop(&mut terminal, &mut app, &mut events_rx)
+            .await
+            .expect("loop ends cleanly");
+        assert!(matches!(exit, SessionExit::Quit));
+        (app, events_rx, cancels)
+    }
+
+    async fn finish(
+        app: &mut App,
+        events: &mut mpsc::Receiver<AppEvent>,
+        stop: impl Future<Output = ()>,
+    ) -> (bool, String, Vec<(ToastLevel, String)>) {
+        let (mut out, mut results) = (Vec::new(), Vec::new());
+        let stopped = finish_writes(app, events, &mut out, &mut results, stop).await;
+        (stopped, String::from_utf8(out).unwrap(), results)
+    }
+
+    #[tokio::test]
+    async fn quitting_sends_the_rest_of_a_confirmed_batch_and_prints_the_result() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, mut events, cancels) =
+            quit_after_confirming_five_cancels(&server, "finish-batch").await;
+
+        let (stopped, out, results) =
+            finish(&mut app, &mut events, std::future::pending::<()>()).await;
+
+        cancels.assert_calls_async(5).await;
+        assert!(!stopped);
+        assert_eq!(
+            out,
+            "kite: waiting for Kite to answer your last change; press Ctrl-C to stop waiting\n\
+             kite: 5 orders cancelled: 1, 2, 3, 4, 5\n"
+        );
+        assert_eq!(
+            results,
+            [(
+                ToastLevel::Success,
+                "5 orders cancelled: 1, 2, 3, 4, 5".to_string()
+            )],
+            "the next session shows it again"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_result_that_arrives_just_before_quitting_is_printed() {
+        use crate::tui::data::{DataEvent, OrderReply};
+        let (mut app, mut terminal, events_tx, mut events, _) = session("result-then-quit");
+        for event in [
+            DataEvent::OrderPlaced(Ok(OrderReply {
+                order_id: "151220000000000".into(),
+                switched_to_amo: false,
+                slice_problems: None,
+            })),
+            DataEvent::Orders(Err("offline".into())),
+        ] {
+            events_tx.try_send(AppEvent::Data(event)).unwrap();
+        }
+        key(&events_tx, KeyCode::Char('q'), KeyModifiers::NONE);
+        event_loop(&mut terminal, &mut app, &mut events)
+            .await
+            .expect("loop ends cleanly");
+
+        let (_, out, _) = finish(&mut app, &mut events, std::future::pending::<()>()).await;
+        assert_eq!(out, "kite: order placed: 151220000000000\n");
+    }
+
+    #[tokio::test]
+    async fn stopping_the_wait_says_the_outcome_is_unknown() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, mut events, _) =
+            quit_after_confirming_five_cancels(&server, "stop-waiting").await;
+
+        let (stopped, out, _) = finish(&mut app, &mut events, std::future::ready(())).await;
+        assert!(stopped);
+        assert!(
+            out.ends_with("the outcome of your last change is unknown; check your orders, GTTs, alerts, positions and watchlists\n"),
+            "{out}"
+        );
+    }
+
+    #[tokio::test]
+    async fn quitting_with_nothing_in_flight_prints_nothing() {
+        use crate::tui::data::DataEvent;
+        let (mut app, _, events_tx, mut events, _) = session("nothing-in-flight");
+        events_tx
+            .try_send(AppEvent::Data(DataEvent::Orders(Err("offline".into()))))
+            .unwrap();
+
+        let (_, out, _) = finish(&mut app, &mut events, std::future::pending::<()>()).await;
+        assert_eq!(out, "");
     }
 
     #[tokio::test]

@@ -85,14 +85,10 @@ impl App {
         if self.draws_a_chart() {
             self.ensure_candles(true);
         }
-        let bids = self.pane_on_screen(PaneId::InvestBids);
         if self.reads_the_chain() {
             self.ensure_chain();
         }
-        if bids {
-            self.refresh_bids();
-        }
-
+        self.load_shown_bids();
         let _ = self.ensure_movers();
     }
 

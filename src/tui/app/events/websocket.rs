@@ -20,13 +20,14 @@ impl App {
                 if self.ws_state == WsState::Connecting {
                     self.reconcile_initial_connection();
                 } else if self.ws_state == WsState::Reconnecting {
-                    self.refetch_legs();
+                    self.refetch_charts();
                     self.invalidate_accounts();
                 }
                 self.ws_state = WsState::Connected;
+                self.candles.forget_volume_totals();
                 // Keep the display cache, but require a price from this connection for GTTs.
                 self.stale_ltps = self.ticks.keys().copied().collect();
-                self.circuits_inflight.clear();
+                self.circuit_failures = 0;
                 self.ensure_circuits();
             }
             TickerEvent::Reconnecting { reason, .. } => {
@@ -70,6 +71,7 @@ impl App {
         }
         let wall_epoch = now_epoch();
         let tick_epoch = candle_tick_epoch(&tick, wall_epoch);
+        let vol_cum = tick.volume;
         let cached = match self.ticks.entry(token) {
             Entry::Occupied(mut entry) => {
                 let existing = entry.get_mut();
@@ -93,7 +95,7 @@ impl App {
                 entry.insert(t)
             }
         };
-        let (last_price, vol_cum) = (cached.last_price, cached.volume);
+        let last_price = cached.last_price;
 
         let exchange = self
             .instruments
@@ -147,6 +149,74 @@ impl App {
 mod tests {
     use super::*;
     use crate::tui::app::test_support::test_app;
+
+    #[test]
+    fn live_volume_keeps_the_history_count_and_adds_observed_trades() {
+        use crate::tui::app::test_support::{ltp_tick, master_inst};
+        use crate::tui::candles::SeriesKey;
+        use crate::tui::data::{ChartInterval, test_models::candle_at};
+        use crate::tui::instruments::InstrumentStore;
+        use std::sync::Arc;
+
+        const INFY: u32 = 408_065;
+        let mut app = test_app();
+        app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+            "NSE", "NSE", "INFY", INFY,
+        )])));
+        let five = SeriesKey::new(INFY, ChartInterval::M5);
+        let day = SeriesKey::new(INFY, ChartInterval::Day);
+        let five_bar = candle_at("2026-07-22 10:00:00", 100.0, 100.0, 100.0, 100.0, 120);
+        let time = u32::try_from(five_bar.date.timestamp()).unwrap();
+        app.candles.insert(five, vec![five_bar]);
+        app.candles.insert(
+            day,
+            vec![candle_at("2026-07-22", 100.0, 100.0, 100.0, 100.0, 4_800)],
+        );
+        // A price-only packet must not use cumulative volume cached before
+        // the historical candles were loaded.
+        let mut cached = ltp_tick(INFY, 100.0);
+        cached.volume = Some(4_000);
+        app.ticks.insert(INFY, cached);
+
+        // The daily candle takes the day's total. The other counts from the first.
+        for (index, (volume, traded, day_volume)) in [
+            (None, 0, 4_800),
+            (Some(0), 0, 4_800),
+            (Some(5_000), 0, 5_000),
+            (Some(5_040), 40, 5_040),
+            (Some(5_040), 40, 5_040),
+            (Some(0), 40, 5_040),
+            (Some(5_030), 40, 5_040),
+            (None, 40, 5_040),
+            (Some(5_070), 70, 5_070),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut tick = ltp_tick(INFY, 101.0);
+            tick.last_trade_time = Some(time + u32::try_from(index).unwrap() + 1);
+            tick.volume = volume;
+            app.on_ws(TickerEvent::Ticks(vec![tick]));
+            assert_eq!(app.candles.candles(five).unwrap()[0].volume, 120 + traded);
+            assert_eq!(app.candles.candles(day).unwrap()[0].volume, day_volume);
+            assert_eq!(
+                app.candles.candles(five).unwrap()[0].close.to_bits(),
+                101.0_f64.to_bits()
+            );
+        }
+
+        app.on_ws(TickerEvent::Connected);
+        let mut tick = ltp_tick(INFY, 101.0);
+        tick.last_trade_time = Some(time + 60);
+        tick.volume = Some(8_000);
+        app.on_ws(TickerEvent::Ticks(vec![tick]));
+        assert_eq!(
+            app.candles.candles(five).unwrap()[0].volume,
+            190,
+            "a connection gap may span several candles"
+        );
+        assert_eq!(app.candles.candles(day).unwrap()[0].volume, 8_000);
+    }
 
     #[test]
     fn a_non_auth_fatal_close_refuses_trading_with_its_actual_reason() {

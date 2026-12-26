@@ -1,28 +1,9 @@
 use super::{DataEvent, api_err, send};
 use crate::tui::event::AppEvent;
 use kiteconnect::KiteConnect;
-use kiteconnect::Request;
-use serde_json::Value;
 use std::process::Stdio;
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
-
-const CDSL_AUTHORISATION_BASE: &str =
-    "https://kite.zerodha.com/connect/portfolio/authorise/holdings";
-
-pub fn holding_authorisation_url(response: &Value, api_key: &str) -> Result<String, String> {
-    let request_id = response
-        .get("request_id")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())
-        .ok_or_else(|| "CDSL authorisation response is missing request_id".to_string())?;
-    let mut url = url::Url::parse(CDSL_AUTHORISATION_BASE).expect("valid authorisation URL");
-    url.path_segments_mut()
-        .expect("authorisation URL has a host")
-        .push(api_key)
-        .push(request_id);
-    Ok(url.to_string())
-}
 
 pub fn authorisation_opener(os: &str, url: &str) -> Result<(String, Vec<String>), String> {
     match os {
@@ -87,15 +68,9 @@ pub fn spawn_external_link(tx: mpsc::Sender<AppEvent>, url: String) {
 pub fn spawn_authorise_holdings(client: KiteConnect, tx: mpsc::Sender<AppEvent>) {
     tokio::spawn(async move {
         let handoff = async {
-            let response = client
-                .call(Request::post("/portfolio/holdings/authorise").form(vec![
-                    ("overnight".to_string(), "true".to_string()),
-                    ("transfer_type".to_string(), String::new()),
-                ]))
-                .raw()
+            let url = crate::app_api::portfolio::authorise_holdings(&client)
                 .await
                 .map_err(api_err)?;
-            let url = holding_authorisation_url(&response, client.api_key())?;
             let child = launch_external_link(&url)
                 .map_err(|error| format!("{error}. Open this URL manually: {url}"))?;
             Ok::<_, String>((url, child))
@@ -115,23 +90,7 @@ pub fn spawn_authorise_holdings(client: KiteConnect, tx: mpsc::Sender<AppEvent>)
 
 #[cfg(test)]
 mod tests {
-    use super::{authorisation_opener, holding_authorisation_url};
-
-    #[test]
-    fn cdsl_authorisation_url_uses_the_api_key_and_request_id() {
-        let url = holding_authorisation_url(
-            &serde_json::json!({
-                "request_id": "request-42"
-            }),
-            "test-key",
-        )
-        .expect("request id produces handoff URL");
-        assert_eq!(
-            url,
-            "https://kite.zerodha.com/connect/portfolio/authorise/holdings/test-key/request-42"
-        );
-        assert!(holding_authorisation_url(&serde_json::json!({}), "test-key").is_err());
-    }
+    use super::authorisation_opener;
 
     #[test]
     fn cdsl_authorisation_openers_are_platform_portable() {

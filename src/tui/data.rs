@@ -1,5 +1,6 @@
 use crate::app_api::screener::ScreenerPreset;
 use crate::tui::bids;
+use crate::tui::downloads::ListLoad;
 use crate::tui::event::AppEvent;
 use crate::tui::instruments::{self, InstrumentStore};
 use crate::tui::marketwatch;
@@ -9,6 +10,7 @@ use kiteconnect::{
     Request, Variety,
 };
 use serde_json::Value;
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -147,6 +149,8 @@ impl<K: std::fmt::Display> BatchResult<K> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct OrderReply {
     pub order_id: String,
+    /// Kite was given the order as AMO after it asked for one, not as reviewed.
+    pub switched_to_amo: bool,
     /// Autoslice slices that failed or could not be read, as the CLI words them.
     pub slice_problems: Option<String>,
 }
@@ -163,11 +167,17 @@ pub struct OrderHistoryRequest {
     pub seq: u64,
 }
 
+/// Lower and upper circuit limits by instrument token.
+pub type CircuitLimits = HashMap<u32, (f64, f64)>;
+
+/// The most instruments one quote request takes.
+pub const MAX_QUOTES: usize = 500;
+
 #[derive(Debug)]
 pub enum DataEvent {
     Circuits {
-        token: u32,
-        result: Result<Option<(f64, f64)>, String>,
+        tokens: Vec<u32>,
+        result: Result<CircuitLimits, String>,
     },
     Positions(Result<PositionsData, String>),
     Holdings(Result<Vec<Holding>, String>),
@@ -234,6 +244,29 @@ pub enum DataEvent {
     UpdateAvailable(crate::tui::update::Notice),
 }
 
+impl DataEvent {
+    /// Whether this says what became of a change the user made to the account.
+    pub fn is_write_result(&self) -> bool {
+        matches!(
+            self,
+            Self::OrderPlaced(_)
+                | Self::OrderModified(_)
+                | Self::OrdersCancelled(_)
+                | Self::PositionConverted(_)
+                | Self::GttPlaced(_)
+                | Self::GttModified(_)
+                | Self::GttDeleted(_)
+                | Self::GttsDeleted(_)
+                | Self::AlertStatusSet { .. }
+                | Self::AlertCreated { .. }
+                | Self::AlertModified { .. }
+                | Self::AlertDeleted(_)
+                | Self::AlertsDeleted(_)
+                | Self::Marketwatch(marketwatch::Event::Mutation { .. })
+        )
+    }
+}
+
 pub(crate) fn api_err(err: impl Into<anyhow::Error>) -> String {
     let err = err.into();
     let err = match err.downcast_ref::<kiteconnect::Error>() {
@@ -244,8 +277,7 @@ pub(crate) fn api_err(err: impl Into<anyhow::Error>) -> String {
     };
     let text = crate::app::errors::format_error(&err);
     crate::app::errors::transport_error_summary(&text)
-        .map(str::to_string)
-        .unwrap_or(text)
+        .map_or_else(|| crate::app::errors::plain_links(&text), str::to_string)
 }
 
 pub(crate) fn api_write_err(err: kiteconnect::Error) -> String {
@@ -254,6 +286,8 @@ pub(crate) fn api_write_err(err: kiteconnect::Error) -> String {
         format!(
             "outcome unknown; check the affected order, GTT, alert, position or watchlist before retrying: {detail}"
         )
+    } else if crate::app::errors::needs_cdsl_authorisation(&err) {
+        format!("press `a` on Holdings to authorise: {}", api_err(err))
     } else {
         api_err(err)
     }
@@ -267,26 +301,28 @@ fn response_id(value: &Value, key: &str) -> Option<String> {
     }
 }
 
-pub async fn fetch_circuits(
-    client: &KiteConnect,
-    token: u32,
-) -> Result<Option<(f64, f64)>, String> {
-    let data = client.quote(&[&token.to_string()]).await.map_err(api_err)?;
-    let Some(quote) = data.values().next() else {
-        return Ok(None);
-    };
-    let lower = quote.lower_circuit_limit;
-    let upper = quote.upper_circuit_limit;
-    Ok(match (lower, upper) {
-        (Some(lower), Some(upper)) if lower > 0.0 && upper > 0.0 => Some((lower, upper)),
-        _ => None,
-    })
+/// Reads the limits of every instrument that has them. The rows are read one at
+/// a time, so that one odd row does not lose the limits of the others.
+pub async fn fetch_circuits(client: &KiteConnect, tokens: &[u32]) -> Result<CircuitLimits, String> {
+    let tokens: Vec<_> = tokens.iter().map(u32::to_string).collect();
+    let tokens: Vec<_> = tokens.iter().map(String::as_str).collect();
+    let data = client.quote(&tokens).raw().await.map_err(api_err)?;
+    let quotes = data.as_object().ok_or("bad /quote payload")?;
+    Ok(quotes
+        .values()
+        .filter_map(|quote| {
+            let token = u32::try_from(quote["instrument_token"].as_u64()?).ok()?;
+            let lower = quote["lower_circuit_limit"].as_f64()?;
+            let upper = quote["upper_circuit_limit"].as_f64()?;
+            (lower > 0.0 && upper > 0.0).then_some((token, (lower, upper)))
+        })
+        .collect())
 }
 
-pub fn spawn_fetch_circuits(client: KiteConnect, tx: mpsc::Sender<AppEvent>, token: u32) {
+pub fn spawn_fetch_circuits(client: KiteConnect, tx: mpsc::Sender<AppEvent>, tokens: Vec<u32>) {
     tokio::spawn(async move {
-        let result = fetch_circuits(&client, token).await;
-        send(&tx, DataEvent::Circuits { token, result }).await;
+        let result = fetch_circuits(&client, &tokens).await;
+        send(&tx, DataEvent::Circuits { tokens, result }).await;
     });
 }
 
@@ -651,11 +687,19 @@ pub fn spawn_load_instruments(app_uuid: String, tx: mpsc::Sender<AppEvent>) -> J
     })
 }
 
+/// Sends the session the list that `load` brings.
+pub fn spawn_await_instruments(load: ListLoad, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
+    tokio::spawn(async move {
+        send(&tx, DataEvent::Instruments(load.outcome().await)).await;
+    })
+}
+
+/// Kite's reply, and whether the order was sent again as AMO.
 async fn place_with_amo_fallback(
     client: &KiteConnect,
     variety: Variety,
     params: OrderParams,
-) -> kiteconnect::Result<Value> {
+) -> kiteconnect::Result<(Value, bool)> {
     match client.place_order(variety, params.clone()).raw().await {
         Err(err)
             if variety == Variety::Regular && api_error_has_hint(&err, 400, "switch_to_amo") =>
@@ -664,8 +708,9 @@ async fn place_with_amo_fallback(
                 .place_order(Variety::Amo, params.tag("switch_to_amo"))
                 .raw()
                 .await
+                .map(|value| (value, true))
         }
-        result => result,
+        result => result.map(|value| (value, false)),
     }
 }
 
@@ -679,8 +724,9 @@ pub fn spawn_place_order(
         let result = place_with_amo_fallback(&client, variety, params)
             .await
             .map_err(api_write_err)
-            .map(|value| OrderReply {
+            .map(|(value, switched_to_amo)| OrderReply {
                 order_id: response_id(&value, "order_id").unwrap_or_else(|| "unknown".to_string()),
+                switched_to_amo,
                 slice_problems: crate::app::render::slice_problems(&value),
             });
         send(&tx, DataEvent::OrderPlaced(result)).await;
@@ -1188,6 +1234,27 @@ mod tests {
     }
 
     #[test]
+    fn an_unauthorised_sell_names_the_key_that_authorises_it() {
+        use kiteconnect::error::{ApiError, ErrorKind};
+        let refused = |status| {
+            super::api_write_err(kiteconnect::Error::Api(ApiError::new(
+                ErrorKind::Input,
+                "Authorise at CDSL. [Learn more](https://zrd.sh/cdsl-tpin)",
+                status,
+                None,
+            )))
+        };
+        assert_eq!(
+            refused(428),
+            "press `a` on Holdings to authorise: kite API error InputException (HTTP 428): Authorise at CDSL. Learn more: https://zrd.sh/cdsl-tpin"
+        );
+        assert_eq!(
+            refused(400),
+            "kite API error InputException (HTTP 400): Authorise at CDSL. Learn more: https://zrd.sh/cdsl-tpin"
+        );
+    }
+
+    #[test]
     fn fund_display_name_strips_direct_plan_suffix() {
         assert_eq!(
             fund_display_name("DSP Ultra Short Fund - Direct Plan"),
@@ -1521,6 +1588,7 @@ mod tests {
                     reply,
                     super::OrderReply {
                         order_id: expected.to_string(),
+                        switched_to_amo: false,
                         slice_problems: None,
                     },
                     "{data}"
@@ -1731,7 +1799,7 @@ mod tests {
                 .body(r#"{"status":"success","data":{"order_id":"amo-1"}}"#);
         });
 
-        let order = place_with_amo_fallback(
+        let (order, switched_to_amo) = place_with_amo_fallback(
             &connect_client(&server),
             Variety::Regular,
             OrderParams::new()
@@ -1742,6 +1810,7 @@ mod tests {
         .expect("converted order");
 
         assert_eq!(order["order_id"], "amo-1");
+        assert!(switched_to_amo);
         regular.assert_calls(1);
         amo.assert_calls(1);
     }
@@ -1780,6 +1849,7 @@ mod tests {
                 reply,
                 super::OrderReply {
                     order_id: "1914227164488687616".to_string(),
+                    switched_to_amo: true,
                     slice_problems: Some(
                         "1 of 5 slices failed; Slice 4 failed: Insufficient funds. Required margin is 228365.92 but available margin is 228358.50. (MarginException)"
                             .to_string()
@@ -1853,12 +1923,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn regular_order_does_not_retry_after_transport_failure() {
+    async fn regular_order_does_not_follow_or_retry_a_redirect() {
         let server = MockServer::start();
+        let other = MockServer::start();
+        let followed = other.mock(|when, then| {
+            when.any_request();
+            then.status(200)
+                .header("content-type", "application/json")
+                .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
+        });
         let regular = server.mock(|when, then| {
             when.method(POST).path("/orders/regular");
             then.status(307)
-                .header("location", "http://127.0.0.1:1/orders/regular");
+                .header("location", other.url("/orders/regular"));
         });
         let amo = server.mock(|when, then| {
             when.method(POST).path("/orders/amo");
@@ -1873,9 +1950,38 @@ mod tests {
             OrderParams::new(),
         )
         .await
-        .expect_err("transport failure must propagate");
+        .expect_err("a redirect must be an error");
 
-        assert!(err.to_string().contains("request failed"));
+        assert!(crate::app::errors::write_outcome_unknown(&err), "{err:?}");
+        regular.assert_calls(1);
+        followed.assert_calls(0);
+        amo.assert_calls(0);
+    }
+
+    #[tokio::test]
+    async fn regular_order_does_not_retry_after_transport_failure() {
+        let server = MockServer::start();
+        let regular = server.mock(|when, then| {
+            when.method(POST).path("/orders/regular");
+            then.status(200).delay(Duration::from_secs(2));
+        });
+        let amo = server.mock(|when, then| {
+            when.method(POST).path("/orders/amo");
+            then.status(200)
+                .header("content-type", "application/json")
+                .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
+        });
+        let client = KiteConnect::builder("key")
+            .base_url(server.base_url())
+            .timeout(Duration::from_millis(300))
+            .build()
+            .unwrap();
+
+        let err = place_with_amo_fallback(&client, Variety::Regular, OrderParams::new())
+            .await
+            .expect_err("a timeout must propagate");
+
+        assert!(matches!(err, Error::Transport(_)), "{err:?}");
         regular.assert_calls(1);
         amo.assert_calls(0);
     }

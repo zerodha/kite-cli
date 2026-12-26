@@ -1,4 +1,6 @@
-use crate::app::errors::{MissingSession, error_type, format_error, with_outcome_note};
+use crate::app::errors::{
+    format_error, needs_cdsl_authorisation, needs_login, plain_links, with_outcome_note,
+};
 use crate::instruments::InstrumentStore;
 use crate::positions::{PositionGroup, PositionGrouping, current_year};
 use crate::tui::format;
@@ -461,10 +463,15 @@ impl Doc {
                         }
                     }
                 }
-                Block::Note(prefix, text) => note(err, err_term, prefix, text)?,
+                Block::Note(prefix, text) => {
+                    // Keep stderr notes after stdout when both streams go to the same place.
+                    out.flush()?;
+                    note(err, err_term, prefix, text)?;
+                }
             }
         }
         if !hidden.is_empty() {
+            out.flush()?;
             note(
                 err,
                 err_term,
@@ -579,11 +586,7 @@ pub(crate) fn field(value: &Value, key: &str) -> Cell {
     scalar(&value[key]).into()
 }
 pub(crate) fn price(value: f64, exchange: &str) -> Cell {
-    if matches!(exchange, "CDS" | "BCD") {
-        fixed_decimal(value, 4, false)
-    } else {
-        format::price(value).into()
-    }
+    format::exchange_price(value, exchange).into()
 }
 fn fixed_decimal(value: f64, precision: usize, trim: bool) -> Cell {
     let fixed = format!("{:.precision$}", value.abs());
@@ -630,16 +633,22 @@ pub(crate) fn qty_field(value: &Value, key: &str) -> Cell {
         .map_or_else(|| nullable_price(&value[key], ""), qty)
 }
 pub(crate) fn change(value: f64) -> Cell {
-    if format::price(value) == "0.00" {
-        "0.00".into()
+    price_change(value, "")
+}
+
+pub(crate) fn price_change(value: f64, exchange: &str) -> Cell {
+    let mut cell = price(value, exchange);
+    if matches!(cell.text.as_str(), "0.00" | "0.0000") {
+        return cell;
+    }
+    if value > 0.0 {
+        cell.text.insert(0, '+');
+        cell.tone(Tone::Good)
     } else {
-        Cell::from(format::signed_price(value)).tone(if value > 0.0 {
-            Tone::Good
-        } else {
-            Tone::Bad
-        })
+        cell.tone(Tone::Bad)
     }
 }
+
 pub(crate) fn change_pct(value: f64) -> Cell {
     if value.abs() < 0.005 {
         "0.00%".into()
@@ -781,35 +790,50 @@ pub(crate) fn amounts(value: &Value, doc: &mut Doc) {
     generic(&value, doc);
 }
 
-pub(crate) fn generic(value: &Value, doc: &mut Doc) {
-    if let Some(rows) = value.get("candles").and_then(Value::as_array) {
-        if rows.is_empty() {
-            doc.empty("No candles.");
-            return;
-        }
-        let mut table = Table::new(vec![
-            Col::text("TIME"),
-            Col::decimal("OPEN"),
-            Col::decimal("HIGH"),
-            Col::decimal("LOW"),
-            Col::decimal("CLOSE"),
-            Col::number("VOLUME"),
-            Col::number("OI"),
-        ]);
-        for row in rows {
-            table.row(vec![
-                scalar(&row[0]).into(),
-                nullable_price(&row[1], ""),
-                nullable_price(&row[2], ""),
-                nullable_price(&row[3], ""),
-                nullable_price(&row[4], ""),
-                row[5].as_i64().map_or_else(|| "–".into(), qty),
-                row[6].as_i64().map_or_else(|| "–".into(), qty),
-            ]);
-        }
-        doc.table(table);
+/// The currency exchange an instrument token belongs to, or `""` for any other.
+/// The low byte of a token is its segment.
+fn currency_exchange(instrument_token: u32) -> &'static str {
+    match instrument_token & 0xff {
+        3 => "CDS",
+        6 => "BCD",
+        _ => "",
+    }
+}
+
+pub(crate) fn candles(value: &Value, instrument_token: u32, doc: &mut Doc) {
+    let Some(rows) = value["candles"].as_array() else {
+        generic(value, doc);
+        return;
+    };
+    if rows.is_empty() {
+        doc.empty("No candles.");
         return;
     }
+    let exchange = currency_exchange(instrument_token);
+    let mut table = Table::new(vec![
+        Col::text("TIME"),
+        Col::decimal("OPEN"),
+        Col::decimal("HIGH"),
+        Col::decimal("LOW"),
+        Col::decimal("CLOSE"),
+        Col::number("VOLUME"),
+        Col::number("OI"),
+    ]);
+    for row in rows {
+        table.row(vec![
+            scalar(&row[0]).into(),
+            nullable_price(&row[1], exchange),
+            nullable_price(&row[2], exchange),
+            nullable_price(&row[3], exchange),
+            nullable_price(&row[4], exchange),
+            row[5].as_i64().map_or_else(|| "–".into(), qty),
+            row[6].as_i64().map_or_else(|| "–".into(), qty),
+        ]);
+    }
+    doc.table(table);
+}
+
+pub(crate) fn generic(value: &Value, doc: &mut Doc) {
     if value.as_array().is_some_and(Vec::is_empty) {
         doc.empty("No results.");
         return;
@@ -833,7 +857,7 @@ pub(crate) fn error(error: &anyhow::Error, doc: &mut Doc) {
             error,
             format!(
                 "{} ({}, HTTP {})",
-                kiteconnect::error::sanitize_error(&api.message),
+                plain_links(&kiteconnect::error::sanitize_error(&api.message)),
                 api.kind.as_str(),
                 api.status
             ),
@@ -841,8 +865,14 @@ pub(crate) fn error(error: &anyhow::Error, doc: &mut Doc) {
         _ => format_error(error),
     };
     doc.blocks.push(Block::Note("error", clean(&message)));
-    if error.downcast_ref::<MissingSession>().is_some() || error_type(error) == "TokenException" {
+    if needs_login(error) {
         doc.hint("run `kite auth login` to sign in again");
+    }
+    if error
+        .downcast_ref::<kiteconnect::Error>()
+        .is_some_and(needs_cdsl_authorisation)
+    {
+        doc.hint("run `kite portfolio authorise` to authorise them, then place the order again");
     }
 }
 
@@ -1124,7 +1154,7 @@ pub(crate) fn orders(value: &Value, empty: &str, doc: &mut Doc) {
         let filled = row["filled_quantity"].as_i64();
         let price = if filled.is_some_and(|quantity| quantity > 0) {
             price_field(row, "average_price")
-        } else if s(row, "order_type") == "MARKET" {
+        } else if matches!(s(row, "order_type"), "MARKET" | "SL-M") {
             "MKT".into()
         } else {
             price_field(row, "price")
@@ -1575,11 +1605,7 @@ pub(crate) fn tick_line(
     let symbol = clean(symbol);
     let symbol_text = format::pad_or_clip(&symbol, symbol_width);
     let exchange = symbol.split_once(':').map_or_else(
-        || match tick.instrument_token & 0xff {
-            3 => "CDS",
-            6 => "BCD",
-            _ => "",
-        },
+        || currency_exchange(tick.instrument_token),
         |(exchange, _)| exchange,
     );
     let last = tick
@@ -1589,7 +1615,7 @@ pub(crate) fn tick_line(
         .last_price
         .zip(tick.close)
         .map(|(last, close)| last - close);
-    let change = delta.map_or_else(|| "–".into(), change);
+    let change = delta.map_or_else(|| "–".into(), |value| price_change(value, exchange));
     let percent = delta
         .zip(tick.close)
         .filter(|(_, close)| *close > 0.0)
@@ -1831,6 +1857,26 @@ mod tests {
             String::from_utf8(stdout).unwrap(),
             "05:30:00  NSE:INFY      1,573.15       +5.35    +0.34%     11,75,986    2,56,511    3,60,503\n"
         );
+    }
+
+    #[test]
+    fn currency_tick_changes_keep_segment_precision() {
+        for (token, symbol, last, expected) in [
+            (259, "token=259", 83.0025, "+0.0025"),
+            (262, "token=262", 82.9975, "-0.0025"),
+            (259, "CDS:USDINR", 83.0, "0.0000"),
+            (262, "BCD:USDINR", 83.0125, "+0.0125"),
+            (257, "NSE:INFY", 83.25, "+0.25"),
+        ] {
+            let mut tick = kiteconnect::ticker::Tick::default();
+            tick.instrument_token = token;
+            tick.last_price = Some(last);
+            tick.close = Some(83.0);
+            let mut out = Vec::new();
+            tick_line(&mut out, &tick, symbol, 12, 0, Term::default()).unwrap();
+            let line = String::from_utf8(out).unwrap();
+            assert_eq!(line.split_whitespace().nth(3), Some(expected), "{line}");
+        }
     }
 
     #[test]

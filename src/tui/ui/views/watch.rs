@@ -38,7 +38,10 @@ fn watchlist_title(watch: marketwatch::Watch<'_, '_>) -> String {
         write!(title, " ({}/{})", watch.position() + 1, watch.count())
             .expect("writing to a String");
     }
-    if let Some(pending) = watch.pending() {
+    // A pending change can be another list's.
+    if watch.is_refreshing() {
+        title.push_str(" · refreshing…");
+    } else if let Some(pending) = watch.pending() {
         write!(title, " · {pending}…").expect("writing to a String");
     } else if watch.is_stale() {
         title.push_str(" · stale, r to reload");
@@ -104,7 +107,7 @@ pub fn draw_watch_pane(
             state.hint,
         );
     } else if input.rows.is_empty() {
-        let state = if input.watch.detail().is_loading() {
+        let state = if input.watch.detail().is_loading() || input.watch.is_refreshing() {
             WatchState {
                 tone: ui::MessageTone::Normal,
                 headline: "Loading marketwatch...",
@@ -223,25 +226,39 @@ fn trend_cell(app: &App, token: u32) -> Cell<'static> {
         })
 }
 
-fn watch_columns(ticks: &[Option<&Tick>]) -> [FitCol; 8] {
-    let cells = |text: fn(&Tick) -> Option<String>| {
-        ticks
-            .iter()
-            .map(move |tick| tick.and_then(text).map_or(1, |text| text.len()))
+fn watch_columns(rows: &[WatchItem], ticks: &[Option<&Tick>]) -> [FitCol; 8] {
+    let cells = |text: fn(&Tick, &str) -> Option<String>| {
+        rows.iter().zip(ticks).map(move |(item, tick)| {
+            tick.and_then(|tick| text(tick, &item.exchange))
+                .map_or(1, |text| text.len())
+        })
     };
     let mut cols = WATCH_COLS;
     columns::floor_to_cells(
         &mut cols,
         WATCH_LTP,
-        cells(|t| t.last_price.map(format::price)),
+        cells(|t, exchange| {
+            t.last_price
+                .map(|price| format::exchange_price(price, exchange))
+        }),
     );
     columns::floor_to_cells(
         &mut cols,
         WATCH_CHG,
-        cells(|t| ticks::change(t).map(format::signed_price)),
+        cells(|t, exchange| {
+            ticks::change(t).map(|change| format::signed_exchange_price(change, exchange))
+        }),
     );
-    columns::floor_to_cells(&mut cols, WATCH_HIGH, cells(|t| t.high.map(format::price)));
-    columns::floor_to_cells(&mut cols, WATCH_LOW, cells(|t| t.low.map(format::price)));
+    columns::floor_to_cells(
+        &mut cols,
+        WATCH_HIGH,
+        cells(|t, exchange| t.high.map(|price| format::exchange_price(price, exchange))),
+    );
+    columns::floor_to_cells(
+        &mut cols,
+        WATCH_LOW,
+        cells(|t, exchange| t.low.map(|price| format::exchange_price(price, exchange))),
+    );
     cols
 }
 
@@ -262,7 +279,7 @@ fn draw_watch_table(
         .iter()
         .map(|item| app.tick(item.instrument_token))
         .collect();
-    let mut cols = watch_columns(&ticks);
+    let mut cols = watch_columns(input.rows, &ticks);
     let symbol_w = columns::widest(labels.iter().map(|(label, bell)| {
         format::display_width(label) + usize::from(bell.is_some()) * WATCH_BELL_W as usize
     }));
@@ -345,7 +362,12 @@ fn watch_row(
         None => change_style,
     };
 
-    let fmt = |value: Option<f64>| value.map_or_else(|| ".".into(), format::price);
+    let fmt = |value: Option<f64>| {
+        value.map_or_else(
+            || ".".into(),
+            |value| format::exchange_price(value, &item.exchange),
+        )
+    };
     fit_row(
         fit,
         &[
@@ -359,7 +381,10 @@ fn watch_row(
             },
             &|| {
                 right_styled(
-                    change.map_or_else(|| ".".into(), format::signed_price),
+                    change.map_or_else(
+                        || ".".into(),
+                        |change| format::signed_exchange_price(change, &item.exchange),
+                    ),
                     change_style,
                 )
             },
@@ -445,6 +470,28 @@ mod watch_flash_render_tests {
             .iter()
             .map(ratatui::buffer::Cell::symbol)
             .collect()
+    }
+
+    #[test]
+    fn a_currency_row_keeps_four_decimals() {
+        let mut app = test_app();
+        app.set_watch_for_test(crate::tui::marketwatch::State::test_loaded(vec![
+            WatchItem {
+                tradingsymbol: "USDINR26SEPFUT".into(),
+                exchange: "CDS".into(),
+                instrument_token: 408_065,
+                ..Default::default()
+            },
+        ]));
+        let mut tick = tick(83.1225);
+        tick.high = Some(83.1275);
+        tick.low = Some(83.1075);
+        tick.close = Some(83.1200);
+        app.on_event(AppEvent::Ws(TickerEvent::Ticks(vec![tick])));
+        let text = rendered(&app);
+        for shown in ["83.1225", "+0.0025", "83.1275", "83.1075"] {
+            assert!(text.contains(shown), "{shown}: {text}");
+        }
     }
 
     #[test]

@@ -12,21 +12,67 @@ use crate::tui::data;
 #[cfg(test)]
 use crate::tui::pane_state::ChartBinding;
 use crate::tui::workspace::PaneId;
+use std::time::{Duration, Instant};
 
 impl App {
+    /// Asks for the circuit limits of the open list in one request. The timer
+    /// picks up rows that have to wait.
     pub(in crate::tui::app) fn ensure_circuits(&mut self) {
-        let Some(item) = self.watch_pane.selected(&self.watch) else {
-            return;
-        };
-        let token = item.instrument_token;
-        if item.is_index()
-            || self.circuits.contains_key(&token)
-            || self.circuits_inflight.contains(&token)
+        // Kite allows one quote request a second. After a failure, wait longer each time.
+        let wait = Duration::from_secs(match self.circuit_failures {
+            0 => 1,
+            failures => 2 * 5_u64.pow((failures - 1).min(3)),
+        });
+        if !self.pane_on_screen(PaneId::TradingDepth)
+            || self.circuits_at.is_some_and(|at| at.elapsed() < wait)
         {
             return;
         }
-        self.circuits_inflight.insert(token);
-        data::spawn_fetch_circuits(self.client.clone(), self.events_tx.clone(), token);
+        let mut tokens: Vec<_> = self
+            .watch_pane
+            .rows(&self.watch)
+            .iter()
+            .filter(|row| !row.is_index() && row.instrument_token != 0)
+            .map(|row| row.instrument_token)
+            .filter(|token| {
+                !self.circuits.contains_key(token) && !self.circuits_inflight.contains(token)
+            })
+            .collect();
+        tokens.sort_unstable();
+        tokens.dedup();
+        tokens.truncate(data::MAX_QUOTES);
+        if tokens.is_empty() {
+            return;
+        }
+        self.circuits_at = Some(Instant::now());
+        self.circuits_inflight.extend(&tokens);
+        data::spawn_fetch_circuits(self.client.clone(), self.events_tx.clone(), tokens);
+    }
+
+    pub(in crate::tui::app) fn on_circuits(
+        &mut self,
+        tokens: &[u32],
+        result: Result<data::CircuitLimits, String>,
+    ) {
+        for token in tokens {
+            self.circuits_inflight.remove(token);
+        }
+        match result {
+            Ok(limits) => {
+                self.circuit_failures = 0;
+                // A row the reply left out has no limits. Do not ask for it again.
+                self.circuits.extend(
+                    tokens
+                        .iter()
+                        .map(|token| (*token, limits.get(token).copied())),
+                );
+            }
+            Err(err) => {
+                self.circuit_failures += 1;
+                self.circuits_at = Some(Instant::now());
+                self.handle_data_error(err);
+            }
+        }
     }
 
     #[cfg(test)]
@@ -222,7 +268,7 @@ impl App {
 mod tests {
     use super::super::App;
     use super::super::panes::positions::tests::positions_book_app;
-    use super::super::test_support::{char_key, position};
+    use super::super::test_support::{char_key, mock_app, position};
     use crate::tui::data::DataEvent;
     use crate::tui::event::AppEvent;
     use crate::tui::marketwatch::{State as WatchState, WatchItem};
@@ -230,6 +276,7 @@ mod tests {
     use crate::tui::settings::Settings;
     use crate::tui::workspace::{PaneId, Preset};
     use kiteconnect::KiteConnect;
+    use std::time::{Duration, Instant};
     use tokio::sync::mpsc;
 
     #[test]
@@ -411,6 +458,135 @@ mod tests {
         mock.assert_calls_async(1).await;
     }
 
+    /// A Trading workspace with `count` watch rows, tokens from 1.
+    fn trading_app(server: &httpmock::MockServer, count: u32) -> (App, mpsc::Receiver<AppEvent>) {
+        let (mut app, events_rx) = mock_app(server);
+        for token in 1..=count {
+            app.watch.test_push(WatchItem {
+                exchange: "NSE".into(),
+                tradingsymbol: format!("ROW{token}"),
+                instrument_token: token,
+                ..WatchItem::default()
+            });
+        }
+        app.set_workspace(Preset::Trading);
+        app.focus_pane_for_test(PaneId::TradingWatch);
+        (app, events_rx)
+    }
+
+    #[tokio::test]
+    async fn browsing_a_watchlist_asks_for_circuit_limits_once() {
+        let server = httpmock::MockServer::start_async().await;
+        let mock = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET).path("/quote");
+                then.status(200)
+                    .json_body(serde_json::json!({"status": "success", "data": {}}));
+            })
+            .await;
+        let (mut app, mut events_rx) = trading_app(&server, 20);
+
+        app.sync_subscriptions();
+        for _ in 1..20 {
+            app.move_selection(1);
+        }
+        assert_eq!(app.pane_row(PaneId::TradingWatch), 19);
+
+        drop(app);
+        while events_rx.recv().await.is_some() {}
+        mock.assert_calls_async(1).await;
+    }
+
+    /// Makes the last request or failure `seconds` old.
+    fn let_circuits_wait_pass(app: &mut App, seconds: u64) {
+        app.circuits_at = Some(
+            Instant::now()
+                .checked_sub(Duration::from_secs(seconds))
+                .expect("the clock started earlier"),
+        );
+    }
+
+    async fn deliver_circuits(app: &mut App, events_rx: &mut mpsc::Receiver<AppEvent>) {
+        loop {
+            let event = tokio::time::timeout(Duration::from_secs(5), events_rx.recv())
+                .await
+                .expect("circuit limits arrive within the deadline")
+                .expect("the app holds a sender");
+            if matches!(event, AppEvent::Data(DataEvent::Circuits { .. })) {
+                app.on_event(event);
+                return;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_circuit_limits_are_asked_for_again_and_missing_ones_are_not() {
+        let server = httpmock::MockServer::start_async().await;
+        let busy = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET).path("/quote");
+                then.status(429).json_body(serde_json::json!({
+                    "status": "error",
+                    "message": "Too many requests",
+                    "error_type": "NetworkException",
+                }));
+            })
+            .await;
+        let (mut app, mut events_rx) = trading_app(&server, 3);
+
+        app.sync_subscriptions();
+        deliver_circuits(&mut app, &mut events_rx).await;
+        for (waited, wait) in [(1, 2), (9, 10)] {
+            let_circuits_wait_pass(&mut app, waited);
+            app.move_selection(1);
+            assert!(app.circuits_inflight.is_empty(), "retried after {waited} s");
+            let_circuits_wait_pass(&mut app, wait);
+            app.on_event(AppEvent::Timer);
+            deliver_circuits(&mut app, &mut events_rx).await;
+        }
+        busy.assert_calls_async(3).await;
+        busy.delete_async().await;
+
+        let quotes = server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET).path("/quote");
+                then.status(200).json_body(serde_json::json!({
+                    "status": "success",
+                    "data": {
+                        "1": {"instrument_token": 1, "lower_circuit_limit": 90.0, "upper_circuit_limit": 110.5},
+                        "2": {"instrument_token": 2, "timestamp": null},
+                    },
+                }));
+            })
+            .await;
+        let_circuits_wait_pass(&mut app, 50);
+        app.on_event(AppEvent::Timer);
+        deliver_circuits(&mut app, &mut events_rx).await;
+        assert_eq!(app.circuits.get(&1), Some(&Some((90.0, 110.5))));
+        assert_eq!(app.circuits.get(&2), Some(&None), "a row without limits");
+        assert_eq!(app.circuits.get(&3), Some(&None), "not in the reply");
+
+        let_circuits_wait_pass(&mut app, 60);
+        app.on_event(AppEvent::Timer);
+        assert!(
+            app.circuits_inflight.is_empty(),
+            "nothing is left to ask for"
+        );
+        quotes.assert_calls_async(1).await;
+    }
+
+    #[tokio::test]
+    async fn a_long_list_asks_for_circuit_limits_500_at_a_time() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, _events_rx) = trading_app(&server, 501);
+        app.sync_subscriptions();
+        app.on_event(AppEvent::Timer);
+        assert_eq!(app.circuits_inflight.len(), 500);
+        let_circuits_wait_pass(&mut app, 1);
+        app.on_event(AppEvent::Timer);
+        assert_eq!(app.circuits_inflight.len(), 501);
+    }
+
     #[tokio::test]
     async fn ensure_circuits_marks_inflight_and_dedupes_refetch() {
         let server = httpmock::MockServer::start_async().await;
@@ -446,6 +622,9 @@ mod tests {
             ..WatchItem::default()
         });
         app.ensure_circuits();
+        assert!(app.circuits_inflight.is_empty(), "no depth pane, no limits");
+        app.set_workspace(Preset::Trading);
+        app.ensure_circuits();
         app.ensure_circuits();
         let event = tokio::time::timeout(std::time::Duration::from_secs(5), events_rx.recv())
             .await
@@ -453,6 +632,7 @@ mod tests {
             .unwrap();
         app.on_event(event);
         assert_eq!(app.circuits.get(&408_065), Some(&Some((100.0, 200.0))));
+        let_circuits_wait_pass(&mut app, 1);
         app.ensure_circuits();
 
         drop(app);

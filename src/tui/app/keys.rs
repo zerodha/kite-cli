@@ -1,4 +1,5 @@
-use super::{App, Modal};
+use super::charts::now_epoch;
+use super::{App, Modal, ToastLevel};
 use crate::tui::app::refresh::Resource;
 use crate::tui::data;
 use crate::tui::workspace::PaneId;
@@ -81,8 +82,12 @@ impl App {
         }
 
         if key.code == KeyCode::Char('r') && key.modifiers == KeyModifiers::CONTROL {
-            self.instruments_error = None;
-            data::spawn_load_instruments(self.uuid.clone(), self.events_tx.clone());
+            if self.instrument_reload.start(now_epoch()) {
+                self.instruments_error = None;
+                data::spawn_load_instruments(self.uuid.clone(), self.events_tx.clone());
+            } else {
+                self.toast(ToastLevel::Info, "the instrument list is already loading");
+            }
             return;
         }
         if self.modals.is_empty()
@@ -284,8 +289,7 @@ impl App {
                 } else {
                     1
                 };
-                let section = self.bids_pane.section().cycle(delta);
-                self.bids_pane.set_section(section);
+                self.set_bids_section(self.bids_pane.section().cycle(delta));
             }
 
             KeyCode::Enter

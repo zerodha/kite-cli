@@ -25,6 +25,27 @@ pub async fn handle(rt: &Runtime, command: PortfolioCommands) -> Result<Output> 
         PortfolioCommands::Positions(args) => {
             positions(rt, args.group_by, args.include_groups).await
         }
+        PortfolioCommands::Authorise => {
+            let profile = rt
+                .with_session(|api| api.full_profile().into_future())
+                .await?;
+            anyhow::ensure!(
+                crate::tui::data::profile_requires_holdings_authorisation(&profile),
+                "CDSL authorisation is not required for this account"
+            );
+            let url = rt
+                .with_session(|api| async move {
+                    crate::app_api::portfolio::authorise_holdings(&api).await
+                })
+                .await?;
+            Ok(Output::view(
+                serde_json::json!({ "url": url }),
+                |value, doc| {
+                    doc.line(vec![value["url"].as_str().unwrap_or_default().into()]);
+                    doc.hint("open this link in a browser and enter your CDSL TPIN and OTP there");
+                },
+            ))
+        }
         PortfolioCommands::Auctions => {
             let value = rt
                 .with_session(|api| api.auction_instruments().raw())

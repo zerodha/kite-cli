@@ -46,7 +46,7 @@ Sessions expire every day. A failed `doctor` usually means the user must run `ki
 | Option chain around spot (NFO, BFO) | `kite --json options chain NIFTY [--expiry 2026-12-29] [--strikes 5]` |
 | Today's orders | `kite --json orders list [--status OPEN] [--tradingsymbol INFY]` |
 | One order's history | `kite --json orders get <ORDER_ID>` |
-| Trades | `kite --json orders trades [--order-id <ORDER_ID>]` |
+| Today's trades (Kite's API has none from earlier days) | `kite --json orders trades [--order-id <ORDER_ID>]` |
 | Last price | `kite --json market ltp NSE:INFY NSE:TCS` |
 | OHLC + LTP | `kite --json market ohlc NSE:INFY` |
 | Full quote with depth | `kite --json market quote NSE:INFY` |
@@ -85,6 +85,8 @@ kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY \
 This prints the exact request and sends nothing. With `--json`, the dry run is an object with `"dry_run": true`, `method`, `path` and `body`. Show it to the user. After the user approves, run the identical command with `--confirm`.
 
 Writes that follow this rule: `orders place|modify|cancel`, `portfolio convert`, `gtt place|modify|delete`, `alerts create|modify|enable|disable|delete`, `watchlist create|rename|delete|add|remove`, `request post|put|delete`.
+
+If a sell fails because holdings are not authorised at CDSL, run `kite --json portfolio authorise` and give the user the `url`. They enter the TPIN and OTP in their browser. Never ask for either.
 
 If a confirmed write fails with `"outcome": "unknown"` in its error, Kite may have applied it. Check `kite --json orders list` (or the matching list command) before you retry, so the order is not placed twice.
 

@@ -41,6 +41,7 @@ kite tui --token 408065   # Opens with a temporary watchlist of instrument token
 - **Session expiry:** When your access token expires, the TUI ends the active session and returns to the sign-in screen with your user ID pre-filled. Press `Ctrl-U` on that screen to sign in as a different user. After signing in, the TUI starts a fresh session; it does not renew tokens automatically in the background.
 - **Temporary token mode:** `kite tui --token 408065` (repeat `--token` for multiple instruments) displays those instruments in a temporary, in-memory watchlist. A `--token` session does not read or modify your account's watchlists and does not write to `notes.json`. Theme selections and pane divider positions are still saved to `tui.json`.
 - **Quit:** Press `q` or `Ctrl-C` to exit. Inside the notes editor and search or filter inputs, `q` types the letter `q`; `Ctrl-C` quits from anywhere.
+- **Changes in flight:** If Kite has not answered an order or another change yet, `kite` closes the full-screen view, waits for the answer and prints it. The rest of a batch, such as several cancels, is still sent. Press `Ctrl-C` to stop waiting; the outcome is then unknown, so check your account.
 
 Bracketed paste inserts text into the focused field. Single-line fields accept only the first line and never treat a pasted newline as confirmation. Pasting on a review screen is ignored. AltGr characters are accepted as text, and `Ctrl-H` acts as `Backspace`.
 
@@ -64,7 +65,7 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 
 - **Header:** Displays one tab per workspace followed by a status strip:
   - **WebSocket state:** `● live`, `◌ connecting`, `◌ reconnecting`, `○ offline`, or `○ auth expired`.
-  - **Session indicators:** Session uptime, IST clock, market phase (`pre-open`, `open`, `F&O open` from 15:30 to 15:45, when NSE and BSE have closed but NFO and BFO still trade, or `closed`), and available equity margin.
+  - **Session indicators:** Session uptime, IST clock, market phase (`pre-open`, `open`, `F&O open` from 15:30 to 15:45, when NSE and BSE have closed but NFO and BFO still trade, or `closed`, also on NSE and BSE trading holidays), and available equity margin.
   - **Update notice:** `update vX.Y.Z` when a newer `kite` release exists (see [Update notice](#update-notice)).
   - **Responsive truncation:** When the terminal width is narrow, the status strip drops the clock and market phase first, then available funds, and then uptime. Workspace tabs drop their number keys first, then the `kite` mark, without truncating workspace names—all tabs fit at 80 columns. Below 80 columns, the header keeps the active tab and as many adjacent tabs as fit, displaying `‹` or `›` on sides with hidden tabs.
 - **Main area:** Displays the panes of the active workspace.
@@ -92,7 +93,7 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 - **Refresh data:** Press `r` to refresh the focused pane from Kite (on the Alerts pane, `r` toggles the selected alert and `R` refreshes).
 - **Help overlay:** Press `?` to view all keyboard shortcuts for the focused pane. Scroll with `j`/`k`, `PageUp`/`PageDown`, and `g`/`G`. Close with `?`, `q`, or `Esc`.
 - **Funds modal:** Press `F` to open the full equity and commodity margin breakdown (`available` and `utilised` figures behind the header's summary number).
-- **Event log:** Press `Ctrl-L` to inspect the session's message history (newest first), including messages that have left the bottom bar. Scroll the list with `j`/`k`/`g`/`G` and scroll the selected message's detail with `PgUp`/`PgDn`. Close with `Ctrl-L` or `Esc`.
+- **Event log:** Press `Ctrl-L` to inspect the session's message history (newest first), including messages that have left the bottom bar. A message about a failed order, GTT, alert, conversion or watchlist change stays in the bar until you press a key or click, for at least 5 seconds. Background messages, such as a failed refresh, go only to the log until then. Scroll the list with `j`/`k`/`g`/`G` and scroll the selected message's detail with `PgUp`/`PgDn`. Close with `Ctrl-L` or `Esc`.
 - **Theme picker:** Press `T` to preview and switch colour themes. See [Themes](#themes).
 
 **Mouse support:** Click workspace tabs, table rows, column headers (to sort by that column), section labels, option-chain legs, modal list rows, form fields, or positions inside an open note (to place the cursor). Click any key hint in the bottom bar to trigger that shortcut. Drag pane borders to resize splits, and use the scroll wheel to scroll the list or panel under the pointer one row per notch.
@@ -221,7 +222,7 @@ Builds a call/put strike ladder for a single underlying and expiry using the cac
 ### Orders: Orders, GTT, Alerts
 
 - **Orders:** All of today's orders, including completed, cancelled, and rejected ones, with the same shortcuts and batch cancellation controls as the Trading workspace's Open orders pane. Open orders are sorted ahead of completed orders at the same timestamp.
-- **GTT:** Lists all Good Till Triggered rules on your account. Press `m` on an `active` trigger to modify it in the GTT ticket. Press `x` to delete the selected trigger after confirmation. Press `Space` to mark triggers or `Ctrl-A` to mark all of them, then press `x` to review and delete the marked batch. A checkbox column appears once a trigger is marked. Kite deletes one trigger per request, so the batch goes one by one and the message names any trigger that failed. Press `S` to cycle the sort order. The pane refreshes after you change a trigger and every minute while it is on screen, which also shows changes made elsewhere. New GTT triggers are created with `g` from the Watch or Holdings panes.
+- **GTT:** Lists all Good Till Triggered rules on your account. `LTP` is the live price of an `active` trigger, or `.` until one arrives. Press `m` on an `active` trigger to modify it in the GTT ticket. Press `x` to delete the selected trigger after confirmation. Press `Space` to mark triggers or `Ctrl-A` to mark all of them, then press `x` to review and delete the marked batch. A checkbox column appears once a trigger is marked. Kite deletes one trigger per request, so the batch goes one by one and the message names any trigger that failed. Press `S` to cycle the sort order. The pane refreshes after you change a trigger and every minute while it is on screen, which also shows changes made elsewhere. New GTT triggers are created with `g` from the Watch or Holdings panes.
 - **Alerts:** Lists all server-side price alerts on your Kite account: name, symbol, condition, status, disable reason (if disabled by Kite), trigger count, alert type (`SIMPLE` or `ATO n` for an Alert-to-Order with `n` basket items), and creation date. Selecting an `ATO` alert displays its basket of orders in a sub-panel below the table. Press `Space` to mark alerts or `Ctrl-A` to mark all of them, then press `d` to review and delete the marked alerts in one request. A checkbox column appears once an alert is marked. See [Price alerts](#price-alerts).
 
 ### IPO & Bids
@@ -251,7 +252,7 @@ Watchlists in the TUI are your live Kite account watchlists—the exact same lis
   - **Reorder (`J`/`K`):** Moves the row immediately on screen and dispatches the update in the background. If you press `J` or `K` again while a reorder request is already in flight, the row continues moving smoothly on screen and a single follow-up request syncs the final order. If the server rejects the reorder, the list reverts to the server's order while keeping your cursor on the moved instrument.
 - **Watchlist groups:** A watchlist with more than one group shows each group's name and size above its instruments, in the same order as Kite Web. Empty groups are left out. A new instrument joins the group of the selected row, and `J`/`K` moves an instrument within its group. Create, rename and delete groups on Kite Web.
 - **Curated lists:** Kite's built-in curated watchlists are marked `read-only` in the pane title and reject all edits.
-- **Error and staleness handling:** The pane explicitly indicates whether it is loading, failed (`r` to retry), on an account with zero watchlists, or viewing an empty list. If a background refresh fails after a watchlist has already loaded, existing rows stay on screen marked `stale`, and edits are blocked until a fresh read succeeds.
+- **Error and staleness handling:** The pane explicitly indicates whether it is loading, failed (`r` to retry), on an account with zero watchlists, or viewing an empty list. A list you opened earlier in the session shows its rows at once, marked `refreshing…`, and edits are blocked until the current copy loads. If a background refresh fails after a watchlist has already loaded, existing rows stay on screen marked `stale`, and edits are blocked until a fresh read succeeds.
 - **Persistence:** `tui.json` remembers the last open watchlist per user ID, falling back to the first watchlist if the saved list no longer exists.
 
 ---
@@ -260,7 +261,7 @@ Watchlists in the TUI are your live Kite account watchlists—the exact same lis
 
 Press `/` on the Watch or Option Chain pane to open the instrument search modal. Search performs a fuzzy character-order match against both trading symbols and company/contract names in the local instrument cache, ranking exact prefix matches first. Prefix your query with an exchange (such as `NSE:`) to filter by exchange. Press `Enter` to add the selected instrument to the active watchlist (or load its option chain in the Option Chain workspace).
 
-If the instrument master fails to load, the search modal displays the error and remains open; press `Ctrl-R` to retry downloading the master. New and modified orders, GTT triggers, and ATO basket items also need the exact tick and lot sizes from the instrument master. Their forms do not open until it has loaded, or for an instrument it does not list.
+If the instrument master fails to load, the search modal displays the error and remains open. The TUI tries again after 5 seconds, 30 seconds, 2 minutes, then every 5 minutes until it succeeds; press `Ctrl-R` to retry at once. New and modified orders, GTT triggers, and ATO basket items also need the exact tick and lot sizes from the instrument master. Their forms do not open until it has loaded, or for an instrument it does not list.
 
 The instrument master is cached locally at `~/.cache/kite/instruments.json` (see [Market data — The cache](market-data.md#the-cache)). The TUI loads it asynchronously in the background, downloads it again when the file is older than the most recent 07:00 IST daily publication, and does the same at 07:00 IST if it is open then.
 
@@ -297,7 +298,7 @@ Pressing `b` (buy) or `s` (sell) on an instrument row opens the order ticket mod
 - **Market protection.** New MARKET and SL-M orders use automatic protection. Select **CAS** on a regular NSE or BSE MARKET ticket to omit protection during the closing auction. [Closing auction API rules](https://kite.trade/forum/discussion/16440/closing-auction-session-cas-revised-timings-and-api-changes)
 - **Modify mode:** Pressing `m` on an open order opens the ticket with only `Qty`, `Type`, `Price`, and `Trigger` editable. `Product` and `Validity` are shown dimmed and read-only because Kite does not permit changing them on an open order. Changing the type to `MARKET` or `SL-M` adds automatic market protection, with the same **CAS** choice as a new order. An order that keeps its type keeps the protection it has.
 - **Review and confirmation:** Pressing `Enter` on the ticket **never sends the order immediately**. It opens a review screen displaying the exact order parameters alongside a live margin and brokerage/charges preview fetched from Kite. Press `y` (or `Enter` on the confirm button) to transmit the order, or `Esc` to return to the ticket.
-- **Result feedback:** When Kite accepts the order, the TUI displays the new order ID in the message bar. If Kite rejects the request, the TUI displays Kite's rejection reason.
+- **Result feedback:** When Kite accepts the order, the TUI displays the new order ID in the message bar. If Kite rejects the request, the TUI displays Kite's rejection reason. When Kite answers that a `regular` order must be an after-market order, the TUI sends it again as AMO and says `order placed as AMO`.
 
 ---
 
@@ -691,7 +692,7 @@ The following actions open a confirmation modal showing the exact parameters or 
 - **Expired authentication:** If Kite rejects your access token, the header shows `○ auth expired`, trading shortcuts display ``auth expired, run `kite auth login` ``, and the active session terminates cleanly back to the sign-in screen. While an order request is in flight, trading keys wait for it to finish before initiating another order action.
 - **Network drops:** On transient network failures, the TUI keeps the last known data on screen, displays an error toast, and retries automatically. The WebSocket ticker reconnects with exponential backoff up to 30 seconds. Empty panes explain why data is unavailable and show the key to retry.
 - **Credential privacy:** The TUI never displays passwords or access tokens on screen or in logs.
-- **Write timeouts:** Because a timed-out order, GTT, or conversion write has an uncertain server outcome, the TUI **never retries it automatically**. Instead, it refreshes the affected book from Kite and prompts you to inspect your orders/positions before retrying manually.
+- **Unknown write outcomes:** Kite may have applied an order, GTT, conversion, alert or watchlist change that times out, loses its connection, or gets a 5xx or unreadable response. The TUI says that the outcome is unknown and **never sends the change again**. Check the affected book before you retry.
 
 ---
 

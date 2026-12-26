@@ -31,15 +31,28 @@ pub struct CacheInfo {
 /// # Errors
 /// Returns an error if no usable cache can be loaded and downloading or parsing fails.
 pub async fn load(app_uuid: &str) -> Result<InstrumentStore, String> {
-    if let Some(path) = cache_path()
-        && cache_is_fresh(&path)
-        && let Ok(store) = load_cached(&path).await
+    load_from(
+        &format!("{BASE_URL}{INSTRUMENTS_JSON_PATH}"),
+        cache_path().as_deref(),
+        app_uuid,
+    )
+    .await
+}
+
+pub(crate) async fn load_from(
+    url: &str,
+    path: Option<&Path>,
+    app_uuid: &str,
+) -> Result<InstrumentStore, String> {
+    if let Some(path) = path
+        && cache_is_fresh(path)
+        && let Ok(store) = load_cached(path).await
         && !store.is_empty()
     {
         return Ok(store);
     }
 
-    refresh(app_uuid).await
+    refresh_from(url, path, &download_client(app_uuid)?).await
 }
 
 /// Download and parse the master, publishing the cache only after parsing succeeds.
@@ -64,34 +77,26 @@ async fn refresh_from(
     let Some(path) = path else {
         return parse_json_store(download_bytes(url, client).await?).await;
     };
-    let Ok((temp_path, file)) = open_download_temp(path).await else {
+    let Ok((temp, file)) = open_download_temp(path).await else {
         return parse_json_store(download_bytes(url, client).await?).await;
     };
     if let Err(err) = download_to_file(url, file, client).await {
-        let _ = tokio::fs::remove_file(&temp_path).await;
+        drop(temp);
         return match err {
             DownloadError::Download(message) => Err(message),
             DownloadError::CacheWrite => parse_json_store(download_bytes(url, client).await?).await,
         };
     }
-    let parsed = {
-        let temp_path = temp_path.clone();
+    let (mut store, file) = {
+        let temp_path = temp.0.clone();
         blocking(move || {
             let file = open_master(&temp_path)?;
             steady(&file, || read_json_store(&file))
                 .map(|(store, source)| (store, source.map(|_| file)))
         })
-        .await
+        .await?
     };
-    let (mut store, file) = match parsed {
-        Ok(parsed) => parsed,
-        Err(err) => {
-            let _ = tokio::fs::remove_file(&temp_path).await;
-            return Err(err);
-        }
-    };
-    if tokio::fs::rename(&temp_path, path).await.is_err() {
-        let _ = tokio::fs::remove_file(&temp_path).await;
+    if tokio::fs::rename(&temp.0, path).await.is_err() {
         return Ok(store);
     }
     let path = path.to_path_buf();
@@ -103,8 +108,18 @@ async fn refresh_from(
     .await
 }
 
+/// Removes the file when dropped, so a cancelled download leaves nothing behind.
+/// After the rename there is no file at this path, and its name is not used again.
+struct DownloadTemp(PathBuf);
+
+impl Drop for DownloadTemp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Create an exclusive sibling so concurrent downloads own separate files.
-async fn open_download_temp(path: &Path) -> Result<(PathBuf, tokio::fs::File), String> {
+async fn open_download_temp(path: &Path) -> Result<(DownloadTemp, tokio::fs::File), String> {
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent)
             .await
@@ -114,13 +129,9 @@ async fn open_download_temp(path: &Path) -> Result<(PathBuf, tokio::fs::File), S
         let sequence = DOWNLOAD_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let temp_path =
             path.with_extension(format!("json.{}.{sequence}.download", std::process::id()));
-        match tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)
-            .await
-        {
-            Ok(file) => return Ok((temp_path, file)),
+        // Not awaited: a cancelled open could still create the file afterwards.
+        match File::create_new(&temp_path) {
+            Ok(file) => return Ok((DownloadTemp(temp_path), file.into())),
             Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(err) => return Err(format!("failed to write {}: {err}", temp_path.display())),
         }
@@ -368,6 +379,7 @@ async fn download_to_file(
 ) -> Result<(), DownloadError> {
     use tokio::io::AsyncWriteExt;
 
+    let requested = SystemTime::now();
     // Each write to a Tokio file goes to another thread, and chunks are small.
     let mut file = tokio::io::BufWriter::with_capacity(1 << 20, file);
     let mut response = download_response(url, client)
@@ -383,6 +395,9 @@ async fn download_to_file(
             .map_err(|_| DownloadError::CacheWrite)?;
     }
     file.flush().await.map_err(|_| DownloadError::CacheWrite)?;
+    // A list requested before a publication and saved after it is the old one, so date
+    // it by the request. If that fails, the list still works.
+    let _ = file.into_inner().into_std().await.set_modified(requested);
     Ok(())
 }
 
@@ -844,6 +859,59 @@ mod tests {
             "only the master and its table remain"
         );
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    /// A list requested before 07:00 and saved after it is not the new one.
+    #[tokio::test]
+    async fn a_download_is_dated_by_its_request() {
+        const DELAY: Duration = Duration::from_millis(1500);
+        let server = httpmock::MockServer::start_async().await;
+        server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET).path("/instruments.json");
+                then.delay(DELAY).status(200).body(ROWS[0]);
+            })
+            .await;
+        let path = test_cache_path();
+        let client = super::download_client("5b697354-64d2-49c4-a080-6b25475555e3").unwrap();
+        super::refresh_from(&server.url("/instruments.json"), Some(&path), &client)
+            .await
+            .unwrap();
+
+        let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(modified.elapsed().unwrap() >= DELAY);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_dropped_download_leaves_no_file() {
+        let server = httpmock::MockServer::start_async().await;
+        server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET).path("/instruments.json");
+                then.delay(Duration::from_secs(5)).status(200).body(ROWS[0]);
+            })
+            .await;
+        let path = test_cache_path();
+        let directory = path.parent().unwrap();
+        let files = || std::fs::read_dir(directory).map_or(0, Iterator::count);
+        let url = server.url("/instruments.json");
+        let client = super::download_client("5b697354-64d2-49c4-a080-6b25475555e3").unwrap();
+        {
+            let download = super::refresh_from(&url, Some(&path), &client);
+            let temp_file_opened = async {
+                while files() == 0 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::select! {
+                _ = download => panic!("the reply is delayed"),
+                () = temp_file_opened => {}
+            }
+        }
+
+        assert_eq!(files(), 0);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[tokio::test]

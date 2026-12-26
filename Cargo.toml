@@ -17,7 +17,7 @@ proptest = "1.11.0"
 
 [package]
 name = "kite"
-version = "0.2.11"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
 publish = false
@@ -28,7 +28,7 @@ repository = "https://github.com/zerodha/kite-cli"
 workspace = true
 
 [dependencies]
-kiteconnect = "1.0.0"
+kiteconnect = "1.0.2"
 anyhow.workspace = true
 clap = { version = "4.6.6", features = ["derive"] }
 crossterm = { version = "0.29.0", features = ["event-stream"] }

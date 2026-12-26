@@ -12,18 +12,17 @@ impl App {
         match result {
             Ok(OrderReply {
                 order_id,
-                slice_problems: None,
+                switched_to_amo,
+                slice_problems,
             }) => {
-                self.toast(ToastLevel::Success, format!("order {verb}: {order_id}"));
-            }
-            Ok(OrderReply {
-                order_id,
-                slice_problems: Some(problems),
-            }) => {
-                self.toast(
-                    ToastLevel::Error,
-                    format!("order {verb}: {order_id}, {problems}"),
-                );
+                let amo = if switched_to_amo { " as AMO" } else { "" };
+                let placed = format!("order {verb}{amo}: {order_id}");
+                match slice_problems {
+                    None => self.toast(ToastLevel::Success, placed),
+                    Some(problems) => {
+                        self.toast(ToastLevel::Error, format!("{placed}, {problems}"));
+                    }
+                }
             }
             Err(err) => {
                 self.toast(

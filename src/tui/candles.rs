@@ -6,7 +6,7 @@ pub const MAX_CANDLES: usize = 1000;
 
 // Even a zero-latency history service should see at most three starts per second.
 const HISTORY_GAP: Duration = Duration::from_millis(400);
-const DEBOUNCE: Duration = Duration::from_millis(300);
+pub const DEBOUNCE: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SeriesKey {
@@ -30,7 +30,31 @@ pub enum Roll {
 struct Series {
     candles: Vec<Candle>,
     generation: u64,
-    vol_base: Option<u64>,
+    /// The day's volume at the last tick, which an intraday candle counts from.
+    last_volume: Option<u64>,
+}
+
+impl Series {
+    /// Adds what traded since the last tick to the current candle. `total` is
+    /// the day's volume, so a daily candle takes it as it is.
+    fn count_volume(&mut self, interval: ChartInterval, total: Option<u64>) {
+        let Some(candle) = self.candles.last_mut() else {
+            return;
+        };
+        let Some(total) = total.filter(|&total| total > 0) else {
+            return;
+        };
+        if interval == ChartInterval::Day {
+            candle.volume = candle.volume.max(total);
+            return;
+        }
+        // The first total only sets where to count from, as loaded candles have
+        // their volume already. One below the last is stale and moves nothing.
+        let last = self.last_volume.get_or_insert(total);
+        let traded = total.saturating_sub(*last);
+        candle.volume = candle.volume.saturating_add(traded);
+        *last += traded;
+    }
 }
 
 #[derive(Default)]
@@ -68,7 +92,7 @@ impl CandleStore {
             Series {
                 candles,
                 generation,
-                vol_base: None,
+                last_volume: None,
             },
         );
     }
@@ -101,6 +125,14 @@ impl CandleStore {
         });
     }
 
+    /// Starts counting volume afresh after a connection gap. The next total
+    /// covers trades of every candle in the gap, so no one candle can take it.
+    pub fn forget_volume_totals(&mut self) {
+        for series in self.series.values_mut() {
+            series.last_volume = None;
+        }
+    }
+
     pub fn fold_tick(
         &mut self,
         token: u32,
@@ -123,25 +155,31 @@ impl CandleStore {
                             ts - u64::try_from(last.date.timestamp())
                                 .expect("live candle timestamp is nonnegative"),
                         );
+                    if date.date_naive() != last.date.date_naive() {
+                        // The day's total starts again from 0.
+                        series.last_volume = series.last_volume.map(|_| 0);
+                    }
                     series.candles.push(Candle::new(date, price));
+                    if vol_cum.is_none() {
+                        // Price-only ticks since the chart closed. The next
+                        // total also covers candles before this one.
+                        series.last_volume = None;
+                    }
+                    series.count_volume(key.interval, vol_cum);
                     if series.candles.len() > MAX_CANDLES {
                         let excess = series.candles.len() - MAX_CANDLES;
                         series.candles.drain(0..excess);
                     }
-                    series.vol_base = vol_cum;
                     series.generation = series.generation.wrapping_add(1);
                     touched = true;
                 }
                 Roll::Extend => {
-                    let base = series.vol_base;
                     if let Some(last) = series.candles.last_mut() {
                         last.close = price;
                         last.high = last.high.max(price);
                         last.low = last.low.min(price);
-                        if let (Some(base), Some(v)) = (base, vol_cum) {
-                            last.volume = v.saturating_sub(base);
-                        }
                     }
+                    series.count_volume(key.interval, vol_cum);
                     series.generation = series.generation.wrapping_add(1);
                     touched = true;
                 }
@@ -320,7 +358,7 @@ mod tests {
             .unwrap();
         assert_eq!(five.len(), 2, "the five-minute series opened a bucket");
         assert_eq!(five[1].close.to_bits(), 105.0_f64.to_bits());
-        assert_eq!(five[1].volume, 0, "a fresh bucket accrues from zero");
+        assert_eq!(five[1].volume, 0, "nothing says how much of 500 is new");
 
         let day = store
             .candles(SeriesKey::new(INFY, ChartInterval::Day))
@@ -328,6 +366,88 @@ mod tests {
         assert_eq!(day.len(), 1, "the daily series extended its bar");
         assert_eq!(day[0].close.to_bits(), 105.0_f64.to_bits());
         assert_eq!(day[0].high.to_bits(), 105.0_f64.to_bits());
+    }
+
+    /// Folds one tick and returns the volume of the current candle.
+    fn fold(
+        store: &mut CandleStore,
+        interval: ChartInterval,
+        total: impl Into<Option<u64>>,
+        roll: &Roll,
+    ) -> u64 {
+        let total = total.into();
+        store.fold_tick(INFY, 105.0, total, |key, _| {
+            if key == interval {
+                roll.clone()
+            } else {
+                Roll::Skip
+            }
+        });
+        let candles = store.candles(SeriesKey::new(INFY, interval)).unwrap();
+        candles.last().unwrap().volume
+    }
+
+    const NEXT_BAR: u64 = 1_784_694_900;
+    const NEXT_DAY: u64 = 1_784_778_300;
+
+    #[test]
+    fn a_new_intraday_candle_counts_the_trade_that_opens_it() {
+        for (opening, volume) in [
+            (5_070, 30),
+            // Neither a zero nor a stale total moves the count.
+            (0, 0),
+            (5_030, 0),
+        ] {
+            let mut store = stocked();
+            let mut fold = |total, roll: Roll| fold(&mut store, ChartInterval::M5, total, &roll);
+            assert_eq!(fold(5_000, Roll::Extend), 0, "loaded volume is kept");
+            assert_eq!(fold(5_040, Roll::Extend), 40);
+            assert_eq!(fold(opening, Roll::Open(NEXT_BAR)), volume);
+            assert_eq!(fold(5_080, Roll::Extend), 40, "opened by {opening}");
+        }
+    }
+
+    #[test]
+    fn the_first_candle_of_a_day_counts_all_of_it() {
+        for opening in [30, 0] {
+            let mut store = stocked();
+            let mut fold = |total, roll: Roll| fold(&mut store, ChartInterval::M5, total, &roll);
+            fold(50_000, Roll::Extend);
+            assert_eq!(fold(opening, Roll::Open(NEXT_DAY)), opening);
+            assert_eq!(fold(45, Roll::Extend), 45);
+        }
+    }
+
+    #[test]
+    fn a_daily_candle_shows_the_total_of_its_day() {
+        let mut store = stocked();
+        let mut fold = |total, roll: Roll| fold(&mut store, ChartInterval::Day, total, &roll);
+        assert_eq!(fold(5_000, Roll::Extend), 5_000);
+        assert_eq!(fold(4_990, Roll::Extend), 5_000, "stale");
+        assert_eq!(fold(0, Roll::Open(NEXT_DAY)), 0);
+        assert_eq!(fold(45, Roll::Extend), 45);
+    }
+
+    #[test]
+    fn trades_while_only_prices_arrive_go_to_no_later_candle() {
+        let mut store = stocked();
+        let mut fold = |total: Option<u64>, roll| fold(&mut store, ChartInterval::M5, total, &roll);
+        assert_eq!(fold(Some(5_000), Roll::Extend), 0);
+        assert_eq!(fold(None, Roll::Extend), 0);
+        assert_eq!(fold(Some(5_040), Roll::Extend), 40, "same candle");
+        assert_eq!(fold(None, Roll::Open(NEXT_BAR)), 0);
+        assert_eq!(fold(Some(8_000), Roll::Extend), 0);
+        assert_eq!(fold(Some(8_010), Roll::Extend), 10);
+    }
+
+    #[test]
+    fn trades_during_a_connection_gap_go_to_no_single_candle() {
+        let mut store = stocked();
+        fold(&mut store, ChartInterval::M5, 5_000, &Roll::Extend);
+        store.forget_volume_totals();
+        let mut fold = |total, roll: Roll| fold(&mut store, ChartInterval::M5, total, &roll);
+        assert_eq!(fold(8_000, Roll::Open(NEXT_BAR)), 0);
+        assert_eq!(fold(8_010, Roll::Extend), 10);
     }
 
     #[test]

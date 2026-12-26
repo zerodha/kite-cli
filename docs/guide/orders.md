@@ -103,6 +103,8 @@ Rejected orders
 - `kite orders trades` — Lists all executed fills for today.
 - `kite orders trades --order-id <order_id>` — Lists executed fills for a specific order.
 
+Kite's API returns only today's orders and trades. For earlier days, download the tradebook as CSV or XLSX from [Console](https://support.zerodha.com/category/console/reports/articles/where-can-i-see-all-the-trades-i-ve-taken-for-a-particular-period), under **Reports → Tradebook**. One download covers up to 365 days.
+
 ## Place an order
 
 Required flags: `--exchange`, `--tradingsymbol`, `--transaction-type`, `--order-type`, `--quantity`, and `--product`.
@@ -120,11 +122,13 @@ Required flags: `--exchange`, `--tradingsymbol`, `--transaction-type`, `--order-
 
 **Parameter validation rules:**
 - Prices must be finite and non-negative.
+- NFO and BFO do not support [disclosed quantity](https://support.zerodha.com/category/trading-and-markets/general-kite/others-kite/articles/what-is-disclosed-quantity-feature-and-how-to-use-it). Omit `--disclosed-quantity` or set it to `0` on these exchanges.
 - `--quantity` must be a positive integer.
+- `--disclosed-quantity` cannot be more than `--quantity`. On `orders modify` it is checked only when `--quantity` is passed too.
 - `LIMIT` and `SL` orders need a positive `--price`. `SL` and `SL-M` orders need a positive `--trigger-price`.
 - An `SL` order's `--trigger-price` cannot be higher than its `--price` on a `BUY`, or lower than it on a `SELL`, because Kite rejects it. The TUI order ticket refuses the same orders, including an open order modified into `SL`.
 - Iceberg legs (`--iceberg-legs`) must be between `2` and `50`. `--variety iceberg` needs `--iceberg-legs`, and the iceberg flags need `--variety iceberg`. Without `--iceberg-quantity`, the CLI sends what Kite web does: the quantity split across the legs, rounded up to whole lots of the instrument.
-- `--validity TTL` needs `--validity-ttl`, and `--validity-ttl` needs `--validity TTL`.
+- `--validity TTL` needs `--validity-ttl`, and `--validity-ttl` needs `--validity TTL`, on `orders modify` too.
 - `--variety auction` needs `--auction-number`.
 - For `MARKET` and `SL-M` orders, use `--market-protection -1` for automatic protection or specify `1` to `100` percent. [Market protection](https://kite.trade/docs/connect/v3/orders/#market-protection)
 - For a regular NSE or BSE `MARKET` order in the closing auction, use `--market-protection 0` to omit protection. Kite checks the instrument and order entry window. [Closing auction API rules](https://kite.trade/forum/discussion/16440/closing-auction-session-cas-revised-timings-and-api-changes)
@@ -184,6 +188,12 @@ hint: check its status with `kite orders get 151220000000000`
   error: Insufficient funds. Required margin is 95417.84 but available margin is 74251.80. (InputException, HTTP 400)
   ```
   `kite` never automatically retries a rejected write. An order rejected asynchronously by the exchange after submission appears as `REJECTED` in `kite orders list` with its rejection reason.
+- **Holdings not authorised at CDSL** — Accounts without a DDPI or POA must authorise holdings with a CDSL TPIN and OTP before selling them. Kite refuses the order until then:
+  ```text
+  error: 10 shares need to be authorised at CDSL (your demat depository) to sell. Authorise shares and place a fresh sell order. Learn more: https://zrd.sh/cdsl-tpin (InputException, HTTP 428)
+  hint: run `kite portfolio authorise` to authorise them, then place the order again
+  ```
+  The TPIN and OTP are entered in your browser, never in `kite`. See [Authorise holdings for a sell](portfolio.md#authorise-holdings-for-a-sell).
 - **Writes with an unknown outcome** — When a confirmed write (`--confirm`) loses its connection, times out, gets a response `kite` cannot read, or fails with a 5xx, its outcome is **unknown**: Kite may have passed the request to the OMS before the failure. With `--json`, the error has `"outcome": "unknown"`. Always inspect `kite orders list`, `kite gtt list`, or `kite portfolio positions` before retrying.
 - **Missing required flags** — Flag validation runs locally before any network request. Missing or invalid arguments print a usage error on `stderr` and exit with code `2`:
   ```text
@@ -240,6 +250,7 @@ With `--confirm`:
 ```
 
 - **`--type`** — Supports `single` (default for `gtt place`), `two-leg`, `trailing-single`, or `trailing-two-leg`.
+- **Legs** — `single` and `trailing-single` need one value in `trigger_values` and one order. `two-leg` and `trailing-two-leg` need two of each.
 - **Trailing GTTs** — Require `--trailing-points <points>`, unless `trailing_points` is already present in the condition JSON.
 - **Modifying a GTT (`kite gtt modify --trigger-id <id>`)** — Accepts the same condition and order flags as `gtt place`. When `--type` is omitted, `gtt modify` reads the existing GTT from Kite (including during a dry run, which therefore requires a session) to preserve its stored trigger type. Pass `--type` to change the trigger type explicitly.
 - **Deleting a GTT (`kite gtt delete --trigger-id <id>`)** — Deletes the trigger (dry run unless `--confirm` is passed).

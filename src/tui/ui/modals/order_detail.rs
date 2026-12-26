@@ -96,9 +96,18 @@ fn order_fields(order: &Order) -> Vec<(String, String)> {
                 order.filled_quantity, order.quantity, order.pending_quantity
             ),
         ),
-        ("Price".into(), format::price(order.price)),
-        ("Trigger".into(), format::price(order.trigger_price)),
-        ("Avg fill".into(), format::price(order.average_price)),
+        (
+            "Price".into(),
+            format::exchange_price(order.price, &order.exchange),
+        ),
+        (
+            "Trigger".into(),
+            format::exchange_price(order.trigger_price, &order.exchange),
+        ),
+        (
+            "Avg fill".into(),
+            format::exchange_price(order.average_price, &order.exchange),
+        ),
         (
             "Validity".into(),
             crate::tui::data::order_validity_label(order),
@@ -187,6 +196,26 @@ mod render_tests {
             assert!(
                 text.contains("END"),
                 "{w}x{h}: the reason tail is lost:\n{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_currency_order_keeps_four_decimals() {
+        let mut order = crate::tui::data::test_models::order();
+        order.exchange = "BCD".into();
+        order.price = 83.1275;
+        order.trigger_price = 83.1225;
+        order.average_price = 83.125;
+        let fields = super::order_fields(&order);
+        for (label, value) in [
+            ("Price", "83.1275"),
+            ("Trigger", "83.1225"),
+            ("Avg fill", "83.1250"),
+        ] {
+            assert!(
+                fields.contains(&(label.to_string(), value.to_string())),
+                "{label}: {fields:?}"
             );
         }
     }

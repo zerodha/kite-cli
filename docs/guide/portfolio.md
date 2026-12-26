@@ -8,7 +8,7 @@ kite portfolio positions
 kite user margins
 ```
 
-All portfolio and margin inspection commands are read-only and require an active session (see [Getting started](getting-started.md)). For position product conversion (`kite portfolio convert`), a dry-run preview is shown unless `--confirm` is passed.
+All portfolio and margin inspection commands are read-only and require an active session (see [Getting started](getting-started.md)). For position product conversion (`kite portfolio convert`), a dry-run preview is shown unless `--confirm` is passed. `kite portfolio authorise` starts a CDSL authorisation that you finish in your browser.
 
 ## Portfolio summary
 
@@ -180,6 +180,20 @@ hint: add --confirm to convert the position
 ```
 
 See [Orders — Dry run by default](orders.md#dry-run-by-default) for details on write previews.
+
+## Authorise holdings for a sell
+
+Accounts without a DDPI or POA must authorise holdings at CDSL before selling them. `kite portfolio authorise` asks Kite for an authorisation that covers all your demat holdings and prints its link:
+
+```text
+$ kite portfolio authorise
+https://kite.zerodha.com/connect/portfolio/authorise/holdings/your_api_key/na8QgCeQm05UHG6NL9sAGRzdfSF64UdB
+hint: open this link in a browser and enter your CDSL TPIN and OTP there
+```
+
+The command authorises nothing itself, so it has no `--confirm`. The TPIN and OTP are entered in your browser, never in `kite`. With `--json`, the output is `{"url": "..."}`. If your account doesn't need this step, the command says so and exits with code `1`.
+
+In the TUI, press `a` on Holdings to do the same and open the link.
 
 ## Auction holdings
 

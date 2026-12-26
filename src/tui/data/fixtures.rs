@@ -227,10 +227,10 @@ async fn quote_fixture_reaches_the_ticket_circuit_limits() {
     )
     .await;
     assert_eq!(
-        fetch_circuits(&connect_client(&server), 408_065)
+        fetch_circuits(&connect_client(&server), &[408_065])
             .await
             .unwrap(),
-        Some((1250.7, 1528.6))
+        [(408_065, (1250.7, 1528.6))].into()
     );
     mock.assert_calls_async(1).await;
 }

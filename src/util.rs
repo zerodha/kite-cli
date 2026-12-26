@@ -157,6 +157,9 @@ fn flag(field: OrderField) -> &'static str {
         OrderField::Protection => "--market-protection 0",
         OrderField::Legs => "--iceberg-legs",
         OrderField::Disclosed => "--disclosed-quantity",
+        OrderField::Validity => "--validity",
+        OrderField::Quantity => "--quantity",
+        OrderField::Variety => "--variety",
     }
 }
 
@@ -895,9 +898,9 @@ mod tests {
             ],
             &[
                 "--order-type",
-                "MARKET",
-                "--market-protection",
-                "-1",
+                "LIMIT",
+                "--price",
+                "100",
                 "--variety",
                 "ICEBERG",
                 "--iceberg-legs",

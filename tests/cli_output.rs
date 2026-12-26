@@ -2994,13 +2994,7 @@ fn closing_auction_market_orders_omit_protection_and_other_market_orders_require
 
 #[test]
 fn order_dry_runs_refuse_flags_that_contradict_each_other() {
-    let setup = Setup::new();
-    let binary = Path::new(env!("CARGO_BIN_EXE_kite"));
-    let writes = setup.server.mock(|when, then| {
-        when.path_prefix("/orders");
-        then.status(500);
-    });
-    for (extra, message) in [
+    assert_refused(vec![
         (
             vec!["--price", "0"],
             "error: --price must be greater than 0 for LIMIT and SL orders\n",
@@ -3043,7 +3037,105 @@ fn order_dry_runs_refuse_flags_that_contradict_each_other() {
             vec!["--iceberg-legs", "3"],
             "error: --iceberg-legs and --iceberg-quantity require --variety iceberg\n",
         ),
-    ] {
+    ]);
+}
+
+#[test]
+fn orders_that_kite_does_not_offer_are_refused() {
+    assert_refused(vec![
+        (
+            vec!["--quantity", "100", "--disclosed-quantity", "9"],
+            "error: --disclosed-quantity must be at least 10% of the order quantity on NSE and BSE\n",
+        ),
+        (
+            vec![
+                "--exchange",
+                "BFO",
+                "--product",
+                "NRML",
+                "--validity",
+                "TTL",
+                "--validity-ttl",
+                "5",
+            ],
+            "error: --validity TTL is not supported on BFO\n",
+        ),
+        (
+            vec![
+                "--variety",
+                "iceberg",
+                "--iceberg-legs",
+                "2",
+                "--iceberg-quantity",
+                "500",
+                "--quantity",
+                "1000",
+                "--order-type",
+                "MARKET",
+                "--market-protection",
+                "-1",
+            ],
+            "error: iceberg orders support LIMIT or SL orders\n",
+        ),
+        (
+            vec![
+                "--variety",
+                "iceberg",
+                "--iceberg-legs",
+                "2",
+                "--iceberg-quantity",
+                "50",
+                "--quantity",
+                "100",
+                "--price",
+                "500",
+            ],
+            "error: Equity Iceberg orders require minimum 1,00,000 value, set order qty. to atleast 200 (current value: 50000.00)\n",
+        ),
+        (
+            vec![
+                "--variety",
+                "iceberg",
+                "--iceberg-legs",
+                "3",
+                "--iceberg-quantity",
+                "1",
+                "--quantity",
+                "2",
+                "--price",
+                "120000",
+            ],
+            "error: --iceberg-legs cannot be more than the order quantity\n",
+        ),
+        (
+            vec![
+                "--exchange",
+                "MCX",
+                "--product",
+                "NRML",
+                "--variety",
+                "iceberg",
+                "--iceberg-legs",
+                "2",
+                "--iceberg-quantity",
+                "5",
+                "--quantity",
+                "10",
+            ],
+            "error: iceberg orders are not available on MCX\n",
+        ),
+    ]);
+}
+
+/// Neither a dry run nor `--confirm` may prepare the default order with these flags.
+fn assert_refused(cases: Vec<(Vec<&str>, &str)>) {
+    let setup = Setup::new();
+    let binary = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let writes = setup.server.mock(|when, then| {
+        when.path_prefix("/orders");
+        then.status(500);
+    });
+    for (extra, message) in cases {
         for confirm in [false, true] {
             let mut args = PLACE.to_vec();
             for flag in extra.iter().filter(|value| value.starts_with("--")) {

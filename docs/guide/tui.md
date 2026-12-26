@@ -177,7 +177,7 @@ The default workspace at session start. It is strictly read-only.
 - **Cancel:** Press `x` to cancel the selected open order after confirmation. Press `Space` to mark individual open orders or `Ctrl-A` to mark all open orders, then press `x` to cancel the marked batch.
 - **Modify:** Press `m` on an open order to open the order ticket in modify mode.
 - **Inspect and sort:** Press `Enter` to view full order details and state history. Press `S` to cycle the sort order (`time`, `status`, `symbol`). Press `c` to open an inline candlestick chart for the order's instrument.
-- **Live updates:** The pane polls every 5 seconds and immediately after any order action. In addition, real-time order updates over the WebSocket display an `order update: SYMBOL STATUS` toast and trigger an immediate refresh of both orders and positions.
+- **Live updates:** The pane polls every 5 seconds and immediately after any order action. In addition, real-time order updates over the WebSocket display an `order update: SYMBOL STATUS` toast and refresh orders and positions, at most every 2 seconds. An update to a `CNC` or `MTF` order refreshes holdings too.
 
 ### Portfolio: Positions, MF, Holdings, Funds
 
@@ -341,7 +341,7 @@ Press `g` on a Watch or Holdings row to open the Good Till Triggered (GTT) ticke
 Press `A` from any pane to jump to the Alerts pane and refresh the alert list from Kite.
 
 - **Edit (`e`):** Opens the selected alert in the alert form. Editing preserves the alert's current status—an alert that has already fired (and is therefore `disabled`) remains disabled after editing, which the form notes explicitly.
-- **Enable / disable (`r`):** Toggles the selected alert between `enabled` and `disabled`. Simple alerts and alert disables take effect immediately. Enabling an **ATO** alert opens a confirmation modal displaying its condition and basket orders first, because enabling it arms live orders on your account. Concurrent toggles on the same alert are blocked while a request is in flight.
+- **Enable / disable (`r`):** Toggles the selected alert between `enabled` and `disabled`. Simple alerts and alert disables take effect immediately. Enabling an **ATO** alert opens a confirmation modal displaying its condition and basket orders first, because enabling it arms live orders on your account. If the alert changes on Kite while the modal is open, the TUI shows it again instead of enabling it. Concurrent toggles on the same alert are blocked while a request is in flight.
 - **Trigger history (`Enter`):** Opens a sub-panel below the table listing every timestamp the alert fired and the market price at that moment. Press `Esc` to close the history panel while staying in the Alerts pane.
 - **Refresh (`R`) and sort (`S`):** Because `r` toggles the selected alert on this pane, refresh is bound to `R`. Press `S` to cycle the sort order. The Alerts pane refreshes automatically every 60 seconds, whenever you jump to it with `A`, and after every alert modification.
 

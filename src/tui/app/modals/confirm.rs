@@ -44,6 +44,12 @@ impl App {
                     }
                 }
 
+                if let PendingAction::SetAlertStatus { uuid, .. } = &state.action
+                    && !self.ato_confirm_is_current(uuid, &state.lines)
+                {
+                    return;
+                }
+
                 let local = state.action.effect() == ConfirmEffect::Local;
 
                 if let Err(action) = self.dispatch(state.action) {

@@ -1,6 +1,6 @@
 use super::super::modals::cancellation::batch_review_lines;
 use super::super::{App, Modal, ToastLevel};
-use crate::tui::alerts::{AtoBasketDraft, DraftItem};
+use crate::tui::alerts::AtoBasketDraft;
 use crate::tui::data::{self, Alert};
 use crate::tui::ticket::{ConfirmState, PendingAction};
 use crossterm::event::{KeyCode, KeyEvent};
@@ -148,53 +148,37 @@ impl App {
 
     /// Enabling an ATO alert arms live orders, so it shows them first.
     fn open_ato_enable_confirm(&mut self, alert: &data::Alert) {
-        let Some(basket) = &alert.basket else {
-            self.toast(
-                ToastLevel::Error,
-                "ATO basket is unavailable; review it on Kite before enabling",
-            );
-            return;
+        match ato_enable_confirm(alert) {
+            Ok(confirm) => self.modals.push(Modal::Confirm(Box::new(confirm))),
+            Err(reason) => self.toast(ToastLevel::Error, reason),
+        }
+    }
+
+    /// Whether `shown` still says what enabling the alert will arm. If a refresh
+    /// changed the alert, the new version opens for another look.
+    pub(in crate::tui::app) fn ato_confirm_is_current(
+        &mut self,
+        uuid: &str,
+        shown: &[(String, String)],
+    ) -> bool {
+        let Some(alert) = self
+            .alert_list()
+            .iter()
+            .find(|alert| alert.uuid == uuid)
+            .cloned()
+        else {
+            self.toast(ToastLevel::Error, "this alert is no longer on your account");
+            return false;
         };
-        let draft = AtoBasketDraft::from_fetched(&basket.items);
-        let orders: Option<Vec<_>> = draft.items().iter().map(DraftItem::full_summary).collect();
-        let Some(orders) = orders else {
-            self.toast(
-                ToastLevel::Error,
-                "Kite sent an ATO order without its details; review it on Kite before enabling",
-            );
-            return;
-        };
-        let mut lines = vec![(
-            "Condition".to_string(),
-            format!(
-                "{} {}",
-                data::alert_label(alert),
-                data::alert_condition(alert)
-            ),
-        )];
-        lines.extend(
-            draft
-                .items()
-                .iter()
-                .zip(orders)
-                .enumerate()
-                .map(|(index, (item, order))| {
-                    // The value wraps. A contract's name does not fit as a label.
-                    let text = format!("{} {order}", item.label());
-                    (format!("Order {}", index + 1), text)
-                }),
+        if ato_enable_confirm(&alert).is_ok_and(|confirm| confirm.lines == shown) {
+            return true;
+        }
+        self.toast(
+            ToastLevel::Error,
+            "this alert changed; check its orders again",
         );
-        self.modals
-            .push(Modal::Confirm(Box::new(ConfirmState::plain(
-                format!("Enable ATO alert: {}", alert.name),
-                lines,
-                PendingAction::SetAlertStatus {
-                    uuid: alert.uuid.clone(),
-                    label: data::alert_label(alert),
-                    status: kiteconnect::AlertStatus::Enabled,
-                    alert_type: alert.alert_type,
-                },
-            ))));
+        self.open_ato_enable_confirm(&alert);
+        false
     }
 
     pub(in crate::tui::app) fn key_alerts(&mut self, key: KeyEvent) {
@@ -261,6 +245,43 @@ impl App {
             _ => {}
         }
     }
+}
+
+fn ato_enable_confirm(alert: &data::Alert) -> Result<ConfirmState, &'static str> {
+    let items = alert
+        .basket
+        .as_ref()
+        .map(|basket| AtoBasketDraft::from_fetched(&basket.items).items().to_vec())
+        .filter(|items| !items.is_empty())
+        .ok_or("ATO basket is unavailable; review it on Kite before enabling")?;
+    let mut lines = vec![(
+        "Condition".to_string(),
+        format!(
+            "{} {}",
+            data::alert_label(alert),
+            data::alert_condition(alert)
+        ),
+    )];
+    for (index, item) in items.iter().enumerate() {
+        let order = item.full_summary().ok_or(
+            "Kite sent an ATO order without its details; review it on Kite before enabling",
+        )?;
+        // The value wraps. A contract's name does not fit as a label.
+        lines.push((
+            format!("Order {}", index + 1),
+            format!("{} {order}", item.label()),
+        ));
+    }
+    Ok(ConfirmState::plain(
+        format!("Enable ATO alert: {}", alert.name),
+        lines,
+        PendingAction::SetAlertStatus {
+            uuid: alert.uuid.clone(),
+            label: data::alert_label(alert),
+            status: kiteconnect::AlertStatus::Enabled,
+            alert_type: alert.alert_type,
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -344,6 +365,49 @@ mod tests {
                 .text
                 .contains("without its details")
         );
+    }
+
+    #[test]
+    fn an_ato_alert_with_missing_orders_or_details_is_not_enabled() {
+        type Edit = fn(&mut serde_json::Map<String, serde_json::Value>);
+        let edits: [Edit; 4] = [
+            |order| drop(order.remove("quantity")),
+            |order| drop(order.remove("price")),
+            |order| order.retain(|key, _| key == "transaction_type"),
+            |order| drop(order.insert("order_type".into(), "SL".into())),
+        ];
+        let mut alert = ato_alert();
+        alert.status = AlertStatus::Disabled;
+        for (index, edit) in edits.into_iter().enumerate() {
+            let mut alert = alert.clone();
+            let item = &mut alert.basket.as_mut().unwrap().items[0];
+            edit(item.params.as_object_mut().unwrap());
+            assert!(super::ato_enable_confirm(&alert).is_err(), "edit {index}");
+        }
+        assert!(super::ato_enable_confirm(&alert).is_ok());
+        alert.basket.as_mut().unwrap().items.clear();
+        assert!(super::ato_enable_confirm(&alert).is_err(), "no orders");
+    }
+
+    #[tokio::test]
+    async fn an_ato_alert_that_changes_under_its_confirmation_is_shown_again() {
+        let mut app = test_app();
+        app.set_pane(PaneId::OrdersAlerts);
+        let mut alert = ato_alert();
+        alert.status = AlertStatus::Disabled;
+        app.set_alerts(vec![alert.clone()]);
+        app.on_key(char_key('r'));
+        render(&app, W, H);
+        let item = &mut alert.basket.as_mut().unwrap().items[0];
+        item.params["transaction_type"] = "SELL".into();
+        app.set_alerts(vec![alert.clone()]);
+
+        app.on_key(char_key('y'));
+        assert!(app.alert_status_pending.is_empty(), "sent unseen");
+        assert!(screen(&app, W, H).contains("SELL 10 CNC"));
+        app.on_key(char_key('y'));
+        assert!(app.alert_status_pending.contains(&alert.uuid));
+        assert!(app.modals.is_empty());
     }
 
     #[test]

@@ -261,6 +261,14 @@ fn saved_order_extras(params: &Value) -> Vec<String> {
     extras
 }
 
+/// Whether an order of this type needs a price, and a trigger.
+fn needed_prices(order_type: &str) -> (bool, bool) {
+    (
+        matches!(order_type, "LIMIT" | "SL"),
+        matches!(order_type, "SL" | "SL-M"),
+    )
+}
+
 /// The text of a value, or `None` for one that sets nothing.
 fn saved_value(value: &Value) -> Option<String> {
     match value {
@@ -344,17 +352,32 @@ impl DraftItem {
     }
 
     /// What the order does, also when the form cannot edit it. `None` when Kite
-    /// did not say.
+    /// left out something an order of its type needs.
     pub fn full_summary(&self) -> Option<String> {
-        let BasketItemParams::Preserved(params) = &self.params else {
-            return Some(self.summary());
-        };
-        let mut parts = saved_order_parts(params);
-        if parts.is_empty() {
-            return None;
+        match &self.params {
+            BasketItemParams::Authored(params) => {
+                let (price, trigger) = needed_prices(&params.order_type);
+                let complete = params.quantity > 0
+                    && (!price || params.price > 0.0)
+                    && (!trigger || params.trigger_price > 0.0);
+                complete.then(|| self.summary())
+            }
+            BasketItemParams::Preserved(params) => {
+                let read = |key: &str| params.get(key).and_then(saved_value);
+                let (price, trigger) = needed_prices(&read("order_type")?);
+                let complete = ["transaction_type", "quantity", "product"]
+                    .into_iter()
+                    .chain(price.then_some("price"))
+                    .chain(trigger.then_some("trigger_price"))
+                    .all(|key| read(key).is_some());
+                complete.then(|| {
+                    let mut parts = saved_order_parts(params);
+                    parts.extend(saved_order_extras(params));
+                    parts.join(" ")
+                })
+            }
+            _ => None,
         }
-        parts.extend(saved_order_extras(params));
-        Some(parts.join(" "))
     }
 
     pub fn summary(&self) -> String {

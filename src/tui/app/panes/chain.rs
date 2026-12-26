@@ -274,8 +274,9 @@ impl App {
 
     pub fn chain_atm_strike_of(&self, pane: PaneId) -> Option<f64> {
         let instance = self.chain_pane_of(pane)?;
-        let spot = instance.spot_token().and_then(|token| self.live_ltp(token));
-        let row = instance.atm_row(spot)?;
+        // Without a spot, the cursor starts in the middle, which is not the ATM.
+        let spot = self.live_ltp(instance.spot_token()?)?;
+        let row = instance.atm_row(Some(spot))?;
         instance.rows().get(row).map(|row| row.strike)
     }
 }
@@ -398,6 +399,25 @@ mod tests {
                 .insert(SeriesKey::new(token, ChartInterval::M5), bars);
         }
         app
+    }
+
+    #[test]
+    fn a_chain_has_no_atm_strike_until_its_spot_has_a_price() {
+        let mut app = test_app();
+        app.set_workspace(Preset::Derivatives);
+        for spot in [None, Some(256_265)] {
+            app.derivatives_chain.install(test_chain(), spot, None);
+            assert_eq!(app.chain_atm_strike_of(PaneId::DerivativesChain), None);
+            let text = screen(&app, 200, 45);
+            assert!(text.contains("24,300"), "the chain is drawn: {text}");
+            assert!(!text.contains("ATM"), "{text}");
+        }
+        app.on_ws(TickerEvent::Ticks(vec![ltp_tick(256_265, 24_212.35)]));
+        assert_eq!(
+            app.chain_atm_strike_of(PaneId::DerivativesChain),
+            Some(24_200.0)
+        );
+        assert!(screen(&app, 200, 45).contains("ATM"));
     }
 
     #[tokio::test]

@@ -1,6 +1,7 @@
 //! Kite's watchlists, called marketwatches in its API, as the CLI and TUI read
 //! and change them.
 
+use crate::instruments::Instrument;
 use crate::util::null_default;
 use kiteconnect::Request;
 use serde::{Deserialize, Deserializer};
@@ -183,14 +184,14 @@ impl Detail {
     }
 
     /// The mutation that adds an instrument at the end of the group holding
-    /// row `index`.
+    /// row `index`, or of the first group without a row.
     ///
     /// # Errors
     /// Returns an error if the watchlist has no group.
     pub fn add(
         &self,
         watch: &WatchId,
-        index: usize,
+        index: Option<usize>,
         exchange: &str,
         tradingsymbol: &str,
         label: String,
@@ -208,10 +209,10 @@ impl Detail {
         })
     }
 
-    fn target_group(&self, index: usize) -> Option<&Group> {
+    fn target_group(&self, index: Option<usize>) -> Option<&Group> {
         let mut base = 0;
         for group in &self.groups {
-            if index < base + group.items.len() {
+            if index.is_some_and(|index| index < base + group.items.len()) {
                 return Some(group);
             }
             base += group.items.len();
@@ -229,15 +230,39 @@ impl Group {
 impl Item {
     /// Whether this is `symbol` on `exchange`, ignoring case and spaces.
     pub fn is(&self, exchange: &str, symbol: &str) -> bool {
-        let letters = |text: &str| {
-            text.chars()
-                .filter(|c| !c.is_whitespace())
-                .flat_map(char::to_uppercase)
-                .collect::<String>()
-        };
-        self.exchange.eq_ignore_ascii_case(exchange)
-            && letters(&self.tradingsymbol) == letters(symbol)
+        same_listing((&self.exchange, &self.tradingsymbol), (exchange, symbol))
     }
+}
+
+fn same_listing(one: (&str, &str), other: (&str, &str)) -> bool {
+    let letters = |text: &str| {
+        text.chars()
+            .filter(|c| !c.is_whitespace())
+            .flat_map(char::to_uppercase)
+            .collect::<String>()
+    };
+    one.0.eq_ignore_ascii_case(other.0) && letters(one.1) == letters(other.1)
+}
+
+/// Whether a watchlist row is already `instrument`. The token of a contract
+/// goes to a new one after it expires, so there it proves nothing.
+pub fn is_listed_as(exchange: &str, symbol: &str, token: u32, instrument: &Instrument) -> bool {
+    let contract = instrument
+        .expiry
+        .as_deref()
+        .is_some_and(|expiry| !expiry.is_empty());
+    let same_token = token == instrument.instrument_token;
+    // Kite can leave out a row's exchange.
+    let exchange = if exchange.is_empty() && same_token {
+        &instrument.exchange
+    } else {
+        exchange
+    };
+    (same_token && !contract)
+        || same_listing(
+            (exchange, symbol),
+            (&instrument.exchange, &instrument.tradingsymbol),
+        )
 }
 
 /// An ID from Kite as one segment of a path, so that no ID can lead a request
@@ -436,15 +461,15 @@ mod tests {
         ]}))
         .unwrap();
         assert_eq!(
-            detail.target_group(2).map(|group| group.id.clone()),
+            detail.target_group(Some(2)).map(|group| group.id.clone()),
             Some(GroupId::from("GROUP:b"))
         );
         assert_eq!(
-            detail.target_group(1).map(|group| group.id.clone()),
+            detail.target_group(Some(1)).map(|group| group.id.clone()),
             Some(GroupId::from("GROUP:default"))
         );
         assert_eq!(
-            detail.target_group(99).map(|group| group.id.clone()),
+            detail.target_group(Some(99)).map(|group| group.id.clone()),
             Some(GroupId::from("GROUP:default")),
             "a selection past the end falls back to the first group"
         );

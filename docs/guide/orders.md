@@ -191,9 +191,9 @@ hint: check its status with `kite orders get 151220000000000`
 - **Holdings not authorised at CDSL** — Accounts without a DDPI or POA must authorise holdings with a CDSL TPIN and OTP before selling them. Kite refuses the order until then:
   ```text
   error: 10 shares need to be authorised at CDSL (your demat depository) to sell. Authorise shares and place a fresh sell order. Learn more: https://zrd.sh/cdsl-tpin (InputException, HTTP 428)
-  hint: run `kite tui` and press `a` on Holdings to authorise them, then place the order again
+  hint: run `kite portfolio authorise` to authorise them, then place the order again
   ```
-  The TPIN and OTP are entered in your browser, never in `kite`.
+  The TPIN and OTP are entered in your browser, never in `kite`. See [Authorise holdings for a sell](portfolio.md#authorise-holdings-for-a-sell).
 - **Writes with an unknown outcome** — When a confirmed write (`--confirm`) loses its connection, times out, gets a response `kite` cannot read, or fails with a 5xx, its outcome is **unknown**: Kite may have passed the request to the OMS before the failure. With `--json`, the error has `"outcome": "unknown"`. Always inspect `kite orders list`, `kite gtt list`, or `kite portfolio positions` before retrying.
 - **Missing required flags** — Flag validation runs locally before any network request. Missing or invalid arguments print a usage error on `stderr` and exit with code `2`:
   ```text

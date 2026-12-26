@@ -535,7 +535,6 @@ pub fn spawn_refresh_applications(
 #[cfg(test)]
 mod tests {
     use super::{Section, fetch_applications, fetch_instruments, flatten_grouped};
-    use crate::tui::data::fetch_auctions;
     use httpmock::prelude::*;
     use kiteconnect::KiteConnect;
     use serde_json::json;
@@ -787,7 +786,7 @@ mod tests {
             "OLDIPO"
         );
         assert_eq!(
-            fetch_auctions(&client).await.unwrap()[0].auction_number,
+            client.auction_instruments().await.unwrap()[0].auction_number,
             "7"
         );
     }

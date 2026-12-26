@@ -9,6 +9,7 @@ pub(super) mod orders;
 pub(super) mod positions;
 pub(super) mod watch;
 
+use super::refresh::Resource;
 use super::{
     AlertsSort, App, GttSort, HoldingsSort, KeyCode, KeyEvent, MfSort, OrdersSort, PositionsSort,
 };
@@ -108,6 +109,25 @@ impl App {
             )
         {
             self.cycle_sort(pane);
+            return;
+        }
+        let source = match (pane, key.code) {
+            (PaneId::PortfolioPositions, KeyCode::Char('x' | 'b' | 's' | 'c')) => {
+                Some(Resource::Positions)
+            }
+            (PaneId::OrdersGtt, KeyCode::Char('m')) => Some(Resource::Gtt),
+            (PaneId::InvestBids, KeyCode::Char('s'))
+                if self.bids_pane.section() == crate::tui::bids::Section::Auctions =>
+            {
+                Some(Resource::Auctions)
+            }
+            (PaneId::PortfolioHoldings, KeyCode::Char('s' | 'g')) => Some(Resource::Holdings),
+            (PaneId::TradingOrders | PaneId::OrdersBook, KeyCode::Char('m')) => {
+                Some(Resource::Orders)
+            }
+            _ => None,
+        };
+        if source.is_some_and(|r| !self.ticket_ready(r)) {
             return;
         }
         match pane {

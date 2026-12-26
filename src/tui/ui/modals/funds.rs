@@ -54,7 +54,12 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
 
     let mut lines: Vec<Line> = Vec::new();
 
-    if app.funds.is_none() {
+    if app.funds_stale() {
+        lines.push(Line::from(Span::styled(
+            "could not refresh; amounts are out of date",
+            Style::default().fg(format::warning()),
+        )));
+    } else if app.funds.is_none() {
         lines.push(Line::from(Span::styled("loading funds…", format::dim())));
     }
 
@@ -182,5 +187,22 @@ mod render_tests {
         assert!(text.contains("Collateral (Equity)"), "{text}");
         assert!(text.contains("₹123"), "{text}");
         assert!(text.contains("₹679"), "{text}");
+    }
+
+    #[test]
+    fn the_breakdown_says_when_its_amounts_could_not_be_refreshed() {
+        use crate::tui::{data::DataEvent, event::AppEvent};
+
+        const WARNING: &str = "could not refresh; amounts are out of date";
+        let mut app = test_app();
+        let margins = |result| AppEvent::Data(DataEvent::Margins(result));
+        let funds = || Ok(Box::new(crate::tui::data::test_models::funds()));
+        let text = |app: &_| rendered_text(100, 30, |frame| draw_funds(frame, app));
+        app.on_event(margins(funds()));
+        assert!(!text(&app).contains(WARNING));
+        app.on_event(margins(Err("timeout".into())));
+        assert!(text(&app).contains(WARNING), "{}", text(&app));
+        app.on_event(margins(funds()));
+        assert!(!text(&app).contains(WARNING));
     }
 }

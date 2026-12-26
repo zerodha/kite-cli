@@ -6,7 +6,6 @@ use crate::tui::workspace::PaneId;
 impl App {
     pub(in crate::tui::app) fn on_orders_cancelled(&mut self, result: &data::BatchResult<String>) {
         self.pending_action = false;
-        let released_positions = !result.done.is_empty();
         let level = if result.failures.is_empty() {
             ToastLevel::Success
         } else {
@@ -14,10 +13,7 @@ impl App {
         };
         self.toast(level, result.summary("order", "orders", "cancelled"));
 
-        data::spawn_refresh_orders(self.client.clone(), self.events_tx.clone());
-        if released_positions {
-            data::spawn_refresh_positions(self.client.clone(), self.events_tx.clone());
-        }
+        self.order_changed();
     }
 
     pub(in crate::tui::app) fn toggle_selected_order_mark(&mut self, pane: PaneId) {

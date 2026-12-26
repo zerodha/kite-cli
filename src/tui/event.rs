@@ -18,6 +18,12 @@ pub enum AppEvent {
     Resize,
     Ws(TickerEvent),
     Data(DataEvent),
+    Validated {
+        resource: crate::tui::data::Resource,
+        etag: kiteconnect::EntityTag,
+        // None means the server returned 304 for this validator.
+        data: Option<DataEvent>,
+    },
     Timer,
     Session(SessionChange),
 }

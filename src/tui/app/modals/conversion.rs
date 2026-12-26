@@ -1,5 +1,5 @@
 use super::super::{App, Modal, ToastLevel};
-use crate::tui::data;
+use crate::tui::app::refresh::Resource;
 use crate::tui::ticket::{
     ConversionField, PositionConversionState, build_position_conversion_confirm, edit_quantity,
 };
@@ -8,17 +8,18 @@ use crossterm::event::{KeyCode, KeyEvent};
 impl App {
     pub(in crate::tui::app) fn on_position_conversion(&mut self, result: Result<(), String>) {
         self.pending_action = false;
+        self.changed(Resource::Positions);
+        self.changed(Resource::Holdings);
+        self.changed(Resource::Margins);
         match result {
             Ok(()) => {
                 self.toast(ToastLevel::Success, "position product converted");
-                data::spawn_refresh_positions(self.client.clone(), self.events_tx.clone());
             }
             Err(err) => {
                 self.toast(
                     ToastLevel::Error,
                     format!("position conversion request failed: {err}"),
                 );
-                data::spawn_refresh_positions(self.client.clone(), self.events_tx.clone());
             }
         }
     }

@@ -896,6 +896,11 @@ pub(in crate::tui::app) mod tests {
         // The table scrolls at the smaller height.
         for height in [24, 11] {
             let mut app = grouped_app();
+            // This layout test renders hundreds of frames without a refresh loop.
+            let mut settings = crate::tui::settings::Settings::default();
+            settings.poll_secs.positions = Some(600);
+            app.refresh = crate::tui::app::refresh::Refresh::new(settings.poll_intervals());
+            load(&mut app, book());
             let (mut positions, mut headers) = (0, 0);
             for selected in (0..UNDERLYING_ORDER.len()).rev() {
                 for row in 4..height - 2 {

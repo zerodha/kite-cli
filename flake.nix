@@ -66,6 +66,7 @@
           inherit (cargoToml.package) version;
           inherit src;
           cargoLock.lockFile = ./Cargo.lock;
+          cargoLock.outputHashes."kiteconnect-1.0.2" = "sha256-2Zt0+WW0CICu3UKvythStaboud8fr7eHF8PXQidNxiI=";
 
           meta = {
             description = "Terminal UI and scriptable CLI for Zerodha Kite";

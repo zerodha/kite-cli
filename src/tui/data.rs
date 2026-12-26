@@ -4,7 +4,6 @@ use crate::tui::downloads::ListLoad;
 use crate::tui::event::AppEvent;
 use crate::tui::instruments::{self, InstrumentStore};
 use crate::tui::marketwatch;
-use crate::tui::settings::PollIntervals;
 use kiteconnect::error::api_error_has_hint;
 use kiteconnect::{
     AlertParams, AlertRhsType, AlertStatus, AlertType, Body, GttParams, KiteConnect, OrderParams,
@@ -13,7 +12,7 @@ use kiteconnect::{
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -26,10 +25,12 @@ mod browser;
 mod candles;
 mod funds;
 mod movers;
+mod snapshots;
+pub use snapshots::Resource;
 
 pub use browser::{spawn_authorise_holdings, spawn_external_link};
 pub use candles::{ChartInterval, spawn_fetch_candles};
-pub use funds::{Funds, FundsSegment, fetch_funds, funds_margin_available};
+pub use funds::{Funds, FundsSegment, funds_margin_available};
 pub use kiteconnect::{
     Alert, AlertBasketItem as FetchedBasketItem, AlertHistory as AlertTrigger,
     AlertHistoryMeta as TriggerQuote, AuctionInstrument as AuctionHolding, Candle,
@@ -327,47 +328,8 @@ pub fn spawn_fetch_circuits(client: KiteConnect, tx: mpsc::Sender<AppEvent>, tok
     });
 }
 
-pub async fn fetch_positions(client: &KiteConnect) -> Result<PositionsData, String> {
-    client.positions().await.map_err(api_err)
-}
-
-pub async fn fetch_holdings(client: &KiteConnect) -> Result<Vec<Holding>, String> {
-    client.holdings().await.map_err(api_err)
-}
-
 pub async fn fetch_profile(client: &KiteConnect) -> Result<Profile, String> {
     client.full_profile().await.map_err(api_err)
-}
-
-pub async fn fetch_auctions(client: &KiteConnect) -> Result<Vec<AuctionHolding>, String> {
-    client.auction_instruments().await.map_err(api_err)
-}
-
-pub async fn fetch_mf_holdings(client: &KiteConnect) -> Result<Vec<MfHolding>, String> {
-    crate::app_api::portfolio::mf_holdings(client)
-        .await
-        .map_err(api_err)
-}
-
-pub async fn fetch_orders(client: &KiteConnect) -> Result<Vec<Order>, String> {
-    let mut orders = client.orders().await.map_err(api_err)?;
-    orders.sort_by(|a, b| {
-        crate::tui::data::order_is_open(b)
-            .cmp(&crate::tui::data::order_is_open(a))
-            .then_with(|| b.order_timestamp.cmp(&a.order_timestamp))
-    });
-    Ok(orders)
-}
-
-pub async fn fetch_gtts(client: &KiteConnect) -> Result<Vec<Gtt>, String> {
-    client.gtts().await.map_err(api_err)
-}
-
-pub async fn fetch_alerts(client: &KiteConnect) -> Result<Vec<Alert>, String> {
-    client
-        .alerts(&std::collections::HashMap::new())
-        .await
-        .map_err(api_err)
 }
 
 pub async fn fetch_alert_history(
@@ -381,79 +343,11 @@ pub(crate) async fn send(tx: &mpsc::Sender<AppEvent>, event: DataEvent) -> bool 
     tx.send(AppEvent::Data(event)).await.is_ok()
 }
 
-pub fn spawn_refresh_positions(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let result = fetch_positions(&client).await;
-        send(&tx, DataEvent::Positions(result)).await;
-    })
-}
-
-pub fn spawn_refresh_holdings(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let result = fetch_holdings(&client).await;
-        send(&tx, DataEvent::Holdings(result)).await;
-    })
-}
-
 pub fn spawn_refresh_profile(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
     tokio::spawn(async move {
         let result = fetch_profile(&client).await;
         send(&tx, DataEvent::Profile(result.map(Box::new))).await;
     })
-}
-
-pub fn spawn_refresh_auctions(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let result = fetch_auctions(&client).await;
-        send(&tx, DataEvent::Auctions(result)).await;
-    })
-}
-
-pub fn spawn_refresh_mf_holdings(client: KiteConnect, tx: mpsc::Sender<AppEvent>) {
-    tokio::spawn(async move {
-        let result = fetch_mf_holdings(&client).await;
-        send(&tx, DataEvent::MfHoldings(result)).await;
-    });
-}
-
-pub fn spawn_refresh_orders(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let result = fetch_orders(&client).await;
-        send(&tx, DataEvent::Orders(result)).await;
-    })
-}
-
-pub fn spawn_refresh_margins(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let result = fetch_funds(&client).await.map(Box::new);
-        send(&tx, DataEvent::Margins(result)).await;
-    })
-}
-
-pub fn spawn_refresh_gtts(client: KiteConnect, tx: mpsc::Sender<AppEvent>) {
-    tokio::spawn(async move {
-        let result = fetch_gtts(&client).await;
-        send(&tx, DataEvent::Gtts(result)).await;
-    });
-}
-
-pub fn spawn_refresh_alerts(
-    client: KiteConnect,
-    tx: mpsc::Sender<AppEvent>,
-    requests: Arc<AtomicU64>,
-) -> JoinHandle<()> {
-    tokio::spawn(async move {
-        let event = fetch_alert_snapshot(&client, &requests).await;
-        send(&tx, event).await;
-    })
-}
-
-async fn fetch_alert_snapshot(client: &KiteConnect, requests: &AtomicU64) -> DataEvent {
-    let sequence = AlertListSequence(requests.fetch_add(1, Ordering::Relaxed) + 1);
-    DataEvent::Alerts {
-        sequence,
-        result: fetch_alerts(client).await,
-    }
 }
 
 pub fn spawn_alert_history(
@@ -695,84 +589,6 @@ pub fn spawn_await_instruments(load: ListLoad, tx: mpsc::Sender<AppEvent>) -> Jo
     })
 }
 
-pub fn spawn_pollers(
-    client: KiteConnect,
-    tx: mpsc::Sender<AppEvent>,
-    intervals: PollIntervals,
-    alert_requests: Arc<AtomicU64>,
-) -> Vec<JoinHandle<()>> {
-    vec![
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.orders,
-            |client| async move { DataEvent::Orders(fetch_orders(&client).await) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.positions,
-            |client| async move { DataEvent::Positions(fetch_positions(&client).await) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.holdings,
-            |client| async move { DataEvent::Holdings(fetch_holdings(&client).await) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.holdings,
-            |client| async move { DataEvent::Auctions(fetch_auctions(&client).await) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.holdings,
-            |client| async move { DataEvent::MfHoldings(fetch_mf_holdings(&client).await) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.margins,
-            |client| async move { DataEvent::Margins(fetch_funds(&client).await.map(Box::new)) },
-        ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.gtt,
-            |client| async move { DataEvent::Gtts(fetch_gtts(&client).await) },
-        ),
-        poll(client, tx, intervals.alerts, move |client| {
-            let requests = alert_requests.clone();
-            async move { fetch_alert_snapshot(&client, &requests).await }
-        }),
-    ]
-}
-
-fn poll<Fut>(
-    client: KiteConnect,
-    tx: mpsc::Sender<AppEvent>,
-    every: Duration,
-    fetch: impl Fn(KiteConnect) -> Fut + Send + 'static,
-) -> JoinHandle<()>
-where
-    Fut: Future<Output = DataEvent> + Send + 'static,
-{
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(every);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            interval.tick().await;
-            let event = fetch(client.clone()).await;
-            if !send(&tx, event).await {
-                return;
-            }
-        }
-    })
-}
-
 /// Kite's reply, and whether the order was sent again as AMO.
 async fn place_with_amo_fallback(
     client: &KiteConnect,
@@ -895,9 +711,8 @@ pub fn spawn_cancel_orders(
 mod tests {
     use super::test_models::{alerts_get_fixture, alerts_history_fixture, gtt_params};
     use super::{
-        Alert, AlertTrigger, Arc, AtomicU64, DataEvent, Duration, KiteConnect, MfHolding,
-        PollIntervals, api_err, api_write_err, fund_display_name, mf_totals,
-        place_with_amo_fallback, spawn_pollers,
+        Alert, AlertTrigger, DataEvent, Duration, KiteConnect, MfHolding, api_err, api_write_err,
+        fund_display_name, mf_totals, place_with_amo_fallback,
     };
     use crate::tui::event::AppEvent;
     use httpmock::Method::{DELETE, GET, POST, PUT};
@@ -1550,50 +1365,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn pollers_fetch_once_as_soon_as_they_start() {
-        let server = MockServer::start_async().await;
-        let mut mocks = Vec::new();
-        for path in [
-            "/orders",
-            "/portfolio/positions",
-            "/portfolio/holdings",
-            "/portfolio/holdings/auctions",
-            "/user/margins",
-            "/alerts",
-        ] {
-            mocks.push(reply(&server, GET, path, json!([])).await);
-        }
-        let hour = Duration::from_secs(3600);
-        let intervals = PollIntervals {
-            orders: hour,
-            positions: hour,
-            holdings: hour,
-            margins: hour,
-            gtt: hour,
-            alerts: hour,
-        };
-        let (tx, mut rx) = mpsc::channel(16);
-        let pollers = spawn_pollers(
-            connect_client(&server),
-            tx,
-            intervals,
-            Arc::new(AtomicU64::new(0)),
-        );
-        for _ in 0..pollers.len() {
-            tokio::time::timeout(Duration::from_secs(5), rx.recv())
-                .await
-                .expect("each poller fetches without waiting an interval")
-                .expect("event");
-        }
-        for poller in pollers {
-            poller.abort();
-        }
-        for mock in mocks {
-            mock.assert_calls_async(1).await;
-        }
-    }
-
-    #[tokio::test]
     async fn profile_and_mf_reads_use_token_headers_without_a_prefix() {
         let server = MockServer::start_async().await;
         let token_get = |path: &'static str, fixture: &'static str| {
@@ -1621,7 +1392,7 @@ mod tests {
         let client = connect_client(&server);
 
         let profile = super::fetch_profile(&client).await.expect("profile");
-        let funds = super::fetch_mf_holdings(&client)
+        let funds = crate::app_api::portfolio::mf_holdings(&client)
             .await
             .expect("mf holdings");
 
@@ -1670,13 +1441,10 @@ mod tests {
                     .body(r#"{"status":"success"}"#);
             })
             .await;
-        let (tx, mut rx) = mpsc::channel(1);
-
-        super::spawn_refresh_positions(connect_client(&server), tx)
+        match super::Resource::Positions
+            .fixture(&connect_client(&server))
             .await
-            .expect("positions task");
-
-        match next_event(&mut rx).await {
+        {
             DataEvent::Positions(Err(err)) => {
                 assert!(err.starts_with("bad /portfolio/positions payload"), "{err}");
             }

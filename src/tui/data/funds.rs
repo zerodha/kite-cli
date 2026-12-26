@@ -1,4 +1,3 @@
-use super::{KiteConnect, api_err};
 pub use kiteconnect::{AllMargins as Funds, Margins as FundsSegment};
 
 pub fn funds_margin_available(funds: &Funds) -> f64 {
@@ -9,19 +8,14 @@ pub fn funds_margin_available(funds: &Funds) -> f64 {
         .unwrap_or(funds.equity.net)
 }
 
-pub async fn fetch_funds(client: &KiteConnect) -> Result<Funds, String> {
-    client.margins().await.map_err(api_err)
-}
-
 #[cfg(test)]
 mod tests {
     use super::Funds;
-    use crate::tui::data::tests::{connect_client, next_event, reply};
-    use crate::tui::data::{DataEvent, spawn_refresh_margins};
+    use crate::tui::data::tests::{connect_client, reply};
+    use crate::tui::data::{DataEvent, Resource};
     use httpmock::Method::GET;
     use httpmock::MockServer;
     use serde_json::json;
-    use tokio::sync::mpsc;
 
     fn full_margins() -> serde_json::Value {
         serde_json::json!({
@@ -101,12 +95,9 @@ mod tests {
         let margins = |data: serde_json::Value| async move {
             let server = MockServer::start_async().await;
             let mock = reply(&server, GET, "/user/margins", data).await;
-            let (tx, mut rx) = mpsc::channel(1);
-            spawn_refresh_margins(connect_client(&server), tx)
-                .await
-                .expect("margins task");
+            let event = Resource::Margins.fixture(&connect_client(&server)).await;
             mock.assert_calls_async(1).await;
-            match next_event(&mut rx).await {
+            match event {
                 DataEvent::Margins(result) => result,
                 other => panic!("unexpected {other:?}"),
             }

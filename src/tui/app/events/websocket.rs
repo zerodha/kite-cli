@@ -1,12 +1,12 @@
 use super::super::charts::{candle_bucket, candle_tick_epoch, now_epoch};
+use super::super::refresh::Resource;
 use super::super::{App, FLASH_TTL, ToastLevel};
-use crate::tui::data;
 use crate::tui::event::WsState;
 use crate::tui::format;
 use crate::tui::ticks;
 use kiteconnect::ticker::{CloseReason, Tick, TickerEvent};
 use std::collections::hash_map::Entry;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 impl App {
     pub(in crate::tui::app) fn on_ws(&mut self, event: TickerEvent) {
@@ -17,8 +17,11 @@ impl App {
                 }
             }
             TickerEvent::Connected => {
-                if self.ws_state == WsState::Reconnecting {
+                if self.ws_state == WsState::Connecting {
+                    self.reconcile_initial_connection();
+                } else if self.ws_state == WsState::Reconnecting {
                     self.refetch_charts();
+                    self.invalidate_accounts();
                 }
                 self.ws_state = WsState::Connected;
                 self.candles.forget_volume_totals();
@@ -31,23 +34,11 @@ impl App {
                 self.ws_state = WsState::Reconnecting;
                 self.toast_error(reason);
             }
-            TickerEvent::OrderUpdate(value) => {
-                self.toast(
-                    ToastLevel::Info,
-                    format!("order update: {} {}", value.tradingsymbol, value.status),
-                );
-
-                let now = Instant::now();
-                let recent = self
-                    .last_postback_refresh
-                    .is_some_and(|at| now.duration_since(at) < Duration::from_secs(2));
-                if !recent {
-                    self.last_postback_refresh = Some(now);
-                    data::spawn_refresh_orders(self.client.clone(), self.events_tx.clone());
-                    data::spawn_refresh_positions(self.client.clone(), self.events_tx.clone());
-                }
-            }
+            TickerEvent::OrderUpdate(value) => self.order_update(*value),
             TickerEvent::InvalidOrderUpdate { error, .. } => {
+                self.order_changed();
+                self.changed(Resource::Holdings);
+                self.changed(Resource::Gtt);
                 self.toast_error(format!("order update could not be decoded: {error}"));
             }
             TickerEvent::Closed(reason) => {

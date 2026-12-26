@@ -37,7 +37,14 @@ fn authorisation_link(response: &Value, api_key: &str) -> kiteconnect::Result<St
 /// # Errors
 /// Returns an error if the request fails or the response cannot be decoded.
 pub async fn mf_holdings(client: &KiteConnect) -> kiteconnect::Result<Vec<MfHolding>> {
-    let data = client.call(Request::get("/portfolio/holdings/mf")).await?;
+    decode_mf_holdings(mf_holdings_call(client).await?)
+}
+
+pub(crate) fn mf_holdings_call(client: &KiteConnect) -> kiteconnect::Call<Value> {
+    client.call(Request::get("/portfolio/holdings/mf"))
+}
+
+pub(crate) fn decode_mf_holdings(data: Value) -> kiteconnect::Result<Vec<MfHolding>> {
     serde_json::from_value(data).map_err(|source| kiteconnect::Error::Decode {
         path: "/portfolio/holdings/mf".to_string(),
         source,

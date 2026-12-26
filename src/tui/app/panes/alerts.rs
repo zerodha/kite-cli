@@ -1,5 +1,6 @@
 use super::super::modals::cancellation::batch_review_lines;
 use super::super::{App, Modal, ToastLevel};
+use crate::tui::app::refresh::Resource;
 use crate::tui::data::{self, Alert};
 use crate::tui::ticket::{ConfirmState, PendingAction};
 use crossterm::event::{KeyCode, KeyEvent};
@@ -150,11 +151,7 @@ impl App {
             KeyCode::Esc => self.alert_history = None,
 
             KeyCode::Char('R') => {
-                data::spawn_refresh_alerts(
-                    self.client.clone(),
-                    self.events_tx.clone(),
-                    self.alert_fetch_requests.clone(),
-                );
+                self.request_snapshot(Resource::Alerts);
                 self.toast(ToastLevel::Info, "refreshing…");
             }
             KeyCode::Char('a') => self.open_new_alert_search(),

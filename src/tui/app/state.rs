@@ -136,7 +136,7 @@ impl App {
             preview_seq: 0,
             alert_request_seq: 0,
             order_history_seq: 0,
-            last_postback_refresh: None,
+            refresh: super::refresh::Refresh::new(settings.poll_intervals()),
             hit: RefCell::new(ui::HitMap::default()),
             books: pane_state::Books::default(),
             watch_pane,

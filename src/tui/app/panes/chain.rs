@@ -797,6 +797,8 @@ mod tests {
                 .expect("the candles arrive")
                 .expect("the channel stays open");
             app.on_event(event);
+            app.candle_requests.settle_for_test();
+            app.pump_candles();
         }
     }
 

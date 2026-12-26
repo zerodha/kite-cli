@@ -7,6 +7,7 @@ use super::panes::mf::mf_key;
 use super::panes::orders::order_key;
 use super::panes::positions::position_key;
 use super::{App, Book, ToastLevel};
+use crate::tui::app::refresh::Resource;
 use crate::tui::data;
 #[cfg(test)]
 use crate::tui::pane_state::ChartBinding;
@@ -208,9 +209,6 @@ impl App {
     }
 
     pub(in crate::tui::app) fn refresh_active(&mut self) {
-        let client = self.client.clone();
-        let tx = self.events_tx.clone();
-
         match self.focused_pane() {
             PaneId::TradingWatch => {
                 self.reload_catalog();
@@ -229,43 +227,39 @@ impl App {
             | PaneId::OverviewHoldings
             | PaneId::OverviewIndices
             | PaneId::OverviewMovers => {
-                data::spawn_refresh_positions(client.clone(), tx.clone());
-                data::spawn_refresh_holdings(client.clone(), tx.clone());
-                data::spawn_refresh_orders(client.clone(), tx.clone());
-
-                self.refresh_movers();
+                self.request_snapshot(Resource::Positions);
+                self.request_snapshot(Resource::Holdings);
+                self.request_snapshot(Resource::Orders);
+                self.request_snapshot(Resource::Gtt);
+                self.request_movers();
             }
             PaneId::PortfolioPositions => {
-                data::spawn_refresh_positions(client.clone(), tx.clone());
+                self.request_snapshot(Resource::Positions);
             }
             PaneId::TradingOrders | PaneId::OrdersBook => {
-                data::spawn_refresh_orders(client.clone(), tx.clone());
+                self.request_snapshot(Resource::Orders);
             }
-            PaneId::PortfolioHoldings | PaneId::PortfolioFunds => {
-                data::spawn_refresh_holdings(client.clone(), tx.clone());
+            PaneId::PortfolioHoldings => {
+                self.request_snapshot(Resource::Holdings);
             }
-            PaneId::PortfolioMf => data::spawn_refresh_mf_holdings(client.clone(), tx.clone()),
-            PaneId::OrdersGtt => data::spawn_refresh_gtts(client.clone(), tx.clone()),
-
-            PaneId::OrdersAlerts => {
-                data::spawn_refresh_alerts(
-                    client.clone(),
-                    tx.clone(),
-                    self.alert_fetch_requests.clone(),
-                );
-            }
+            PaneId::PortfolioMf => self.request_snapshot(Resource::Mf),
+            PaneId::OrdersGtt => self.request_snapshot(Resource::Gtt),
+            PaneId::OrdersAlerts => self.request_snapshot(Resource::Alerts),
             PaneId::InvestBids => {
                 self.refresh_bids();
-                data::spawn_refresh_auctions(client.clone(), tx.clone());
+                if self.bids_pane.section() == crate::tui::bids::Section::Auctions {
+                    self.request_snapshot(Resource::Auctions);
+                }
             }
 
-            PaneId::DerivativesChain
+            PaneId::PortfolioFunds
+            | PaneId::DerivativesChain
             | PaneId::DerivativesChart
             | PaneId::DerivativesLeg
             | PaneId::TradingChart
             | PaneId::TradingDepth => {}
         }
-        data::spawn_refresh_margins(client, tx);
+        self.request_snapshot(Resource::Margins);
         self.toast(ToastLevel::Info, "refreshing…");
     }
 }
@@ -449,6 +443,8 @@ mod tests {
 
         app.on_key(tab);
         app.on_key(char_key('r'));
+        app.ws_state = crate::tui::event::WsState::Connected;
+        app.refresh_accounts();
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
             let event = tokio::time::timeout_at(deadline, events_rx.recv())

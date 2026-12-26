@@ -1,5 +1,6 @@
 use super::charts::now_epoch;
 use super::{App, Modal, ToastLevel};
+use crate::tui::app::refresh::Resource;
 use crate::tui::data;
 use crate::tui::workspace::PaneId;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -256,15 +257,14 @@ impl App {
             KeyCode::Char('G') => self.set_selection(usize::MAX),
 
             KeyCode::Char('A') => {
-                data::spawn_refresh_alerts(
-                    self.client.clone(),
-                    self.events_tx.clone(),
-                    self.alert_fetch_requests.clone(),
-                );
+                self.request_snapshot(Resource::Alerts);
                 self.show_pane(PaneId::OrdersAlerts);
             }
 
-            KeyCode::Char('F') => self.modals.push(Modal::Funds),
+            KeyCode::Char('F') => {
+                self.refresh.activate(Resource::Margins);
+                self.modals.push(Modal::Funds);
+            }
 
             KeyCode::Char('n') => self.open_notes(),
 

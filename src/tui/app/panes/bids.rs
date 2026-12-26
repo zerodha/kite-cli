@@ -60,7 +60,7 @@ impl App {
         }
     }
 
-    /// Asks Kite for the open section. Auctions have their own poller.
+    /// Asks Kite for the open section. Auctions refresh with the account books.
     pub(in crate::tui::app) fn refresh_bids(&self) {
         let section = self.bids_pane.section();
         if section == BidsSection::Auctions {
@@ -225,7 +225,7 @@ mod tests {
 
         for (section, expected) in [
             (BidsSection::Government, [1, 1, 1, 1, 0, 0]),
-            // Auctions have their own poller.
+            // Auctions refresh with the account books.
             (BidsSection::Auctions, [1, 1, 1, 1, 0, 0]),
             (BidsSection::CorporateActions, [1, 1, 1, 1, 1, 0]),
             (BidsSection::Sse, [1, 1, 1, 1, 1, 1]),

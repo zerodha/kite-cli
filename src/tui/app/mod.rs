@@ -20,9 +20,12 @@ mod notifications;
 mod palette;
 mod panes;
 mod reconcile;
+mod refresh;
 mod state;
 mod subscriptions;
 mod workspaces;
+
+pub(in crate::tui) use refresh::AccountStatus;
 
 use crate::cli::StreamMode;
 use crate::positions::{PositionGrouping, PositionGroups};
@@ -346,7 +349,7 @@ pub struct App {
 
     order_history_seq: u64,
 
-    last_postback_refresh: Option<Instant>,
+    refresh: refresh::Refresh,
 
     pub hit: RefCell<ui::HitMap>,
 

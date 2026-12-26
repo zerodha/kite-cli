@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 
 pub const MAX_CANDLES: usize = 1000;
 
+// Even a zero-latency history service should see at most three starts per second.
+const HISTORY_GAP: Duration = Duration::from_millis(400);
 pub const DEBOUNCE: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -198,6 +200,7 @@ struct Pending {
 pub struct CandleRequests {
     queue: Vec<Pending>,
     inflight: Option<SeriesKey>,
+    next_start: Option<Instant>,
     failed: Vec<SeriesKey>,
     moved: Option<Instant>,
 }
@@ -247,15 +250,19 @@ impl CandleRequests {
     }
 
     pub fn take_next(&mut self) -> Option<SeriesKey> {
-        if self.inflight.is_some() {
+        self.take_next_at(Instant::now())
+    }
+
+    fn take_next_at(&mut self, now: Instant) -> Option<SeriesKey> {
+        if self.inflight.is_some() || self.next_start.is_some_and(|at| now < at) {
             return None;
         }
-        let index = self
-            .queue
-            .iter()
-            .position(|pending| pending.immediate || pending.since.elapsed() >= DEBOUNCE)?;
+        let index = self.queue.iter().position(|pending| {
+            pending.immediate || now.duration_since(pending.since) >= DEBOUNCE
+        })?;
         let pending = self.queue.remove(index);
         self.inflight = Some(pending.key);
+        self.next_start = Some(now + HISTORY_GAP);
         Some(pending.key)
     }
 
@@ -266,6 +273,9 @@ impl CandleRequests {
         if ok {
             self.clear_failure(key);
         } else if !self.failed.contains(&key) {
+            // Back off the whole queue on errors, including HTTP 429. A failed
+            // series still requires an explicit request to retry.
+            self.next_start = Some(Instant::now() + Duration::from_secs(2));
             self.failed.push(key);
         }
     }
@@ -299,6 +309,7 @@ impl CandleRequests {
 
     #[cfg(test)]
     pub fn settle_for_test(&mut self) {
+        self.next_start = None;
         let settled = Instant::now()
             .checked_sub(DEBOUNCE)
             .expect("test clock supports debounce backdating");
@@ -530,7 +541,16 @@ mod tests {
 
         requests.finish(five, true);
         assert!(!requests.is_loading(five));
-        assert_eq!(requests.take_next(), Some(day));
+        let deadline = requests.next_start.unwrap();
+        assert_eq!(
+            requests.take_next_at(
+                deadline
+                    .checked_sub(std::time::Duration::from_millis(1))
+                    .unwrap()
+            ),
+            None
+        );
+        assert_eq!(requests.take_next_at(deadline), Some(day));
     }
 
     #[test]
@@ -557,6 +577,7 @@ mod tests {
         requests.want_all([first, second], false);
         assert_eq!(requests.take_next(), Some(first));
         requests.finish(first, true);
+        requests.next_start = None;
         assert_eq!(
             requests.take_next(),
             Some(second),
@@ -570,6 +591,7 @@ mod tests {
         requests.settle_for_test();
         assert_eq!(requests.take_next(), Some(third));
         requests.finish(third, true);
+        requests.next_start = None;
 
         requests.want_all([fourth], false);
         assert_eq!(requests.take_next(), Some(fourth), "after a rest");
@@ -608,5 +630,15 @@ mod tests {
         requests.want(five, true);
         assert_eq!(requests.queued(), vec![five], "an explicit want retries");
         assert!(!requests.has_failed(five));
+        let retry = requests.next_start.unwrap();
+        assert_eq!(
+            requests.take_next_at(
+                retry
+                    .checked_sub(std::time::Duration::from_secs(1))
+                    .unwrap()
+            ),
+            None
+        );
+        assert_eq!(requests.take_next_at(retry), Some(five));
     }
 }

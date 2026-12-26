@@ -3,6 +3,7 @@ mod websocket;
 
 use super::charts::now_epoch;
 use super::notifications::ToastSource;
+use super::refresh::Resource;
 use super::{App, Book, Modal, ToastLevel};
 use crate::tui::bids;
 use crate::tui::candles::SeriesKey;
@@ -13,14 +14,22 @@ use crossterm::event::{MouseEvent, MouseEventKind};
 
 impl App {
     pub fn on_event(&mut self, event: AppEvent) {
+        if matches!(
+            event,
+            AppEvent::Key(_) | AppEvent::Mouse(_) | AppEvent::Paste(_)
+        ) {
+            self.refresh.input(std::time::Instant::now());
+        }
         self.toast_source = match &event {
             AppEvent::Data(event) if event.is_write_result() => {
                 self.writes_in_flight = self.writes_in_flight.saturating_sub(1);
                 ToastSource::WriteResult
             }
-            AppEvent::Data(_) | AppEvent::Ws(_) | AppEvent::Timer | AppEvent::Session(_) => {
-                ToastSource::Background
-            }
+            AppEvent::Validated { .. }
+            | AppEvent::Data(_)
+            | AppEvent::Ws(_)
+            | AppEvent::Timer
+            | AppEvent::Session(_) => ToastSource::Background,
             _ => ToastSource::Input,
         };
         if matches!(
@@ -57,6 +66,11 @@ impl App {
             }
             AppEvent::Ws(event) => self.on_ws(event),
             AppEvent::Data(event) => self.on_data(event),
+            AppEvent::Validated {
+                resource,
+                etag,
+                data,
+            } => self.validated_snapshot(resource, etag, data),
             AppEvent::Session(change) => self.session_change = Some(change),
         }
         self.toast_source = ToastSource::Input;
@@ -67,6 +81,7 @@ impl App {
         reason = "exhaustive event dispatch keeps each variant and its effects together"
     )]
     pub(in crate::tui::app) fn on_data(&mut self, event: DataEvent) {
+        self.finish_snapshot(&event);
         match event {
             DataEvent::Circuits { tokens, result } => self.on_circuits(&tokens, result),
             DataEvent::Positions(Ok(positions)) => {
@@ -240,7 +255,7 @@ impl App {
                     ToastLevel::Error
                 };
                 self.toast(level, result.summary("GTT", "GTTs", "deleted"));
-                data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
+                self.changed(Resource::Gtt);
             }
             DataEvent::MarginPreview { seq, result } => {
                 if let Some(Modal::Confirm(state)) = self.modals.last_mut()
@@ -258,18 +273,17 @@ impl App {
                 }
             }
             DataEvent::GttDeleted(result) => {
+                self.changed(Resource::Gtt);
                 self.pending_action = false;
                 match result {
                     Ok(trigger_id) => {
                         self.toast(ToastLevel::Success, format!("GTT deleted: {trigger_id}"));
-                        data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
                     }
                     Err(err) => {
                         self.toast(
                             ToastLevel::Error,
                             format!("GTT deletion request failed: {err}"),
                         );
-                        data::spawn_refresh_gtts(self.client.clone(), self.events_tx.clone());
                     }
                 }
             }

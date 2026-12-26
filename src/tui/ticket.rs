@@ -1635,26 +1635,16 @@ fn gtt_confirmation(
 const ICEBERG_MIN_EQUITY_VALUE: f64 = 100_000.0;
 const ICEBERG_MIN_FNO_LOTS: u64 = 5;
 
-fn iceberg_size_rule(
-    state: &TicketState,
-    qty: u64,
-    price: Option<f64>,
-    ltp: Option<f64>,
-) -> Result<(), TicketIssue> {
+fn iceberg_size_rule(state: &TicketState, qty: u64, price: f64) -> Result<(), TicketIssue> {
     let lot = u64::from(state.lot_size.max(1));
     if matches!(segment_class(&state.exchange), SegmentClass::Equity) {
-        let Some(ltp) = ltp else { return Ok(()) };
-        let mark = price.unwrap_or(ltp);
-        if mark <= 0.0 {
-            return Ok(());
-        }
         #[expect(
             clippy::cast_precision_loss,
             reason = "minimum order value compares quantity with an f64 price"
         )]
-        let value = qty as f64 * mark;
+        let value = qty as f64 * price;
         if value < ICEBERG_MIN_EQUITY_VALUE {
-            let min_qty = (ICEBERG_MIN_EQUITY_VALUE / mark).ceil();
+            let min_qty = (ICEBERG_MIN_EQUITY_VALUE / price).ceil();
             return Err(FormIssue::at(
                 TicketField::Quantity,
                 format!(
@@ -1685,7 +1675,6 @@ fn iceberg_quantities(
     state: &TicketState,
     qty: u64,
     price: Option<f64>,
-    ltp: Option<f64>,
 ) -> Result<Option<(u64, u64)>, TicketIssue> {
     if state.variety_is_iceberg() {
         if !ticket_varieties(&state.exchange).contains(&"iceberg") {
@@ -1703,7 +1692,10 @@ fn iceberg_quantities(
             .ok_or_else(|| {
                 FormIssue::at(TicketField::Legs, "iceberg legs must be between 2 and 50")
             })?;
-        iceberg_size_rule(state, qty, price, ltp)?;
+        // Every order type an iceberg takes has a price.
+        if let Some(price) = price {
+            iceberg_size_rule(state, qty, price)?;
+        }
         let per_leg = orders::iceberg_leg_quantity(
             &state.exchange,
             qty.cast_signed(),
@@ -1742,6 +1734,7 @@ fn ticket_issue(issue: &OrderIssue) -> TicketIssue {
         OrderField::Protection => (TicketField::OrderType, "no market protection"),
         OrderField::Legs => (TicketField::Legs, "iceberg legs"),
         OrderField::Disclosed => (TicketField::Quantity, "disclosed quantity"),
+        OrderField::Validity => (TicketField::Validity, "validity"),
     };
     FormIssue::at(field, issue.message(name))
 }
@@ -1939,7 +1932,7 @@ pub fn build_confirm(
     orders::check_place(variety, &params).map_err(|issue| ticket_issue(&issue))?;
     require_order_on_tick(state, &params)?;
     params.product = Some(wire(resolve_product(state)?)?);
-    if let Some((legs, per_leg)) = iceberg_quantities(state, qty, params.price, ltp)? {
+    if let Some((legs, per_leg)) = iceberg_quantities(state, qty, params.price)? {
         params.iceberg_legs = Some(legs.cast_signed());
         params.iceberg_quantity = Some(per_leg.cast_signed());
     } else if !state.effective_autoslice() {

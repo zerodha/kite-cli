@@ -244,9 +244,12 @@ fn a_review_shows_every_value_the_request_sends_and_nothing_else() {
                 state.trigger = "1523.40".into();
                 state.market_protection = true;
                 state.variety = variety;
+                state.qty = "100".into();
                 state.validity = validity;
                 state.autoslice = autoslice;
-                if variety != 2 || !crate::orders::is_stop(order_type) {
+                if (variety != 1 || crate::orders::needs_price(order_type))
+                    && (variety != 2 || !crate::orders::is_stop(order_type))
+                {
                     states.push(state);
                 }
             }
@@ -1028,10 +1031,10 @@ fn autoslice_param_only_when_enabled() {
 }
 
 #[test]
-fn confirmation_lines_include_ttl_iceberg_and_market_protection() {
+fn confirmation_lines_include_ttl_and_iceberg() {
     let mut state = ticket();
     state.qty = "100".to_string();
-    state.order_type = OrderType::SlM;
+    state.order_type = OrderType::Sl;
     state.trigger = "1520.00".to_string();
     state.validity = 2;
     state.validity_ttl = 5;
@@ -1044,11 +1047,10 @@ fn confirmation_lines_include_ttl_iceberg_and_market_protection() {
             ("Symbol", "NSE:INFY"),
             ("Side", "BUY"),
             ("Qty", "100"),
-            ("Type", "SL-M trg 1520"),
+            ("Type", "SL @ 1523.4 trg 1520"),
             ("Product", "CNC"),
             ("Validity", "TTL 15m"),
             ("Iceberg", "2 legs × 50"),
-            ("Protection", "automatic"),
             ("Variety", "ICEBERG"),
         ]
         .map(|(key, value)| (key.to_string(), value.to_string()))
@@ -1130,7 +1132,7 @@ fn iceberg_variety_derives_leg_quantity() {
     let mut state = ticket();
     state.variety = 1; // iceberg
     state.iceberg_legs = "3".to_string();
-    state.qty = "9".to_string();
+    state.qty = "99".to_string();
     let confirm = build_confirm(&state, None, 0).unwrap();
     assert!(matches!(
         confirm.action,
@@ -1142,7 +1144,7 @@ fn iceberg_variety_derives_leg_quantity() {
     let form = wire_form(&confirm.action);
     let get = |key: &str| form.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
     assert_eq!(get("iceberg_legs"), Some("3"));
-    assert_eq!(get("iceberg_quantity"), Some("3"));
+    assert_eq!(get("iceberg_quantity"), Some("33"));
     state.variety = 0;
     let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     assert!(!form.iter().any(|(k, _)| k == "iceberg_legs"));
@@ -1154,13 +1156,13 @@ fn iceberg_rounds_uneven_split_up_like_kite_web() {
     let mut state = ticket();
     state.variety = 1;
     state.iceberg_legs = "3".to_string();
-    state.qty = "10".to_string();
+    state.qty = "100".to_string();
     let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     let per_leg = form
         .iter()
         .find(|(key, _)| key == "iceberg_quantity")
         .map(|(_, value)| value.as_str());
-    assert_eq!(per_leg, Some("4"));
+    assert_eq!(per_leg, Some("34"));
 }
 
 #[test]
@@ -1248,10 +1250,30 @@ fn equity_iceberg_requires_a_one_lakh_order_value() {
         "Equity Iceberg orders require minimum 1,00,000 value, set order qty. to atleast 200 \
          (current value: 50000.00)"
     );
+    assert_eq!(
+        build_confirm(&state, None, 0).unwrap_err().field,
+        Some(TicketField::Quantity),
+        "the limit price sets the value, so no tick is needed"
+    );
     state.qty = "200".to_string();
     assert!(build_confirm(&state, Some(500.0), 0).is_ok());
-    state.qty = "100".to_string();
     assert!(build_confirm(&state, None, 0).is_ok());
+
+    state.order_type = OrderType::Market;
+    let issue = build_confirm(&state, Some(500.0), 0).unwrap_err();
+    assert_eq!(issue.field, Some(TicketField::OrderType));
+    assert_eq!(issue.message, "iceberg orders support LIMIT or SL orders");
+}
+
+#[test]
+fn a_bfo_order_cannot_expire_after_some_minutes() {
+    let mut state = ticket();
+    state.exchange = "BFO".to_string();
+    state.product = 2;
+    state.validity = 2;
+    let issue = build_confirm(&state, Some(500.0), 0).unwrap_err();
+    assert_eq!(issue.field, Some(TicketField::Validity));
+    assert_eq!(issue.message, "validity TTL is not supported on BFO");
 }
 
 #[test]

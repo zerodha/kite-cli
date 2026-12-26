@@ -38,10 +38,11 @@ fn watchlist_title(watch: marketwatch::Watch<'_, '_>) -> String {
         write!(title, " ({}/{})", watch.position() + 1, watch.count())
             .expect("writing to a String");
     }
-    if let Some(pending) = watch.pending() {
-        write!(title, " · {pending}…").expect("writing to a String");
-    } else if watch.is_refreshing() {
+    // A pending change can be another list's.
+    if watch.is_refreshing() {
         title.push_str(" · refreshing…");
+    } else if let Some(pending) = watch.pending() {
+        write!(title, " · {pending}…").expect("writing to a String");
     } else if watch.is_stale() {
         title.push_str(" · stale, r to reload");
     } else if watch.is_static() {

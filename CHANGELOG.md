@@ -66,6 +66,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The TUI header shows `F&O open` from 15:30 to 15:45 on weekdays, while NFO and BFO still trade. It showed `closed`.
 - The TUI header shows `closed` on NSE and BSE trading holidays until the end of 2027. It showed `pre-open`, `open` and `F&O open`, as on any weekday.
 - The TUI's Holdings and Positions panes sort a row last when it shows no value for the sorted P&L or `CHG%`. A holding marked `N/A` could be first in the default order.
+- The TUI's Depth pane no longer shows old bids and asks next to a newer price when you come back to an instrument. It waits for the current ones.
 - The `52wk` bar in the TUI's zoomed Depth pane covers 52 weeks. It covered about 36, so it could miss the real high or low. An instrument with a shorter history shows the weeks it covers, such as `23wk`. The `1D` chart loads 365 days instead of 250.
 - `wl RENAME` in capitals in the TUI command palette offers the space before the new name, as `wl rename` does.
 - Clicking `>` in a TUI form, such as the TTL minutes of an order ticket, moves to the next value. Only the space before it worked.

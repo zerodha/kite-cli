@@ -303,6 +303,12 @@ mod tests {
         fn poll(app: &mut App, last: f64) -> (f64, f64) {
             poll_asked_at(app, Instant::now(), last)
         }
+        // Two calls to the Windows clock in a row can give the same time.
+        fn just_now() -> Instant {
+            let now = Instant::now();
+            std::thread::sleep(Duration::from_millis(2));
+            now
+        }
         let reconnecting = || TickerEvent::Reconnecting {
             attempt: 1,
             delay: Duration::from_secs(1),
@@ -315,7 +321,7 @@ mod tests {
         (tick.low, tick.high, tick.close) = (Some(89.0), Some(110.0), Some(100.0));
         tick.last_trade_time = Some(1_757_500_000);
         tick.depth = Some(kiteconnect::ticker::MarketDepth::default());
-        let before_the_tick = Instant::now();
+        let before_the_tick = just_now();
         app.on_ws(TickerEvent::Ticks(vec![tick]));
         assert_eq!(poll(&mut app, 95.0), (90.0, 100.0), "the tick is newer");
 
@@ -343,7 +349,7 @@ mod tests {
         );
         assert!(tick.depth.is_none() && tick.last_trade_time.is_none());
 
-        let asked_first = Instant::now();
+        let asked_first = just_now();
         assert_eq!(poll(&mut app, 120.0), (120.0, -200.0));
         app.on_data(DataEvent::PolledPrices {
             asked_at: asked_first,

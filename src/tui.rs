@@ -353,7 +353,7 @@ where
 
         let event = loop {
             match events.recv().await {
-                Some(AppEvent::Mouse(mouse)) if app.is_idle_move(mouse) => {}
+                Some(AppEvent::Mouse(mouse, _)) if app.is_idle_move(mouse) => {}
                 Some(event) => break event,
                 None => return Ok(SessionExit::Quit),
             }
@@ -490,7 +490,7 @@ mod tests {
         tokio::spawn(async move {
             for column in 0..50 {
                 let _ = events_tx
-                    .send(AppEvent::Mouse(crossterm::event::MouseEvent {
+                    .send(AppEvent::mouse(crossterm::event::MouseEvent {
                         kind: crossterm::event::MouseEventKind::Moved,
                         column,
                         row: 0,

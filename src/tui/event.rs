@@ -18,7 +18,8 @@ pub enum AppEvent {
     ConfirmDue(u64),
     Paste(String),
     Shutdown,
-    Mouse(MouseEvent),
+    /// A mouse event, and when it came.
+    Mouse(MouseEvent, Instant),
     Resize,
     Ws(TickerEvent),
     Data(DataEvent),
@@ -30,6 +31,11 @@ impl AppEvent {
     /// A key that came just now.
     pub fn key(key: KeyEvent) -> Self {
         Self::Key(key, Instant::now())
+    }
+
+    /// A mouse event that came just now.
+    pub fn mouse(mouse: MouseEvent) -> Self {
+        Self::Mouse(mouse, Instant::now())
     }
 }
 
@@ -83,7 +89,7 @@ pub fn spawn_terminal_events(tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
                             | MouseEventKind::Drag(MouseButton::Left)
                     ) =>
                 {
-                    AppEvent::Mouse(mouse)
+                    AppEvent::mouse(mouse)
                 }
                 Event::Resize(_, _) => AppEvent::Resize,
                 Event::Paste(text) => AppEvent::Paste(text),

@@ -84,7 +84,7 @@ const CANCEL: forms::FormAction = forms::FormAction {
 const TOO_SMALL: &str = "Esc closes without sending.";
 
 pub(super) fn draw_funds_pane(frame: &mut Frame, area: Rect, app: &App, focused: bool) {
-    let block = super::focus_panel(&funds_title(app), focused);
+    let block = super::focus_panel(funds_title(app), focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.is_empty() {

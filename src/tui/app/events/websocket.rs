@@ -35,7 +35,8 @@ impl App {
                 }
             }
             TickerEvent::Connected => {
-                if self.ws_state == WsState::Reconnecting {
+                let reconnected = self.ws_state == WsState::Reconnecting;
+                if reconnected {
                     self.refetch_charts();
                 }
                 self.ws_state = WsState::Connected;
@@ -43,7 +44,11 @@ impl App {
                 // Keep the display cache, but require a price from this connection for GTTs.
                 self.stale_ltps = self.ticks.keys().copied().collect();
                 self.circuit_failures = 0;
-                self.ensure_circuits();
+                if reconnected {
+                    self.refresh_circuits();
+                } else {
+                    self.ensure_circuits();
+                }
             }
             TickerEvent::Reconnecting { reason, .. } => {
                 self.lose_ticker(WsState::Reconnecting);

@@ -129,7 +129,7 @@ fn install_dir(exe: &Path, invoked: Option<&Path>, requested: Option<Version>) -
     let binary = if cfg!(windows) { "kite.exe" } else { "kite" };
     let Some(dir) = exe
         .parent()
-        .filter(|_| exe.file_name().is_some_and(|name| name == binary))
+        .filter(|dir| replaced_by_installer(exe, &dir.join(binary)))
     else {
         bail!(
             "{} is not named {binary}, so the installer would not replace it; {USE_PACKAGE_MANAGER}",
@@ -149,6 +149,21 @@ fn install_dir(exe: &Path, invoked: Option<&Path>, requested: Option<Version>) -
     }
     let _ = std::fs::remove_file(&probe);
     Ok(dir.to_path_buf())
+}
+
+/// Whether a file written to `target` replaces `exe`. Windows and macOS usually
+/// ignore case in file names, and report `exe` as it was typed or saved.
+fn replaced_by_installer(exe: &Path, target: &Path) -> bool {
+    let same_file = || {
+        let exe = exe.canonicalize();
+        exe.is_ok_and(|exe| target.canonicalize().is_ok_and(|target| target == exe))
+    };
+    exe.file_name() == target.file_name()
+        || (exe
+            .file_name()
+            .zip(target.file_name())
+            .is_some_and(|(exe, target)| exe.eq_ignore_ascii_case(target))
+            && same_file())
 }
 
 /// winget keeps portable packages under `WinGet\Packages` and links their
@@ -323,6 +338,40 @@ mod tests {
         std::fs::write(&renamed, "").unwrap();
         let error = install_dir(&renamed, None, None).unwrap_err();
         assert!(error.to_string().contains("is not named kite"), "{error}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn letter_case_matters_only_where_the_file_system_minds_it() {
+        let binary = if cfg!(windows) { "kite.exe" } else { "kite" };
+        for name in [binary.to_uppercase(), binary.replacen('k', "K", 1)] {
+            let dir = scratch(&format!("case-{name}"));
+            let exe = dir.join(&name);
+            std::fs::write(&exe, "").unwrap();
+            let ignores_case = dir.join(binary).exists();
+            if cfg!(windows) {
+                assert!(ignores_case);
+            }
+            // The system can also report the name in another case than on disk.
+            for exe in [exe, dir.join(binary.replace('t', "T"))] {
+                let found = install_dir(&exe, None, None);
+                if ignores_case {
+                    assert_eq!(found.unwrap(), dir);
+                } else {
+                    let error = found.unwrap_err();
+                    assert!(error.to_string().contains("is not named kite"), "{error}");
+                }
+            }
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+        // Where case matters, `Kite` beside `kite` is another file.
+        let dir = scratch("case-both");
+        std::fs::write(dir.join(binary), "").unwrap();
+        let other = dir.join(binary.replacen('k', "K", 1));
+        if !other.exists() {
+            std::fs::write(&other, "").unwrap();
+            assert!(install_dir(&other, None, None).is_err());
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

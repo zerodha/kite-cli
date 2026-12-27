@@ -478,7 +478,7 @@ mod tests {
 
     fn key(events_tx: &mpsc::Sender<AppEvent>, code: KeyCode, mods: KeyModifiers) {
         events_tx
-            .try_send(AppEvent::Key(KeyEvent::new(code, mods)))
+            .try_send(AppEvent::key(KeyEvent::new(code, mods)))
             .expect("channel has room");
     }
 
@@ -619,12 +619,12 @@ mod tests {
         assert!(!app.pending_action, "the order was sent before its review");
 
         app.should_quit = false;
-        key(&events_tx, KeyCode::Enter, KeyModifiers::NONE);
+        key(&events_tx, KeyCode::Char('y'), KeyModifiers::NONE);
         key(&events_tx, KeyCode::Char('c'), KeyModifiers::CONTROL);
         drive(&mut terminal, &mut app, &mut events_rx)
             .await
             .expect("loop ends cleanly");
-        assert!(app.pending_action, "Enter on a drawn review sends it");
+        assert!(app.pending_action, "y on a drawn review sends it");
         assert!(app.modals.is_empty());
     }
 

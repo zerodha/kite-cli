@@ -536,7 +536,7 @@ mod tests {
 
     fn press(app: &mut crate::tui::app::App, key: char) {
         use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-        app.on_event(crate::tui::event::AppEvent::Key(KeyEvent::new(
+        app.on_event(crate::tui::event::AppEvent::key(KeyEvent::new(
             KeyCode::Char(key),
             KeyModifiers::NONE,
         )));

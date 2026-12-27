@@ -872,6 +872,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_waiting_confirm_is_dropped_when_the_order_fills_further() {
+        let order = |filled: f64| {
+            let mut order = sample_order("OPEN");
+            order.quantity = 10.0;
+            order.filled_quantity = filled;
+            order.pending_quantity = 10.0 - filled;
+            order
+        };
+        for (filled, waits) in [(7.0, true), (8.0, false)] {
+            let mut app = listed_app();
+            app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
+            app.on_data(DataEvent::Orders(Ok(vec![order(7.0)])));
+            app.open_modify_ticket(&order(7.0));
+            edit_ticket(&mut app, |state| state.qty = "9".to_string());
+            enter(&mut app);
+            let Some(Modal::Confirm(review)) = app.modals.last() else {
+                panic!("the change opens a review");
+            };
+            review
+                .viewport
+                .wait_to_confirm(char_key_code(KeyCode::Enter), 1);
+            app.on_data(DataEvent::Orders(Ok(vec![order(filled)])));
+            let Some(Modal::Confirm(review)) = app.modals.last() else {
+                panic!("the review stays open");
+            };
+            assert_eq!(review.viewport.take_confirm(Some(1)).is_some(), waits);
+        }
+    }
+
+    #[tokio::test]
     async fn a_queued_enter_cannot_accept_a_change_nobody_has_seen() {
         let mut app = exit_ticket(10);
         enter(&mut app);

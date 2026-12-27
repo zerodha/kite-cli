@@ -794,14 +794,14 @@ mod tests {
                 false,
             ))
         };
-        app.on_event(AppEvent::Key(KeyEvent::new(
+        app.on_event(AppEvent::key(KeyEvent::new(
             KeyCode::Char('p'),
             KeyModifiers::CONTROL,
         )));
         assert!(hints(&app).contains(&"Enter:apply"));
         assert!(!hints(&app).contains(&"Tab:complete"));
-        app.on_event(AppEvent::Key(key(KeyCode::Esc)));
-        app.on_event(AppEvent::Key(KeyEvent::new(
+        app.on_event(AppEvent::key(key(KeyCode::Esc)));
+        app.on_event(AppEvent::key(KeyEvent::new(
             KeyCode::Char('k'),
             KeyModifiers::CONTROL,
         )));

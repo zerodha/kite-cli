@@ -25,7 +25,7 @@ impl App {
         };
         if matches!(
             event,
-            AppEvent::Key(_)
+            AppEvent::Key(..)
                 | AppEvent::Paste(_)
                 | AppEvent::Mouse(MouseEvent {
                     kind: MouseEventKind::Down(_),
@@ -33,11 +33,16 @@ impl App {
                 })
         ) {
             self.release_seen_failure();
+            self.drop_waiting_confirm();
         }
         match event {
-            AppEvent::Key(key) => self.on_key(key),
+            AppEvent::Key(key, at) => self.on_terminal_key(key, at),
+            AppEvent::ConfirmDue(id) => self.settle_confirm(id),
             AppEvent::Paste(text) => self.on_paste(&text),
-            AppEvent::Shutdown => self.should_quit = true,
+            AppEvent::Shutdown => {
+                self.drop_waiting_confirm();
+                self.should_quit = true;
+            }
             AppEvent::Mouse(mouse) => self.on_mouse(mouse),
             AppEvent::Timer => {
                 self.sample_prices(now_epoch());
@@ -58,7 +63,10 @@ impl App {
             }
             AppEvent::Ws(event) => self.on_ws(event),
             AppEvent::Data(event) => self.on_data(event),
-            AppEvent::Session(change) => self.session_change = Some(change),
+            AppEvent::Session(change) => {
+                self.drop_waiting_confirm();
+                self.session_change = Some(change);
+            }
         }
         self.toast_source = ToastSource::Input;
     }

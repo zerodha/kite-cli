@@ -1,0 +1,315 @@
+use super::{App, Modal};
+use crate::tui::event::AppEvent;
+use crate::tui::form::FormViewport;
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use std::cell::Cell;
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// The longest wait before a held key starts to repeat, in any system's settings.
+const REPEAT_DELAY: Duration = Duration::from_secs(2);
+/// The longest gap between two repeats, with room for a slow connection.
+const REPEAT_GAP: Duration = Duration::from_millis(250);
+
+/// The latest presses of the keys that confirm a review.
+///
+/// Most terminals send a held key as separate presses, so only their timing tells
+/// it from a key that was pressed again.
+#[derive(Debug, Default)]
+pub(super) struct ConfirmPresses {
+    enter: Option<Instant>,
+    yes: Option<Instant>,
+    /// How many presses have waited to confirm, to tell the end of each wait apart.
+    waits: Cell<u64>,
+    /// How long before the key being handled the same key came. `None` for the
+    /// first one, and for a click, which cannot repeat.
+    gap: Option<Duration>,
+}
+
+impl App {
+    /// Handles a key that the terminal sent at `at`.
+    pub(super) fn on_terminal_key(&mut self, key: KeyEvent, at: Instant) {
+        let presses = &mut self.confirm_presses;
+        let last = match key.code {
+            KeyCode::Enter => Some(&mut presses.enter),
+            KeyCode::Char('y') => Some(&mut presses.yes),
+            _ => None,
+        };
+        presses.gap = last
+            .and_then(|last| last.replace(at))
+            .map(|last| at.duration_since(last));
+        self.on_key(key);
+        self.confirm_presses.gap = None;
+    }
+
+    /// Whether a key confirms the review it was pressed on. A held key never does.
+    ///
+    /// The second press of a key can be its first repeat. It waits for `REPEAT_GAP`,
+    /// and counts if the key does not come again by then.
+    pub(super) fn confirms(&self, key: KeyEvent, review: &FormViewport) -> bool {
+        if key.kind == KeyEventKind::Repeat || !review.drawn() {
+            return false;
+        }
+        let Some(gap) = self.confirm_presses.gap.filter(|gap| *gap <= REPEAT_DELAY) else {
+            return true;
+        };
+        if gap > REPEAT_GAP {
+            let id = self.confirm_presses.waits.get().wrapping_add(1);
+            self.confirm_presses.waits.set(id);
+            review.wait_to_confirm(key, id);
+            // This event queues behind every key that came during the wait, so a
+            // slow frame cannot let it pass a repeat, as a look at the clock would.
+            let events = self.events_tx.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(REPEAT_GAP).await;
+                let _ = events.send(AppEvent::ConfirmDue(id)).await;
+            });
+        }
+        false
+    }
+
+    fn open_review(&self) -> Option<&FormViewport> {
+        match self.modals.last()? {
+            Modal::Confirm(review) => Some(&review.viewport),
+            Modal::Alert(form) => Some(&form.viewport),
+            _ => None,
+        }
+    }
+
+    /// Drops a press that waits to confirm, if something came after it that the
+    /// press did not know about.
+    pub(super) fn drop_waiting_confirm(&self) {
+        if let Some(review) = self.open_review() {
+            review.take_confirm(None);
+        }
+    }
+
+    /// Confirms the review if the press with this `id` still waits.
+    pub(super) fn settle_confirm(&mut self, id: u64) {
+        if let Some(key) = self
+            .open_review()
+            .and_then(|review| review.take_confirm(Some(id)))
+        {
+            self.on_key(key);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_support::{
+        H, W, char_key_code, edit_ticket, render, screen, ticket_app,
+    };
+    use super::super::{App, Modal};
+    use crate::tui::event::{AppEvent, SessionChange};
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    use std::time::Duration;
+    use tokio::sync::mpsc;
+    use tokio::time::Instant;
+
+    const ENTER: KeyCode = KeyCode::Enter;
+    const YES: KeyCode = KeyCode::Char('y');
+
+    fn reviewable_ticket() -> Session {
+        let mut app = ticket_app();
+        let (events_tx, events) = mpsc::channel(64);
+        app.events_tx = events_tx;
+        edit_ticket(&mut app, |state| {
+            state.qty = "10".to_string();
+            state.price = "100".to_string();
+        });
+        Session {
+            app,
+            events,
+            sent: false,
+        }
+    }
+
+    /// An app with the events it sends to itself.
+    struct Session {
+        app: App,
+        events: mpsc::Receiver<AppEvent>,
+        /// Whether an order went out. `pending_action` ends with the reply.
+        sent: bool,
+    }
+
+    impl Session {
+        fn on_event(&mut self, event: AppEvent) {
+            self.app.on_event(event);
+            self.sent |= self.app.pending_action;
+        }
+    }
+
+    impl std::ops::Deref for Session {
+        type Target = App;
+        fn deref(&self) -> &App {
+            &self.app
+        }
+    }
+
+    impl std::ops::DerefMut for Session {
+        fn deref_mut(&mut self) -> &mut App {
+            &mut self.app
+        }
+    }
+
+    /// Lets time pass as the event loop does, with a frame and a timer every 10 ms.
+    async fn pass(app: &mut Session, millis: u64) {
+        for _ in 0..millis / 10 {
+            render(app, W, H);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            while let Ok(event) = app.events.try_recv() {
+                app.on_event(event);
+            }
+            app.on_event(AppEvent::Timer);
+        }
+        render(app, W, H);
+    }
+
+    /// Presses each key after its wait in ms, and says whether the order was sent.
+    async fn sent_after(app: &mut Session, keys: &[(u64, KeyCode)]) -> bool {
+        for (wait, code) in keys {
+            pass(app, *wait).await;
+            app.on_event(AppEvent::key(char_key_code(*code)));
+        }
+        pass(app, 1_000).await;
+        app.sent
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_held_key_opens_the_review_and_never_confirms_it() {
+        // The delay and gap of a fast X11 setup, Linux, macOS, the slowest delay,
+        // and repeats without a delay.
+        for (delay, gap) in [(200, 20), (500, 30), (500, 90), (1_900, 120), (30, 30)] {
+            let mut keys = vec![(0, ENTER), (delay, ENTER)];
+            keys.extend([(gap, ENTER); 5]);
+            let mut app = reviewable_ticket();
+            assert!(!sent_after(&mut app, &keys).await, "{delay} {gap}");
+            assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
+        }
+        for keys in [
+            // One repeat is late, as over a slow connection.
+            &[(0, ENTER), (500, ENTER), (200, ENTER), (30, ENTER)][..],
+            // Another key comes between two repeats.
+            &[(0, ENTER), (500, ENTER), (10, KeyCode::Down), (20, ENTER)],
+        ] {
+            let mut app = reviewable_ticket();
+            assert!(!sent_after(&mut app, keys).await, "{keys:?}");
+        }
+
+        // Another event settles nothing either.
+        let mut app = reviewable_ticket();
+        app.on_event(AppEvent::key(char_key_code(ENTER)));
+        pass(&mut app, 500).await;
+        app.on_event(AppEvent::key(char_key_code(ENTER)));
+        app.on_event(AppEvent::Paste("text".into()));
+        app.on_event(AppEvent::Resize);
+        app.on_event(AppEvent::key(char_key_code(ENTER)));
+        pass(&mut app, 1_000).await;
+        assert!(!app.sent);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn presses_that_arrive_together_do_not_confirm_an_undrawn_review() {
+        let mut app = reviewable_ticket();
+        render(&app, W, H);
+        app.on_event(AppEvent::key(char_key_code(ENTER)));
+        app.on_event(AppEvent::key(char_key_code(ENTER)));
+        pass(&mut app, 1_000).await;
+        assert!(!app.sent);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_key_pressed_again_confirms() {
+        let mut app = reviewable_ticket();
+        assert!(sent_after(&mut app, &[(0, ENTER), (400, ENTER)]).await);
+
+        // `y` after `Enter`, and a second `Enter` after a longer look, do not wait.
+        for (wait, code) in [(10, YES), (2_100, ENTER)] {
+            let mut app = reviewable_ticket();
+            app.on_event(AppEvent::key(char_key_code(ENTER)));
+            pass(&mut app, wait).await;
+            app.on_event(AppEvent::key(char_key_code(code)));
+            assert!(app.sent, "{code:?}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_press_confirms_only_the_review_it_was_pressed_on() {
+        let mut app = reviewable_ticket();
+        app.on_event(AppEvent::key(char_key_code(ENTER)));
+        pass(&mut app, 400).await;
+        app.on_event(AppEvent::key(char_key_code(ENTER)));
+        app.on_event(AppEvent::key(char_key_code(KeyCode::Esc)));
+        assert!(matches!(app.modals.last(), Some(Modal::Ticket(_))));
+        pass(&mut app, 1_000).await;
+        assert!(!app.sent);
+        assert!(matches!(app.modals.last(), Some(Modal::Ticket(_))));
+    }
+
+    /// Handles keys that came at these times in ms, and then the events that the app
+    /// sent itself, all after one frame that took `busy` ms.
+    async fn sent_after_slow_frame(first: u64, keys: &[u64], busy: u64) -> bool {
+        let mut app = reviewable_ticket();
+        let start = Instant::now();
+        let at = |millis| start + Duration::from_millis(millis);
+        app.on_event(AppEvent::Key(char_key_code(ENTER), at(0)));
+        render(&app, W, H);
+        if first > 0 {
+            tokio::time::sleep(Duration::from_millis(first)).await;
+            app.on_event(AppEvent::Key(char_key_code(ENTER), at(first)));
+        }
+        // The terminal's keys and the app's own events share one queue.
+        let queue = app.events_tx.clone();
+        for key in keys {
+            tokio::time::sleep_until(at(*key)).await;
+            let key = AppEvent::Key(char_key_code(ENTER), at(*key));
+            queue.try_send(key).unwrap();
+        }
+        tokio::time::sleep_until(at(busy)).await;
+        app.on_event(AppEvent::Timer);
+        pass(&mut app, 1_000).await;
+        app.sent
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_frame_does_not_hide_that_a_key_is_held() {
+        // The frame starts after the first repeat, and the next ones queue behind it.
+        assert!(!sent_after_slow_frame(490, &[520, 550, 580], 800).await);
+        // The frame of the review itself takes longer than any repeat delay.
+        assert!(!sent_after_slow_frame(0, &[500, 530, 560], 3_000).await);
+        // One more press during a slow frame still counts.
+        assert!(sent_after_slow_frame(0, &[600], 800).await);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_waiting_press_is_dropped_when_the_session_ends() {
+        let waiting = async || {
+            let mut app = reviewable_ticket();
+            app.on_event(AppEvent::key(char_key_code(ENTER)));
+            pass(&mut app, 400).await;
+            app.on_event(AppEvent::key(char_key_code(ENTER)));
+            app
+        };
+        for event in [
+            AppEvent::Shutdown,
+            AppEvent::Session(SessionChange::Replaced),
+        ] {
+            let mut app = waiting().await;
+            app.on_event(event);
+            pass(&mut app, 1_000).await;
+            assert!(!app.sent);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reported_repeat_never_confirms() {
+        let mut app = reviewable_ticket();
+        app.on_event(AppEvent::key(char_key_code(ENTER)));
+        pass(&mut app, 500).await;
+        let repeat = KeyEvent::new_with_kind(ENTER, KeyModifiers::NONE, KeyEventKind::Repeat);
+        app.on_event(AppEvent::key(repeat));
+        pass(&mut app, 1_000).await;
+        assert!(!app.sent, "{}", screen(&app, W, H));
+    }
+}

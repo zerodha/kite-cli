@@ -32,7 +32,7 @@ impl App {
             0 => 1,
             failures => 2 * 5_u64.pow((failures - 1).min(3)),
         });
-        if !self.pane_on_screen(PaneId::TradingDepth)
+        if !self.pane_is_visible(PaneId::TradingDepth)
             || self.circuits_at.is_some_and(|at| at.elapsed() < wait)
         {
             return;
@@ -298,7 +298,7 @@ impl App {
 mod tests {
     use super::super::App;
     use super::super::panes::positions::tests::positions_book_app;
-    use super::super::test_support::{char_key, mock_app, position};
+    use super::super::test_support::{H, W, char_key, mock_app, position, render};
     use crate::tui::data::DataEvent;
     use crate::tui::event::{AppEvent, WsState};
     use crate::tui::marketwatch::{State as WatchState, WatchItem};
@@ -504,6 +504,7 @@ mod tests {
         }
         app.set_workspace(Preset::Trading);
         app.focus_pane_for_test(PaneId::TradingWatch);
+        render(&app, W, H);
         (app, events_rx)
     }
 
@@ -681,6 +682,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn circuit_limits_wait_while_another_pane_hides_depth() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, _events_rx) = trading_app(&server, 1);
+        app.on_key(char_key('z'));
+        app.on_key(char_key('r'));
+        app.on_event(AppEvent::Timer);
+        assert!(app.circuits_inflight.is_empty(), "only the watchlist shows");
+        app.on_key(char_key('z'));
+        app.on_event(AppEvent::Timer);
+        assert_eq!(app.circuits_inflight.len(), 1);
+    }
+
+    #[tokio::test]
     async fn a_long_list_asks_for_circuit_limits_500_at_a_time() {
         let server = httpmock::MockServer::start_async().await;
         let (mut app, _events_rx) = trading_app(&server, 501);
@@ -729,6 +743,7 @@ mod tests {
         app.ensure_circuits();
         assert!(app.circuits_inflight.is_empty(), "no depth pane, no limits");
         app.set_workspace(Preset::Trading);
+        render(&app, W, H);
         app.ensure_circuits();
         app.ensure_circuits();
         let event = tokio::time::timeout(std::time::Duration::from_secs(5), events_rx.recv())

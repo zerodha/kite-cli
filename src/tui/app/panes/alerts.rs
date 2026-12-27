@@ -1,6 +1,6 @@
 use super::super::modals::cancellation::batch_review_lines;
 use super::super::{App, Modal, ToastLevel};
-use crate::tui::alerts::AtoBasketDraft;
+use crate::tui::alerts::AtoReview;
 use crate::tui::data::{self, Alert};
 use crate::tui::ticket::{ConfirmState, PendingAction};
 use crossterm::event::{KeyCode, KeyEvent};
@@ -256,30 +256,16 @@ impl App {
 }
 
 fn ato_enable_confirm(alert: &data::Alert) -> Result<ConfirmState, &'static str> {
-    let items = alert
-        .basket
-        .as_ref()
-        .map(|basket| AtoBasketDraft::from_fetched(&basket.items).items().to_vec())
-        .filter(|items| !items.is_empty())
-        .ok_or("ATO basket is unavailable; review it on Kite before enabling")?;
-    let mut lines = vec![(
-        "Condition".to_string(),
-        format!(
-            "{} {}",
-            data::alert_label(alert),
-            data::alert_condition(alert)
-        ),
-    )];
-    for (index, item) in items.iter().enumerate() {
-        let order = item.full_summary().ok_or(
-            "Kite sent an ATO order without its details; review it on Kite before enabling",
-        )?;
-        // The value wraps. A contract's name does not fit as a label.
-        lines.push((
-            format!("Order {}", index + 1),
-            format!("{} {order}", item.label()),
-        ));
-    }
+    let review = AtoReview::new(alert)?;
+    let mut lines = vec![("Condition".to_string(), review.condition)];
+    // The value wraps. A contract's name does not fit as a label.
+    lines.extend(
+        review
+            .orders
+            .into_iter()
+            .enumerate()
+            .map(|(index, order)| (format!("Order {}", index + 1), order)),
+    );
     Ok(ConfirmState::plain(
         format!("Enable ATO alert: {}", alert.name),
         lines,

@@ -435,6 +435,14 @@ impl Doc {
         } else if let Some(body) = value.pointer("/body/json") {
             fields.push(("body".into(), body.to_string().into()));
         }
+        // What enabling an ATO alert arms. The request itself does not name it.
+        if let Some(arms) = value.get("arms") {
+            fields.push(("condition".into(), s(arms, "condition").into()));
+            let orders = arms["orders"].as_array().into_iter().flatten();
+            for (index, order) in orders.enumerate() {
+                fields.push((format!("order {}", index + 1), scalar(order).into()));
+            }
+        }
         self.blocks.push(Block::Fields(fields));
         if let Some(next) = value.get("next").and_then(Value::as_str) {
             self.hint(next);

@@ -1,6 +1,6 @@
 pub use crate::alert_attributes::Attribute;
 use crate::tui::app::AtoItemFocus;
-use crate::tui::data::{Alert, FetchedBasketItem};
+use crate::tui::data::{Alert, FetchedBasketItem, alert_condition, alert_label};
 use crate::tui::form::FormIssue;
 use kiteconnect::{
     AlertParams, AlertStatus, BasketCreate, BasketGtt, BasketItemParams, BasketModify,
@@ -102,6 +102,38 @@ pub fn validate_level(
             value_text(attribute, value, exchange)
         )),
         _ => Ok(()),
+    }
+}
+
+/// What enabling an ATO alert arms, for a check before it is sent.
+#[derive(Debug, serde::Serialize)]
+pub struct AtoReview {
+    pub condition: String,
+    pub orders: Vec<String>,
+}
+
+impl AtoReview {
+    /// # Errors
+    /// Returns why the alert must not be enabled, if Kite left out its orders
+    /// or something an order needs.
+    pub fn new(alert: &Alert) -> Result<Self, &'static str> {
+        let basket = alert
+            .basket
+            .as_ref()
+            .filter(|basket| !basket.items.is_empty())
+            .ok_or("ATO basket is unavailable; review it on Kite before enabling")?;
+        let orders = AtoBasketDraft::from_fetched(&basket.items)
+            .items()
+            .iter()
+            .map(|item| Some(format!("{} {}", item.label(), item.full_summary()?)))
+            .collect::<Option<_>>()
+            .ok_or(
+                "Kite sent an ATO order without its details; review it on Kite before enabling",
+            )?;
+        Ok(Self {
+            condition: format!("{} {}", alert_label(alert), alert_condition(alert)),
+            orders,
+        })
     }
 }
 

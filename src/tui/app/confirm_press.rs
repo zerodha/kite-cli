@@ -1,4 +1,4 @@
-use super::{App, Modal};
+use super::{App, Modal, ui};
 use crate::tui::event::AppEvent;
 use crate::tui::form::FormViewport;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseEvent, MouseEventKind};
@@ -22,14 +22,25 @@ const DOUBLE_CLICK: Duration = Duration::from_secs(1);
 pub(super) struct ConfirmPresses {
     enter: Option<Instant>,
     yes: Option<Instant>,
-    click: Option<(Instant, u16, u16)>,
+    click: Option<Click>,
     /// How many presses have waited to confirm, to tell the end of each wait apart.
     waits: Cell<u64>,
     /// How long before the key being handled the same key came. `None` for the
     /// first one, and for a click.
     gap: Option<Duration>,
-    /// Whether the click being handled is a later one of a double-click.
-    double_click: bool,
+    /// The screen that the first click of a double-click hit, while a later one is
+    /// handled.
+    double_click: Option<ui::Surface>,
+}
+
+#[derive(Debug, Clone)]
+struct Click {
+    at: Instant,
+    column: u16,
+    row: u16,
+    /// The screen that this click hit, or the first one if it is part of a
+    /// double-click.
+    surface: ui::Surface,
 }
 
 impl App {
@@ -51,17 +62,36 @@ impl App {
     /// Handles a mouse event that the terminal sent at `at`.
     pub(super) fn on_terminal_mouse(&mut self, mouse: MouseEvent, at: Instant) {
         if let MouseEventKind::Down(_) = mouse.kind {
+            let surface = ui::Surface::of(self);
             let presses = &mut self.confirm_presses;
-            let last = presses.click.replace((at, mouse.column, mouse.row));
-            // The pointer can slip over the edge of a cell between the clicks.
-            presses.double_click = last.is_some_and(|(last, column, row)| {
-                at.duration_since(last) <= DOUBLE_CLICK
-                    && mouse.column.abs_diff(column) <= 1
-                    && mouse.row.abs_diff(row) <= 1
+            presses.double_click = presses
+                .click
+                .take()
+                // The pointer can slip over the edge of a cell between the clicks.
+                .filter(|last| {
+                    at.duration_since(last.at) <= DOUBLE_CLICK
+                        && mouse.column.abs_diff(last.column) <= 1
+                        && mouse.row.abs_diff(last.row) <= 1
+                })
+                .map(|last| last.surface);
+            presses.click = Some(Click {
+                at,
+                column: mouse.column,
+                row: mouse.row,
+                surface: presses.double_click.clone().unwrap_or(surface),
             });
         }
         self.on_mouse(mouse);
-        self.confirm_presses.double_click = false;
+        self.confirm_presses.double_click = None;
+    }
+
+    /// Whether the click being handled belongs to a double-click that was meant for
+    /// another screen, which its first click closed or covered.
+    pub(super) fn click_meant_for_another_screen(&self) -> bool {
+        self.confirm_presses
+            .double_click
+            .as_ref()
+            .is_some_and(|surface| *surface != ui::Surface::of(self))
     }
 
     /// Whether a key, or a click on its button, confirms the review it was pressed
@@ -70,7 +100,9 @@ impl App {
     /// The second press of a key can be its first repeat. It waits for `REPEAT_GAP`,
     /// and counts if the key does not come again by then.
     pub(super) fn confirms(&self, key: KeyEvent, review: &FormViewport) -> bool {
-        if key.kind == KeyEventKind::Repeat || self.confirm_presses.double_click || !review.drawn()
+        if key.kind == KeyEventKind::Repeat
+            || self.confirm_presses.double_click.is_some()
+            || !review.drawn()
         {
             return false;
         }
@@ -122,10 +154,13 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::test_support::{
-        H, W, char_key_code, edit_ticket, region_of, render, screen, ticket_app,
+        H, W, char_key_code, edit_ticket, hint_of, holdings_app, region_of, render, screen,
+        ticket_app,
     };
     use super::super::{App, Modal, ui};
     use crate::tui::event::{AppEvent, SessionChange};
+    use crate::tui::marketwatch::{State, WatchItem};
+    use crate::tui::workspace::PaneId;
     use crossterm::event::{
         KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
     };
@@ -340,14 +375,14 @@ mod tests {
         assert!(!app.sent, "{}", screen(&app, W, H));
     }
 
-    fn click_at(app: &mut Session, (column, row): (u16, u16), at: Instant) {
+    fn click((column, row): (u16, u16), at: Instant) -> AppEvent {
         let mouse = MouseEvent {
             kind: MouseEventKind::Down(MouseButton::Left),
             column,
             row,
             modifiers: KeyModifiers::NONE,
         };
-        app.on_event(AppEvent::Mouse(mouse, at));
+        AppEvent::Mouse(mouse, at)
     }
 
     /// The first cell of the button that presses `code`.
@@ -367,11 +402,11 @@ mod tests {
         });
         render(&app, width, height);
         let review = button(&app, ENTER);
-        click_at(&mut app, review, Instant::now());
+        app.on_event(click(review, Instant::now()));
         assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
         render(&app, width, height);
         tokio::time::sleep(Duration::from_millis(wait)).await;
-        click_at(&mut app, review, Instant::now());
+        app.on_event(click(review, Instant::now()));
         app.sent
     }
 
@@ -403,8 +438,8 @@ mod tests {
             app.on_event(AppEvent::key(char_key_code(ENTER)));
             render(&app, W, H);
             let (column, row) = button(&app, YES);
-            click_at(&mut app, (column - away, row - 1), Instant::now());
-            click_at(&mut app, (column, row), Instant::now());
+            app.on_event(click((column - away, row - 1), Instant::now()));
+            app.on_event(click((column, row), Instant::now()));
             assert_eq!(app.sent, sent, "{away}");
         }
     }
@@ -416,10 +451,75 @@ mod tests {
         render(&app, W, H);
         let (column, row) = button(&app, YES);
         let start = Instant::now();
-        click_at(&mut app, (column - 1, row), start);
+        app.on_event(click((column - 1, row), start));
         // The second click came during a frame that took 3 seconds.
         tokio::time::sleep(Duration::from_secs(3)).await;
-        click_at(&mut app, (column, row), start + Duration::from_millis(200));
+        app.on_event(click((column, row), start + Duration::from_millis(200)));
         assert!(!app.sent);
+    }
+
+    /// Closes an alert form over the watchlist with a click on `Esc`, in a cell where
+    /// the watchlist then draws `d`, and clicks there again after each wait in ms.
+    /// Returns how many instruments are left of 3.
+    async fn left_after_clicks_on_esc(waits: &[u64]) -> usize {
+        let (width, height) = (120, 35);
+        let mut app = reviewable_ticket();
+        app.modals.clear();
+        app.set_pane(PaneId::TradingWatch);
+        let item = |(symbol, token): (&str, u32)| WatchItem {
+            exchange: "NSE".into(),
+            tradingsymbol: symbol.into(),
+            instrument_token: token,
+            segment: "NSE".into(),
+            ..WatchItem::default()
+        };
+        let items = [("INFY", 1), ("TCS", 2), ("SBIN", 3)].map(item);
+        app.set_watch_for_test(State::ephemeral(items.into()));
+        let at = |app: &App, code, (column, row)| {
+            app.hit.borrow().at(column, row).map(|region| region.action)
+                == Some(ui::HitAction::Key(char_key_code(code)))
+        };
+        let cells = || (0..width).flat_map(|column| (0..height).map(move |row| (column, row)));
+        render(&app, width, height);
+        let remove: Vec<_> = cells()
+            .filter(|cell| at(&app, KeyCode::Char('d'), *cell))
+            .collect();
+        app.on_key(char_key_code(KeyCode::Char('a')));
+        assert!(matches!(app.modals.last(), Some(Modal::Alert(_))));
+        render(&app, width, height);
+        let cell = remove
+            .into_iter()
+            .find(|cell| at(&app, KeyCode::Esc, *cell))
+            .expect("`d` is drawn where `Esc` was");
+
+        app.on_event(click(cell, Instant::now()));
+        assert!(app.modals.is_empty());
+        for wait in waits {
+            render(&app, width, height);
+            tokio::time::sleep(Duration::from_millis(*wait)).await;
+            app.on_event(click(cell, Instant::now()));
+        }
+        app.watch_rows_of(PaneId::TradingWatch).len()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_double_click_never_presses_a_button_on_the_next_screen() {
+        assert_eq!(left_after_clicks_on_esc(&[100]).await, 3);
+        assert_eq!(left_after_clicks_on_esc(&[300, 300, 300, 300]).await, 3);
+        assert_eq!(left_after_clicks_on_esc(&[1_100]).await, 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_button_can_be_clicked_fast_on_the_same_screen() {
+        let mut app = holdings_app();
+        let sort = app.books.portfolio_holdings.sort();
+        render(&app, 200, H);
+        let key = ui::HitAction::Key(char_key_code(KeyCode::Char('S')));
+        let hint = hint_of(&app, |action| action == key).rect;
+        for expected in [sort.next(), sort.next().next()] {
+            app.on_event(click((hint.x, hint.y), Instant::now()));
+            assert_eq!(app.books.portfolio_holdings.sort(), expected);
+            render(&app, 200, H);
+        }
     }
 }

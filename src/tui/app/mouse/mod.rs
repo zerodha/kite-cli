@@ -98,6 +98,7 @@ impl App {
             ui::HitAction::Pane(pane) => self.focus_pane(pane),
             ui::HitAction::Workspace(id) => self.switch_workspace(id),
             ui::HitAction::ModalControl { field, intent } => self.modal_control(field, intent),
+            ui::HitAction::Key(_) if self.click_meant_for_another_screen() => {}
             ui::HitAction::Key(key) => self.on_key(key),
 
             ui::HitAction::BidsSection(section) => {

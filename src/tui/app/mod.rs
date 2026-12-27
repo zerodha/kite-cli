@@ -9,6 +9,7 @@ mod alerts;
 mod charts;
 mod dispatch;
 mod events;
+mod held_key;
 mod instrument_reload;
 mod keys;
 mod marketwatch;
@@ -354,6 +355,7 @@ pub struct App {
     order_history_seq: u64,
 
     last_postback_refresh: Option<Instant>,
+    confirm_presses: held_key::ConfirmPresses,
     /// An order update arrived that no refresh has followed yet.
     postback_refresh_due: bool,
     /// The update can change Holdings too.

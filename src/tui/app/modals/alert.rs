@@ -4,7 +4,7 @@ use crate::tui::alerts::{self, Attribute, Operator};
 use crate::tui::data::Alert;
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
 use crate::tui::ticket::{NumberEdit, edit_signed_numeric, step_signed_number};
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use crossterm::event::{KeyCode, KeyEvent};
 use kiteconnect::{AlertParams, AlertRhsType, AlertStatus, AlertType, BasketWrite};
 
 fn alert_lhs_exchange<'a>(exchange: &'a str, segment: &str) -> &'a str {
@@ -392,9 +392,7 @@ impl App {
             match key.code {
                 KeyCode::Esc => state.stage = AlertFormStage::Edit,
 
-                KeyCode::Enter | KeyCode::Char('y')
-                    if key.kind != KeyEventKind::Repeat && state.viewport.drawn() =>
-                {
+                KeyCode::Enter | KeyCode::Char('y') if self.confirms(key, &state.viewport) => {
                     self.send_alert_form(&mut state);
                 }
                 KeyCode::PageUp => state.viewport.page(-1),

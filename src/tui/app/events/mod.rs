@@ -33,13 +33,15 @@ impl App {
                 })
         ) {
             self.release_seen_failure();
+            self.drop_waiting_confirm();
         }
         match event {
-            AppEvent::Key(key) => self.on_key(key),
+            AppEvent::Key(key) => self.on_terminal_key(key),
             AppEvent::Paste(text) => self.on_paste(&text),
             AppEvent::Shutdown => self.should_quit = true,
             AppEvent::Mouse(mouse) => self.on_mouse(mouse),
             AppEvent::Timer => {
+                self.settle_confirm();
                 self.sample_prices(now_epoch());
                 self.tick_candles();
                 self.pump_watch_read();

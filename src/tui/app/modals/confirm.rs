@@ -1,13 +1,11 @@
 use super::super::{App, Modal};
 use crate::tui::ticket::{ConfirmEffect, ConfirmState, PendingAction, refresh_gtt_price};
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use crossterm::event::{KeyCode, KeyEvent};
 
 impl App {
     pub(in crate::tui::app) fn key_confirm(&mut self, key: KeyEvent, mut state: Box<ConfirmState>) {
         match key.code {
-            KeyCode::Char('y') | KeyCode::Enter
-                if key.kind != KeyEventKind::Repeat && state.viewport.drawn() =>
-            {
+            KeyCode::Char('y') | KeyCode::Enter if self.confirms(key, &state.viewport) => {
                 if let PendingAction::PlaceGtt { params }
                 | PendingAction::ModifyGtt { params, .. } = &mut state.action
                 {

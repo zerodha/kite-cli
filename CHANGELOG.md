@@ -43,6 +43,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite market quote`, `kite market ohlc` and `kite stream ticks` show no change for an instrument without a previous close. They showed the whole price as a gain.
 - An instrument list download that is stopped with `Ctrl-C`, or by a crash, no longer leaves its partial file of up to 100 MB for good. The next download removes files left more than an hour ago, and `kite market cache clear` removes them all.
 - `kite upgrade` works on Windows and macOS when the binary's name is in another case, such as `Kite.exe`. It said that the installer would not replace it.
+- `kite` reads JSON files that start with a UTF-8 byte order mark, as Windows PowerShell saves them with `-Encoding utf8`. The flags for GTT, margin and `kite request` files called them invalid.
 - `kite portfolio positions` shows a dash for a total when Kite leaves out the P&L of a position in it. It counted that position as zero.
 - Moving the pointer over the TUI no longer redraws the screen when nothing changes. Each cell the pointer crossed drew a full frame; now only moves over a chart do.
 - Large quantities, prices and mutual fund amounts in the TUI no longer lose their minus sign or first digits in Positions, Holdings, MF, Auctions and Overview. A short position of 10,72,125 looked long, and a fund's loss of ₹12 lakh looked like a gain. Quantities and prices are shown in full, and MF amounts that don't fit are shortened, for example `-12.00L`.

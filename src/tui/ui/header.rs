@@ -134,7 +134,7 @@ const STATUS_SEP: &str = " | ";
 fn status_line(
     ws_state: WsState,
     fatal_reason: Option<&str>,
-    margin: Option<f64>,
+    account: Account,
     update: Option<Version>,
     now: u64,
     uptime_secs: u64,
@@ -174,15 +174,15 @@ fn status_line(
         "pre-open" => Style::default().fg(format::warning()),
         _ => format::dim(),
     };
-    let mut fields = vec![
-        (phase.to_string(), phase_style),
-        (format::clock_ist(now), format::dim()),
-    ];
-    if let Some(available) = margin {
-        fields.push((
-            format!("{} available", format::inr(available)),
-            format::dim(),
-        ));
+    let mut fields = Vec::new();
+    if matches!(account, Account::Hidden) {
+        // First, so that a narrow header still shows it.
+        fields.push(("privacy on".to_string(), format::dim()));
+    }
+    fields.push((phase.to_string(), phase_style));
+    fields.push((format::clock_ist(now), format::dim()));
+    if let Account::Available(margin) = account {
+        fields.push((format!("{} available", format::inr(margin)), format::dim()));
     }
     fields.push((format::uptime(uptime_secs), format::dim()));
     if let Some(latest) = update {
@@ -209,6 +209,29 @@ fn status_line(
 
 fn active_label_style() -> Style {
     format::filled_style(format::accent()).add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+}
+
+/// What the header says about the money you can trade with.
+#[derive(Clone, Copy)]
+enum Account {
+    Unknown,
+    Available(f64),
+    /// Privacy mode is on.
+    Hidden,
+}
+
+impl Account {
+    fn of(app: &App) -> Self {
+        if app.privacy {
+            Self::Hidden
+        } else {
+            Self::known(app.margin_available)
+        }
+    }
+
+    fn known(margin: Option<f64>) -> Self {
+        margin.map_or(Self::Unknown, Self::Available)
+    }
 }
 
 pub(super) fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
@@ -270,7 +293,7 @@ pub(super) fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         Paragraph::new(status_line(
             app.ws_state,
             app.ws_fatal.as_deref(),
-            app.margin_available,
+            Account::of(app),
             app.update_available,
             now,
             app.started_at.elapsed().as_secs(),
@@ -284,7 +307,7 @@ pub(super) fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{bar_style, draw_header, pieces_width, status_line, strip_pieces};
+    use super::{Account, bar_style, draw_header, pieces_width, status_line, strip_pieces};
     use crate::app::release::Version;
     use crate::tui::app::App;
     use crate::tui::event::WsState;
@@ -311,7 +334,7 @@ mod tests {
         text(&status_line(
             ws,
             None,
-            margin,
+            Account::known(margin),
             None,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -347,7 +370,7 @@ mod tests {
             let line = status_line(
                 WsState::Connected,
                 None,
-                None,
+                Account::Unknown,
                 None,
                 now,
                 FIXTURE_UPTIME,
@@ -403,7 +426,7 @@ mod tests {
         let long = text(&status_line(
             WsState::Connected,
             None,
-            None,
+            Account::Unknown,
             None,
             FIXTURE_NOW,
             99 * 3600 + 59 * 60,
@@ -413,7 +436,7 @@ mod tests {
         let tight = text(&status_line(
             WsState::Connected,
             None,
-            None,
+            Account::Unknown,
             None,
             FIXTURE_NOW,
             99 * 3600 + 59 * 60,
@@ -429,7 +452,7 @@ mod tests {
         let wide = status_line(
             WsState::Connected,
             None,
-            None,
+            Account::Unknown,
             update,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -450,7 +473,7 @@ mod tests {
         let narrow = status_line(
             WsState::Connected,
             None,
-            None,
+            Account::Unknown,
             update,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -496,7 +519,7 @@ mod tests {
             let line = status_line(
                 state,
                 expired.then_some(crate::tui::app::SESSION_EXPIRED),
-                None,
+                Account::Unknown,
                 None,
                 FIXTURE_NOW,
                 FIXTURE_UPTIME,
@@ -513,7 +536,7 @@ mod tests {
         let line = status_line(
             WsState::Closed,
             Some("ticker subscription limit exceeded"),
-            None,
+            Account::Unknown,
             None,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -539,12 +562,25 @@ mod tests {
     }
 
     #[test]
+    fn a_narrow_header_still_says_that_privacy_mode_is_on() {
+        let mut app = test_app();
+        app.ws_state = WsState::Connected;
+        app.margin_available = Some(50_000.0);
+        app.privacy = true;
+        for width in [120, 200] {
+            let header = header_canvas(&app, width);
+            assert!(header.contains("privacy on"), "width {width}: {header:?}");
+            assert!(!header.contains("available"), "width {width}: {header:?}");
+        }
+    }
+
+    #[test]
     fn the_phase_keeps_its_own_colour_and_the_rest_is_muted() {
         let _guard = settings::theme_guard(Theme::DEFAULT);
         let line = status_line(
             WsState::Connected,
             None,
-            Some(1.0),
+            Account::Available(1.0),
             None,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -584,7 +620,7 @@ mod tests {
                     Paragraph::new(status_line(
                         app.ws_state,
                         app.ws_fatal.as_deref(),
-                        app.margin_available,
+                        Account::of(app),
                         app.update_available,
                         FIXTURE_NOW,
                         FIXTURE_UPTIME,

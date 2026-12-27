@@ -25,6 +25,19 @@ pub(in crate::tui::ui) fn draw_kpis(frame: &mut Frame, area: Rect, app: &App) {
     let [portfolio, day, total, funds] =
         Layout::horizontal([Constraint::Percentage(25); 4]).areas(area);
 
+    if app.privacy {
+        for (area, title) in [
+            (portfolio, "Portfolio Value"),
+            (day, "Day P&L"),
+            (total, "Total P&L"),
+            (funds, "Available Funds"),
+        ] {
+            let mask = Line::from(Span::styled(format::MASK, format::dim()));
+            kpi_tile(frame, area, title, mask, None);
+        }
+        return;
+    }
+
     let has_holdings = app.holdings.is_some();
     let holdings = app.holdings.as_deref().unwrap_or(&[]);
     let ltp = |token: u32| app.live_ltp(token);

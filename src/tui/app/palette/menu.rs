@@ -23,6 +23,7 @@ pub enum MenuAction {
     PaneBelow,
     PaneReplace,
     SwitchTheme,
+    TogglePrivacy,
     RefreshAll,
     Help,
     Notes,
@@ -50,6 +51,7 @@ impl MenuAction {
             MenuAction::PaneBelow => "Add pane below…",
             MenuAction::PaneReplace => "Replace pane…",
             MenuAction::SwitchTheme => "Switch theme…",
+            MenuAction::TogglePrivacy => "Hide or show account figures",
             MenuAction::RefreshAll => "Refresh",
             MenuAction::Help => "Help",
             MenuAction::Notes => "Notes…",
@@ -167,6 +169,7 @@ impl App {
             ));
         }
         rows.push(PaletteRow::Header("View"));
+        rows.push(item(ExecItem::Action(MenuAction::TogglePrivacy), Some("H")));
         rows.push(item(
             ExecItem::Action(MenuAction::ToggleChart),
             chart_toggle_key,

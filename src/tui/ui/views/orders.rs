@@ -199,6 +199,7 @@ fn draw_orders_table(
     let listed = || list.display.iter().map(|&natural| &orders[natural]);
     let targets = orders_sort_targets();
     let mut cols = columns::sort_floors(&ORD_COLS, &ORD_LABELS, &targets.map(|(idx, _)| idx));
+    columns::mask_account(&mut cols, app.privacy, &[ORD_QTY]);
     columns::floor_to_cells(
         &mut cols,
         ORD_QTY,

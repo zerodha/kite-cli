@@ -67,21 +67,21 @@ fn signed_inr(value: f64) -> String {
 
 pub(super) fn positions_summary_spans(
     summary: &PositionsSummary,
+    privacy: bool,
     width: u16,
 ) -> Vec<Span<'static>> {
+    let shown = |amount: f64| {
+        if privacy {
+            (format::MASK.to_string(), format::dim())
+        } else {
+            (signed_inr(amount), format::change_style(amount))
+        }
+    };
     let segments = [
-        ("  Positions P&L ", signed_inr(summary.total), summary.total),
-        (
-            "   ·   realized ",
-            signed_inr(summary.realized),
-            summary.realized,
-        ),
-        (
-            "  ·  unrealized ",
-            signed_inr(summary.unrealized),
-            summary.unrealized,
-        ),
-        ("  ·  day ", signed_inr(summary.day), summary.day),
+        ("  Positions P&L ", shown(summary.total)),
+        ("   ·   realized ", shown(summary.realized)),
+        ("  ·  unrealized ", shown(summary.unrealized)),
+        ("  ·  day ", shown(summary.day)),
     ];
     let counts = format!(
         "   ·   {} open / {} total",
@@ -94,19 +94,19 @@ pub(super) fn positions_summary_spans(
         width,
         0,
         &[
-            col(width_of(segments[0].0, &segments[0].1), 0), // P&L total
-            col(width_of(segments[1].0, &segments[1].1), 2), // realized
-            col(width_of(segments[2].0, &segments[2].1), 1), // unrealized
-            col(width_of(segments[3].0, &segments[3].1), 4), // day
+            col(width_of(segments[0].0, &segments[0].1.0), 0), // P&L total
+            col(width_of(segments[1].0, &segments[1].1.0), 2), // realized
+            col(width_of(segments[2].0, &segments[2].1.0), 1), // unrealized
+            col(width_of(segments[3].0, &segments[3].1.0), 4), // day
             col(u16::try_from(counts.chars().count()).unwrap_or(u16::MAX), 3), // counts
         ],
     );
 
     let mut spans: Vec<Span<'static>> = Vec::new();
-    for (idx, (label, value, amount)) in segments.into_iter().enumerate() {
+    for (idx, (label, (value, style))) in segments.into_iter().enumerate() {
         if fit.shows(idx) {
             spans.push(Span::styled(label.to_string(), format::dim()));
-            spans.push(Span::styled(value, format::change_style(amount)));
+            spans.push(Span::styled(value, style));
         }
     }
     if fit.shows(4) {
@@ -123,6 +123,8 @@ const POS_AVG: usize = 3;
 const POS_LTP: usize = 4;
 /// The P&L column. DAY P&L follows it.
 const POS_PNL: usize = 5;
+/// QTY, AVG, P&L, DAY P&L and CHG%.
+const POS_ACCOUNT: [usize; 5] = [2, 3, 5, 6, 7];
 
 pub(super) const POS_COLS: [FitCol; 8] = [
     col(POS_SYM_MIN, 0), // SYMBOL
@@ -148,6 +150,7 @@ pub(super) const POS_LABELS: [(&str, bool); 8] = [
 
 fn positions_columns(app: &App, positions: &[Position], sortable: &[usize]) -> Vec<FitCol> {
     let mut cols = columns::sort_floors(&POS_COLS, &POS_LABELS, sortable);
+    columns::mask_account(&mut cols, app.privacy, &POS_ACCOUNT);
     columns::floor_to_quantities(
         &mut cols,
         POS_QTY,
@@ -278,6 +281,9 @@ fn group_row(
         layout,
     )];
     let total = |amount: Option<f64>| {
+        if app.privacy {
+            return columns::masked();
+        }
         let style = amount.map(format::change_style).unwrap_or_default();
         money_cell(amount, style.add_modifier(Modifier::BOLD))
     };
@@ -339,7 +345,11 @@ pub fn draw_positions_pane(
     let split = chart_split(area, &app.splits, chart.open);
     let (content_area, chart_area) = (split.table, split.chart);
     let summary = positions_summary(positions, |token| app.live_ltp(token));
-    let summary_line = Line::from(positions_summary_spans(&summary, content_area.width));
+    let summary_line = Line::from(positions_summary_spans(
+        &summary,
+        app.privacy,
+        content_area.width,
+    ));
     let [summary_area, table_area] =
         Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(content_area);
     frame.render_widget(Paragraph::new(summary_line), summary_area);

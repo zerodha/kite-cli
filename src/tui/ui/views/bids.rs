@@ -112,7 +112,9 @@ fn draw_bid_instrument_table(
         BidsSection::Ipo | BidsSection::Sse => {
             draw_ipo_table(frame, area, app, rows, section, list, hits);
         }
-        BidsSection::Government => draw_gsec_table(frame, area, rows, section, list, hits),
+        BidsSection::Government => {
+            draw_gsec_table(frame, area, rows, section, app.privacy, list, hits);
+        }
         BidsSection::CorporateActions => {
             draw_corporate_action_table(frame, area, rows, section, list, hits);
         }
@@ -234,7 +236,7 @@ fn draw_bid_applications_pane(
     }
     match app.bids.applications.as_deref() {
         Some(applications) if !applications.is_empty() => {
-            draw_ipo_applications(frame, area, applications, list, hits);
+            draw_ipo_applications(frame, area, applications, app.privacy, list, hits);
         }
         Some(_) => book_state(
             frame,

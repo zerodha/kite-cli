@@ -106,6 +106,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                     b("N", "in the notes list: start a note attached to nothing"),
                     b("T", "theme picker"),
                     b("F", "funds / margin breakdown"),
+                    b("H", "hide or show account figures, for screen sharing"),
                     b("Ctrl-L", "event log"),
                 ],
             ),

@@ -125,6 +125,7 @@ fn settings_writers_update_only_the_explicit_file() {
     super::save_chart_indicator(&path, super::ChartIndicator::Sma).unwrap();
     super::save_positions_grouping(&path, Some(super::PositionGrouping::UnderlyingExpiry)).unwrap();
     super::save_option_oi_lots(&path, true).unwrap();
+    super::save_privacy(&path, true).unwrap();
     let saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(
@@ -132,7 +133,7 @@ fn settings_writers_update_only_the_explicit_file() {
         json!({
             "unknown": {"keep": 7}, "selected_watch": {"AB1234": "W7"},
             "theme": "dracula", "movers_universe": "nifty100", "chart_indicator": "sma",
-            "positions_grouping": "underlying_expiry", "option_oi_lots": true
+            "positions_grouping": "underlying_expiry", "option_oi_lots": true, "privacy": true
         })
     );
 }
@@ -196,6 +197,14 @@ fn remembering_the_fno_quantity_is_opt_in() {
         from_json(r#"{"remember_fno_quantity":true}"#).remember_fno_quantity,
         Some(true)
     );
+}
+
+#[test]
+fn a_bad_setting_does_not_turn_privacy_mode_off() {
+    let settings = from_json(r#"{"privacy":true,"chart_volume":"yes","option_oi_lots":true}"#);
+    assert_eq!(settings.privacy, Some(true));
+    assert_eq!(settings.option_oi_lots, None);
+    assert_eq!(from_json(r#"{"chart_volume":"yes"}"#).privacy, None);
 }
 
 #[test]

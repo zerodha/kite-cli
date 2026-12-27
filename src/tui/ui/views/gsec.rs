@@ -34,6 +34,7 @@ pub(super) fn draw_gsec_table(
     area: Rect,
     rows: &[bids::Instrument],
     section: BidsSection,
+    privacy: bool,
     list: &PlainList<'_>,
     hits: &PaneHits<'_>,
 ) {
@@ -43,10 +44,13 @@ pub(super) fn draw_gsec_table(
         viewport,
     } = *list;
 
-    let fit = columns::fit_columns(table_budget(area.width), 1, &GSEC_COLS);
+    let mut cols = GSEC_COLS;
+    // The value of your bid.
+    columns::mask_account(&mut cols, privacy, &[4]);
+    let fit = columns::fit_columns(table_budget(area.width), 1, &cols);
     let layout = columns::spread(
         &fit,
-        &GSEC_COLS,
+        &cols,
         &[columns::text(
             1,
             columns::widest(rows.iter().map(|row| {

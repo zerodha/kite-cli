@@ -10,15 +10,22 @@ pub const SELECT_GUTTER: u16 = 2;
 pub struct FitCol {
     pub width: u16,
     pub priority: u8,
+    /// Whether privacy mode masks the column.
+    pub masked: bool,
 }
 
 pub const fn col(width: u16, priority: u8) -> FitCol {
-    FitCol { width, priority }
+    FitCol {
+        width,
+        priority,
+        masked: false,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColumnFit {
     keep: Vec<bool>,
+    masked: Vec<bool>,
     slack: u16,
     budget: u16,
 }
@@ -26,6 +33,10 @@ pub struct ColumnFit {
 impl ColumnFit {
     pub fn shows(&self, idx: usize) -> bool {
         self.keep.get(idx).copied().unwrap_or(false)
+    }
+
+    pub fn masks(&self, idx: usize) -> bool {
+        self.masked.get(idx).copied().unwrap_or(false)
     }
 
     pub fn flex(&self, min: u16, max: u16) -> u16 {
@@ -59,11 +70,13 @@ fn victim(columns: &[FitCol], keep: &[bool]) -> Option<usize> {
 
 pub fn fit_columns(budget: u16, spacing: u16, columns: &[FitCol]) -> ColumnFit {
     let mut keep: Vec<bool> = columns.iter().map(|column| column.width > 0).collect();
+    let masked = columns.iter().map(|column| column.masked).collect();
     loop {
         let used = rendered_width(columns, &keep, spacing);
         if used <= budget {
             return ColumnFit {
                 keep,
+                masked,
                 slack: budget - used,
                 budget,
             };
@@ -73,6 +86,7 @@ pub fn fit_columns(budget: u16, spacing: u16, columns: &[FitCol]) -> ColumnFit {
             None => {
                 return ColumnFit {
                     keep,
+                    masked,
                     slack: 0,
                     budget,
                 };
@@ -100,10 +114,19 @@ pub fn widest(values: impl IntoIterator<Item = usize>) -> u16 {
     u16::try_from(values.into_iter().max().unwrap_or(0)).unwrap_or(u16::MAX)
 }
 
+/// Masks the columns `account` lists while privacy mode is on. Call it before
+/// the columns are widened to their cells: a masked one keeps its width, which
+/// would otherwise tell how long the hidden value is.
+pub fn mask_account(columns: &mut [FitCol], privacy: bool, account: &[usize]) {
+    for &idx in account {
+        columns[idx].masked = privacy;
+    }
+}
+
 /// Widens a column to its widest cell so a value is drawn whole or the
 /// column is dropped, never clipped.
 pub fn floor_to_cells(columns: &mut [FitCol], idx: usize, cells: impl IntoIterator<Item = usize>) {
-    if let Some(column) = columns.get_mut(idx) {
+    if let Some(column) = columns.get_mut(idx).filter(|column| !column.masked) {
         column.width = column.width.max(widest(cells));
     }
 }
@@ -200,6 +223,10 @@ pub(in crate::tui::ui) fn right_styled(
     Cell::from(Line::from(Span::styled(text, style)).right_aligned())
 }
 
+pub(in crate::tui::ui) fn masked() -> Cell<'static> {
+    right_styled(format::MASK, format::dim())
+}
+
 pub fn fit_header<'a>(fit: &ColumnFit, labels: &[(&'a str, bool)]) -> Row<'a> {
     let cells: Vec<Cell> = labels
         .iter()
@@ -221,11 +248,33 @@ pub fn fit_constraints(fit: &ColumnFit, layout: &TableLayout) -> Vec<Constraint>
 }
 
 pub fn fit_row(fit: &ColumnFit, cells: &[&dyn Fn() -> Cell<'static>]) -> Row<'static> {
+    fitted(cells, |idx| fit.shows(idx), |idx| fit.masks(idx))
+}
+
+/// [`fit_row`] for a footer with one total, whose other cells are empty and
+/// have nothing to mask.
+pub fn fit_total(
+    fit: &ColumnFit,
+    total: usize,
+    cells: &[&dyn Fn() -> Cell<'static>],
+) -> Row<'static> {
+    fitted(
+        cells,
+        |idx| fit.shows(idx),
+        |idx| idx == total && fit.masks(idx),
+    )
+}
+
+fn fitted(
+    cells: &[&dyn Fn() -> Cell<'static>],
+    shows: impl Fn(usize) -> bool,
+    masks: impl Fn(usize) -> bool,
+) -> Row<'static> {
     let kept: Vec<Cell<'static>> = cells
         .iter()
         .enumerate()
-        .filter(|(idx, _)| fit.shows(*idx))
-        .map(|(_, build)| build())
+        .filter(|(idx, _)| shows(*idx))
+        .map(|(idx, build)| if masks(idx) { masked() } else { build() })
         .collect();
     Row::new(kept)
 }

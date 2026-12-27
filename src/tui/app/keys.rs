@@ -156,11 +156,7 @@ impl App {
             Some(Modal::AtoItem(state)) => self.key_ato_item(key, state),
             Some(Modal::EventLog(state)) => self.key_event_log(key, state),
             Some(Modal::Notes(state)) => self.key_notes(key, state),
-            Some(Modal::Funds) => {
-                if !matches!(key.code, KeyCode::Esc | KeyCode::Char('q' | 'F')) {
-                    self.modals.push(Modal::Funds);
-                }
-            }
+            Some(Modal::Funds) => self.key_funds(key),
             None if matches!(key.code, KeyCode::Char(_))
                 && key
                     .modifiers
@@ -184,6 +180,15 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    fn key_funds(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q' | 'F') => return,
+            KeyCode::Char('H') => self.toggle_privacy(),
+            _ => {}
+        }
+        self.modals.push(Modal::Funds);
     }
 
     fn focus_snapshot(&mut self, positions: bool) {
@@ -277,6 +282,8 @@ impl App {
             }
 
             KeyCode::Char('F') => self.modals.push(Modal::Funds),
+
+            KeyCode::Char('H') => self.toggle_privacy(),
 
             KeyCode::Char('n') => self.open_notes(),
 

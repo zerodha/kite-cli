@@ -120,6 +120,7 @@ impl App {
             MenuAction::PaneBelow => self.open_palette_with_input("pane below ".to_string()),
             MenuAction::PaneReplace => self.open_palette_with_input("pane replace ".to_string()),
             MenuAction::SwitchTheme => self.open_theme_picker(),
+            MenuAction::TogglePrivacy => self.toggle_privacy(),
             MenuAction::RefreshAll => self.refresh_active(),
             MenuAction::Help => self.modals.push(Modal::Help(0)),
             MenuAction::Notes => self.open_notes(),

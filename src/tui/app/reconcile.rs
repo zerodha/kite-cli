@@ -13,19 +13,33 @@ use crate::tui::pane_state::ChartBinding;
 use crate::tui::workspace::PaneId;
 use std::time::{Duration, Instant};
 
+/// Exchanges change circuit limits during the day, and the ticker does not send them.
+const CIRCUITS_MAX_AGE: Duration = Duration::from_mins(5);
+
 impl App {
-    /// Asks for the circuit limits of the open list in one request. The timer
-    /// picks up rows that have to wait.
+    /// Reads the circuit limits again. The ones on screen stay until the reply.
+    pub(in crate::tui::app) fn refresh_circuits(&mut self) {
+        self.circuits_old.extend(self.circuits.keys());
+        self.circuits_aged_at = Instant::now();
+        self.ensure_circuits();
+    }
+
+    /// Asks for the missing and old circuit limits of the open list in one
+    /// request. The timer picks up rows that have to wait.
     pub(in crate::tui::app) fn ensure_circuits(&mut self) {
         // Kite allows one quote request a second. After a failure, wait longer each time.
         let wait = Duration::from_secs(match self.circuit_failures {
             0 => 1,
             failures => 2 * 5_u64.pow((failures - 1).min(3)),
         });
-        if !self.pane_on_screen(PaneId::TradingDepth)
+        if !self.pane_is_visible(PaneId::TradingDepth)
             || self.circuits_at.is_some_and(|at| at.elapsed() < wait)
         {
             return;
+        }
+        if self.circuits_aged_at.elapsed() >= CIRCUITS_MAX_AGE {
+            self.circuits_old.extend(self.circuits.keys());
+            self.circuits_aged_at = Instant::now();
         }
         let mut tokens: Vec<_> = self
             .watch_pane
@@ -34,7 +48,8 @@ impl App {
             .filter(|row| !row.is_index() && row.instrument_token != 0)
             .map(|row| row.instrument_token)
             .filter(|token| {
-                !self.circuits.contains_key(token) && !self.circuits_inflight.contains(token)
+                (!self.circuits.contains_key(token) || self.circuits_old.contains(token))
+                    && !self.circuits_inflight.contains(token)
             })
             .collect();
         tokens.sort_unstable();
@@ -45,6 +60,9 @@ impl App {
         }
         self.circuits_at = Some(Instant::now());
         self.circuits_inflight.extend(&tokens);
+        for token in &tokens {
+            self.circuits_old.remove(token);
+        }
         data::spawn_fetch_circuits(self.client.clone(), self.events_tx.clone(), tokens);
     }
 
@@ -59,7 +77,7 @@ impl App {
         match result {
             Ok(limits) => {
                 self.circuit_failures = 0;
-                // A row the reply left out has no limits. Do not ask for it again.
+                // A row the reply left out has no limits, so it is not missing.
                 self.circuits.extend(
                     tokens
                         .iter()
@@ -69,6 +87,11 @@ impl App {
             Err(err) => {
                 self.circuit_failures += 1;
                 self.circuits_at = Some(Instant::now());
+                self.circuits_old.extend(
+                    tokens
+                        .iter()
+                        .filter(|token| self.circuits.contains_key(token)),
+                );
                 self.handle_data_error(err);
             }
         }
@@ -213,6 +236,7 @@ impl App {
 
         match self.focused_pane() {
             PaneId::TradingWatch => {
+                self.refresh_circuits();
                 self.reload_catalog();
 
                 if !self.reload_watch_detail()
@@ -262,8 +286,8 @@ impl App {
             PaneId::DerivativesChain
             | PaneId::DerivativesChart
             | PaneId::DerivativesLeg
-            | PaneId::TradingChart
-            | PaneId::TradingDepth => {}
+            | PaneId::TradingChart => {}
+            PaneId::TradingDepth => self.refresh_circuits(),
         }
         data::spawn_refresh_margins(client, tx);
         self.toast(ToastLevel::Info, "refreshing…");
@@ -274,14 +298,15 @@ impl App {
 mod tests {
     use super::super::App;
     use super::super::panes::positions::tests::positions_book_app;
-    use super::super::test_support::{char_key, mock_app, position};
+    use super::super::test_support::{H, W, char_key, mock_app, position, render};
     use crate::tui::data::DataEvent;
-    use crate::tui::event::AppEvent;
+    use crate::tui::event::{AppEvent, WsState};
     use crate::tui::marketwatch::{State as WatchState, WatchItem};
     use crate::tui::notes::Pad;
     use crate::tui::settings::Settings;
     use crate::tui::workspace::{PaneId, Preset};
     use kiteconnect::KiteConnect;
+    use kiteconnect::ticker::TickerEvent;
     use std::time::{Duration, Instant};
     use tokio::sync::mpsc;
 
@@ -479,6 +504,7 @@ mod tests {
         }
         app.set_workspace(Preset::Trading);
         app.focus_pane_for_test(PaneId::TradingWatch);
+        render(&app, W, H);
         (app, events_rx)
     }
 
@@ -584,6 +610,91 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn known_circuit_limits_are_read_again() {
+        type Cause<'a> = &'a dyn Fn(&mut App);
+        let server = httpmock::MockServer::start_async().await;
+        let quote = async |lower: f64, upper: f64| {
+            server
+                .mock_async(|when, then| {
+                    when.method(httpmock::Method::GET).path("/quote");
+                    then.status(200).json_body(serde_json::json!({
+                        "status": "success",
+                        "data": {"1": {
+                            "instrument_token": 1,
+                            "lower_circuit_limit": lower,
+                            "upper_circuit_limit": upper,
+                        }},
+                    }));
+                })
+                .await
+        };
+        let first = quote(90.0, 110.0).await;
+        let (mut app, mut events_rx) = trading_app(&server, 1);
+        app.sync_subscriptions();
+        deliver_circuits(&mut app, &mut events_rx).await;
+        first.delete_async().await;
+
+        let age = |app: &mut App| {
+            app.circuits_aged_at = Instant::now().checked_sub(super::CIRCUITS_MAX_AGE).unwrap();
+            app.on_event(AppEvent::Timer);
+        };
+        let reconnect = |app: &mut App| {
+            app.ws_state = WsState::Reconnecting;
+            app.on_event(AppEvent::Ws(TickerEvent::Connected));
+        };
+        let press_r = |app: &mut App, pane| {
+            app.focus_pane_for_test(pane);
+            app.on_key(char_key('r'));
+        };
+        let causes: [(&str, Cause); 4] = [
+            ("age", &age),
+            ("reconnect", &reconnect),
+            ("r on Depth", &|app| press_r(app, PaneId::TradingDepth)),
+            ("r on the watchlist", &|app| {
+                press_r(app, PaneId::TradingWatch);
+            }),
+        ];
+        let mut shown = (90.0, 110.0);
+        for (cause, read_again) in causes {
+            let next = (shown.0 + 1.0, shown.1 + 1.0);
+            let changed = quote(next.0, next.1).await;
+            let_circuits_wait_pass(&mut app, 1);
+            read_again(&mut app);
+            assert_eq!(app.circuits.get(&1), Some(&Some(shown)), "{cause}: kept");
+            deliver_circuits(&mut app, &mut events_rx).await;
+            assert_eq!(app.circuits.get(&1), Some(&Some(next)), "{cause}");
+            let_circuits_wait_pass(&mut app, 1);
+            app.on_event(AppEvent::Timer);
+            assert!(app.circuits_inflight.is_empty(), "{cause}: read once");
+            changed.delete_async().await;
+            shown = next;
+        }
+
+        // A failed read keeps the limits and is tried again.
+        let_circuits_wait_pass(&mut app, 1);
+        press_r(&mut app, PaneId::TradingDepth);
+        deliver_circuits(&mut app, &mut events_rx).await;
+        assert_eq!(app.circuit_failures, 1);
+        assert_eq!(app.circuits.get(&1), Some(&Some(shown)));
+        let_circuits_wait_pass(&mut app, 2);
+        app.on_event(AppEvent::Timer);
+        assert_eq!(app.circuits_inflight.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn circuit_limits_wait_while_another_pane_hides_depth() {
+        let server = httpmock::MockServer::start_async().await;
+        let (mut app, _events_rx) = trading_app(&server, 1);
+        app.on_key(char_key('z'));
+        app.on_key(char_key('r'));
+        app.on_event(AppEvent::Timer);
+        assert!(app.circuits_inflight.is_empty(), "only the watchlist shows");
+        app.on_key(char_key('z'));
+        app.on_event(AppEvent::Timer);
+        assert_eq!(app.circuits_inflight.len(), 1);
+    }
+
+    #[tokio::test]
     async fn a_long_list_asks_for_circuit_limits_500_at_a_time() {
         let server = httpmock::MockServer::start_async().await;
         let (mut app, _events_rx) = trading_app(&server, 501);
@@ -632,6 +743,7 @@ mod tests {
         app.ensure_circuits();
         assert!(app.circuits_inflight.is_empty(), "no depth pane, no limits");
         app.set_workspace(Preset::Trading);
+        render(&app, W, H);
         app.ensure_circuits();
         app.ensure_circuits();
         let event = tokio::time::timeout(std::time::Duration::from_secs(5), events_rx.recv())

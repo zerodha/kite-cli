@@ -188,14 +188,14 @@ mod tests {
     #[tokio::test]
     async fn a_failed_order_stays_up_until_input_after_its_full_time() {
         let mut app = app_after_a_failed_order();
-        app.on_event(AppEvent::Key(char_key('j')));
+        app.on_event(AppEvent::key(char_key('j')));
         assert!(shown(&app).is_some(), "an early key press dismissed it");
 
         age_toasts(&mut app);
         app.on_event(AppEvent::Timer);
         assert!(shown(&app).is_some(), "it left while nobody was looking");
 
-        app.on_event(AppEvent::Key(char_key('j')));
+        app.on_event(AppEvent::key(char_key('j')));
         assert_eq!(shown(&app), None);
     }
 
@@ -203,7 +203,7 @@ mod tests {
     async fn a_message_about_the_next_key_is_not_hidden_by_a_failed_order() {
         let mut app = app_after_a_failed_order();
         app.pending_action = true;
-        app.on_event(AppEvent::Key(char_key('5')));
+        app.on_event(AppEvent::key(char_key('5')));
         app.trading_disabled();
         assert_eq!(shown(&app), Some("an order action is in flight"));
     }

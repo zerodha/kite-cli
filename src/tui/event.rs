@@ -8,10 +8,14 @@ use kiteconnect::ticker::{TickerEvent, TickerEvents};
 use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 #[derive(Debug)]
 pub enum AppEvent {
-    Key(KeyEvent),
+    /// A key, and when it came. The app can be busy with a frame at that time.
+    Key(KeyEvent, Instant),
+    /// The time that a press waits before it confirms a review is over.
+    ConfirmDue(u64),
     Paste(String),
     Shutdown,
     Mouse(MouseEvent),
@@ -20,6 +24,13 @@ pub enum AppEvent {
     Data(DataEvent),
     Timer,
     Session(SessionChange),
+}
+
+impl AppEvent {
+    /// A key that came just now.
+    pub fn key(key: KeyEvent) -> Self {
+        Self::Key(key, Instant::now())
+    }
 }
 
 /// How the saved session changed under a running TUI.
@@ -60,7 +71,7 @@ pub fn spawn_terminal_events(tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
         let mut stream = EventStream::new();
         while let Some(Ok(event)) = stream.next().await {
             let app_event = match event {
-                Event::Key(key) if key.kind != KeyEventKind::Release => AppEvent::Key(key),
+                Event::Key(key) if key.kind != KeyEventKind::Release => AppEvent::key(key),
                 Event::Mouse(mouse)
                     if matches!(
                         mouse.kind,

@@ -2,7 +2,6 @@ use crate::tui::app::{AlertFormFocus, AtoItemFocus};
 use crate::tui::ticket::{ConversionField, TicketField};
 use crossterm::event::KeyEvent;
 use std::cell::Cell;
-use tokio::time::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormIssue<F> {
@@ -34,7 +33,7 @@ pub struct FormViewport {
     reveal: Cell<bool>,
     drawn: Cell<bool>,
     unread: Cell<bool>,
-    confirm: Cell<Option<(KeyEvent, Instant)>>,
+    confirm: Cell<Option<(KeyEvent, u64)>>,
 }
 
 impl FormViewport {
@@ -59,15 +58,15 @@ impl FormViewport {
         self.drawn.get()
     }
 
-    /// Keeps a press that confirms this review at `due`, unless it is dropped before.
-    pub fn wait_to_confirm(&self, key: KeyEvent, due: Instant) {
-        self.confirm.set(Some((key, due)));
+    /// Keeps a press that confirms this review later, unless it is dropped before.
+    pub fn wait_to_confirm(&self, key: KeyEvent, id: u64) {
+        self.confirm.set(Some((key, id)));
     }
 
-    /// Takes the press that waits, if it is due by `now`. Without `now`, takes any.
-    pub fn take_confirm(&self, now: Option<Instant>) -> Option<KeyEvent> {
-        let (key, due) = self.confirm.get()?;
-        if now.is_some_and(|now| now < due) {
+    /// Takes the press that waits, if it has this `id`. Without one, takes any.
+    pub fn take_confirm(&self, id: Option<u64>) -> Option<KeyEvent> {
+        let (key, waiting) = self.confirm.get()?;
+        if id.is_some_and(|id| id != waiting) {
             return None;
         }
         self.confirm.set(None);

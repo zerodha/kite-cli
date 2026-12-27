@@ -635,7 +635,7 @@ mod theme_selection_render_tests {
     }
 
     fn press(app: &mut App, code: KeyCode) {
-        app.on_event(AppEvent::Key(KeyEvent::new(code, KeyModifiers::NONE)));
+        app.on_event(AppEvent::key(KeyEvent::new(code, KeyModifiers::NONE)));
     }
 
     fn render(app: &App) -> Buffer {

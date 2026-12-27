@@ -478,7 +478,7 @@ mod tests {
 
     fn key(events_tx: &mpsc::Sender<AppEvent>, code: KeyCode, mods: KeyModifiers) {
         events_tx
-            .try_send(AppEvent::Key(KeyEvent::new(code, mods)))
+            .try_send(AppEvent::key(KeyEvent::new(code, mods)))
             .expect("channel has room");
     }
 

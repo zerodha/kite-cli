@@ -398,7 +398,7 @@ mod holdings_tests {
     }
 
     fn press_u(app: &mut crate::tui::app::App) {
-        app.on_event(crate::tui::event::AppEvent::Key(
+        app.on_event(crate::tui::event::AppEvent::key(
             crossterm::event::KeyCode::Char('u').into(),
         ));
     }
@@ -420,7 +420,7 @@ mod holdings_tests {
         ]);
         app.set_pane(crate::tui::workspace::PaneId::PortfolioHoldings);
         while app.books.portfolio_holdings.sort() != crate::tui::app::HoldingsSort::DayPct {
-            app.on_event(crate::tui::event::AppEvent::Key(
+            app.on_event(crate::tui::event::AppEvent::key(
                 crossterm::event::KeyCode::Char('S').into(),
             ));
         }

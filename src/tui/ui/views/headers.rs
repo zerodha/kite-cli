@@ -436,7 +436,7 @@ mod sort_header_tests {
         ));
         let mut marked = Vec::new();
         for _ in 0..4 {
-            app.on_event(AppEvent::Key(KeyEvent::from(KeyCode::Char('S'))));
+            app.on_event(AppEvent::key(KeyEvent::from(KeyCode::Char('S'))));
             let rows = rows_at(80, 24, &app, draw_positions);
             let header = header_row(&rows, "SYMBOL");
             assert_eq!(

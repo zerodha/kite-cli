@@ -1999,7 +1999,12 @@ pub fn refresh_modify_quantity(review: &mut ConfirmState, kept: &str, filled: u6
     if let PendingAction::Modify { params, .. } = &review.action
         && let Some((_, value)) = review.lines.iter_mut().find(|(row, _)| row == "Qty")
     {
-        *value = modify_quantity(params.quantity, kept, filled);
+        let now = modify_quantity(params.quantity, kept, filled);
+        if *value != now {
+            *value = now;
+            // A press that waits to confirm was for the quantity shown before.
+            review.viewport.take_confirm(None);
+        }
     }
 }
 

@@ -162,6 +162,8 @@ impl App {
             DataEvent::Margins(Ok(funds)) => {
                 self.margin_available = Some(data::funds_margin_available(&funds));
                 self.funds = Some(*funds);
+                self.funds_read_at = Some(now_epoch());
+                self.funds_failed = false;
             }
             DataEvent::Profile(Ok(profile)) => {
                 self.profile = Some(*profile);
@@ -358,10 +360,13 @@ impl App {
                 self.profile_failed = true;
                 self.handle_data_error(err);
             }
+            DataEvent::Margins(Err(err)) => {
+                self.funds_failed = true;
+                self.handle_data_error(err);
+            }
             DataEvent::Positions(Err(err))
             | DataEvent::MfHoldings(Err(err))
             | DataEvent::Orders(Err(err))
-            | DataEvent::Margins(Err(err))
             | DataEvent::Gtts(Err(err)) => self.handle_data_error(err),
             DataEvent::Auctions(Err(err)) => {
                 self.bids.auctions_error = Some(err.clone());

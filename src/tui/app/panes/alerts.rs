@@ -364,7 +364,11 @@ mod tests {
     #[test]
     fn an_ato_alert_with_missing_orders_or_details_is_not_enabled() {
         type Edit = fn(&mut serde_json::Map<String, serde_json::Value>);
-        let edits: [Edit; 6] = [
+        let edits: [Edit; 7] = [
+            |order| {
+                order.insert("validity".into(), "TTL".into());
+                order.insert("validity_ttl".into(), serde_json::json!({}));
+            },
             |order| drop(order.remove("validity")),
             |order| drop(order.insert("validity".into(), "TTL".into())),
             |order| drop(order.remove("quantity")),
@@ -381,6 +385,9 @@ mod tests {
             assert!(super::ato_enable_confirm(&alert).is_err(), "edit {index}");
         }
         assert!(super::ato_enable_confirm(&alert).is_ok());
+        let mut unnamed = alert.clone();
+        unnamed.basket.as_mut().unwrap().items[0].tradingsymbol = String::new();
+        assert!(super::ato_enable_confirm(&unnamed).is_err(), "no symbol");
         alert.basket.as_mut().unwrap().items.clear();
         assert!(super::ato_enable_confirm(&alert).is_err(), "no orders");
     }

@@ -408,6 +408,9 @@ impl DraftItem {
     /// What the order does, also when the form cannot edit it. `None` when Kite
     /// left out something an order of its type needs.
     pub fn full_summary(&self) -> Option<String> {
+        if self.exchange.trim().is_empty() || self.tradingsymbol.trim().is_empty() {
+            return None;
+        }
         match &self.params {
             BasketItemParams::Authored(params) => {
                 let (price, trigger) = needed_prices(&params.order_type);
@@ -418,15 +421,17 @@ impl DraftItem {
                 complete.then(|| self.summary())
             }
             BasketItemParams::Preserved(params) => {
-                let read = |key: &str| params.get(key).and_then(saved_value);
-                let (price, trigger) = needed_prices(&read("order_type")?);
-                let ttl = read("validity")? == "TTL";
-                let complete = ["transaction_type", "quantity", "product"]
-                    .into_iter()
-                    .chain(ttl.then_some("validity_ttl"))
-                    .chain(price.then_some("price"))
-                    .chain(trigger.then_some("trigger_price"))
-                    .all(|key| read(key).is_some());
+                let text = |key: &str| params.get(key)?.as_str().filter(|text| !text.is_empty());
+                let (price, trigger) = needed_prices(text("order_type")?);
+                let ttl = text("validity")? == "TTL";
+                let complete = text("transaction_type").is_some()
+                    && text("product").is_some()
+                    && Some("quantity")
+                        .into_iter()
+                        .chain(ttl.then_some("validity_ttl"))
+                        .chain(price.then_some("price"))
+                        .chain(trigger.then_some("trigger_price"))
+                        .all(|key| params[key].as_f64().is_some_and(|value| value > 0.0));
                 complete.then(|| {
                     let mut parts = saved_order_parts(params);
                     parts.extend(saved_order_extras(params));

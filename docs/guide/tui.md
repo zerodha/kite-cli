@@ -380,7 +380,7 @@ To chart an instrument that is not in a watchlist, press `/` on the Trading **Ch
 - **Expand (`C`):** Toggles whether the chart fills the entire workspace or shares the split layout with its sibling panes.
 - **Interval (`i`):** Cycles the candle interval across `1m`, `5m`, `15m`, `1h`, and `1D` (with lookback windows of 7, 30, 90, 180, and 365 days, respectively).
 - **Volume (`v`):** Shows or hides the volume histogram subplot beneath the candles.
-- **Inspect candles (`h`/`l`):** Steps backward or forward one candle at a time, displaying that bar's timestamp, `O`, `H`, `L`, `C`, and volume in the chart header.
+- **Inspect candles (`h`/`l`):** Steps backward or forward one candle at a time, displaying that bar's timestamp, `O`, `H`, `L`, `C`, and volume in the chart header. The selected candle stays selected as new ones open.
 - **Candle size:** Bodies are drawn to an eighth of a row, so a small move and a large one look different. A terminal cell cannot hold both a block and a wick, which can leave a small gap between them.
 - **Live updates:** The rightmost candle updates in real time from incoming WebSocket ticks, and the current LTP renders as a horizontal price line with a tag on the vertical price axis.
 - **Time axis:** Labels along the bottom axis adapt automatically to the interval and terminal width—showing clock times (`09:15`), session dates (`Thu20`), weeks (`24Aug`), months (`Sep`), or years (`2026`), stepping to coarser spacing rather than crowding or clipping labels.

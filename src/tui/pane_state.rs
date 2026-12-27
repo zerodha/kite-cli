@@ -703,6 +703,9 @@ impl ChartBinding {
     }
 }
 
+/// The epoch second a candle starts at.
+type CandleStart = i64;
+
 struct IndicatorMemo {
     key: (SeriesKey, ChartIndicator, u64),
     series: indicators::Series,
@@ -715,7 +718,8 @@ pub struct ChartPane {
     interval: ChartInterval,
     volume: bool,
     indicator: ChartIndicator,
-    cursor: Option<usize>,
+    /// When the selected candle starts. New candles move how far back it is.
+    cursor: Option<CandleStart>,
     hover: Option<ChartHover>,
     memo: RefCell<Option<IndicatorMemo>>,
 }
@@ -820,24 +824,48 @@ impl ChartPane {
         self.indicator = indicator;
     }
 
-    pub fn cursor(&self) -> Option<usize> {
+    /// How many candles the selected one is behind the newest. `None` is LIVE,
+    /// also when the chart no longer has the selected candle.
+    pub fn cursor(&self, store: &CandleStore) -> Option<usize> {
+        let selected = self.cursor?;
+        let candles = store.candles(self.key()?)?;
+        let index = candles
+            .iter()
+            .rposition(|candle| candle.date.timestamp() == selected)?;
+        Some(candles.len() - 1 - index)
+    }
+
+    pub fn set_cursor(&mut self, candle: Option<CandleStart>) {
+        self.cursor = candle;
+    }
+
+    /// The selected candle, whether or not the chart has it.
+    #[cfg(test)]
+    pub fn selected_candle(&self) -> Option<CandleStart> {
         self.cursor
     }
 
-    pub fn set_cursor(&mut self, cursor: Option<usize>) {
-        self.cursor = cursor;
+    /// The candle `offset` behind the newest.
+    pub fn candle_at(&self, offset: usize, store: &CandleStore) -> Option<CandleStart> {
+        let candles = store.candles(self.key()?)?;
+        candles
+            .iter()
+            .rev()
+            .nth(offset)
+            .map(|candle| candle.date.timestamp())
     }
 
-    pub fn move_cursor(&mut self, older: bool, len: usize) {
-        if len == 0 {
-            return;
-        }
-        self.cursor = match (self.cursor, older) {
-            (None, true) => Some(1.min(len - 1)),
-            (None | Some(0), false) => None,
-            (Some(offset), true) => Some((offset + 1).min(len - 1)),
-            (Some(offset), false) => Some(offset - 1),
+    /// The candle one step from the selected one. A step past the newest is LIVE.
+    pub fn next_candle(&self, older: bool, store: &CandleStore) -> Option<CandleStart> {
+        let cursor = self.cursor(store);
+        let offset = if older {
+            cursor.unwrap_or(0) + 1
+        } else {
+            cursor?.checked_sub(1)?
         };
+        // The oldest candle has no older one.
+        self.candle_at(offset, store)
+            .or_else(|| self.candle_at(offset.checked_sub(1)?, store))
     }
 
     pub fn hover(&self) -> Option<&ChartHover> {

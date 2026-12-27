@@ -137,7 +137,7 @@ pub(super) fn chart_request<'a>(
         token,
         exchange,
         candles: app.candle_store().candles(key),
-        cursor: chart.cursor(),
+        cursor: chart.cursor(app.candle_store()),
         hover: chart.hover_for(token).map(|hover| chart::HoverAnchor {
             selected_ts: &hover.ts,
             window_ts: &hover.window_ts,

@@ -378,22 +378,23 @@ mod marketwatch_tests {
             "starts offscreen"
         );
 
-        app.trading_chart.set_cursor(Some(5));
+        let candle = Some(1_704_080_700);
+        app.trading_chart.set_cursor(candle);
         app.add_watch_item(PaneId::TradingWatch, &scrip_inst(45));
         assert_eq!(app.watch_pane.display_row(&app.watch), 45);
         assert_eq!(
-            app.trading_chart.cursor(),
+            app.trading_chart.selected_candle(),
             None,
             "a new row resets the chart"
         );
         assert!(screen(&app, 120, 35).contains("▶ NSE:SCRIP45"));
 
-        app.trading_chart.set_cursor(Some(5));
+        app.trading_chart.set_cursor(candle);
         app.add_watch_item(PaneId::TradingWatch, &scrip_inst(45));
         assert_eq!(app.watch_pane.display_row(&app.watch), 45);
         assert_eq!(
-            app.trading_chart.cursor(),
-            Some(5),
+            app.trading_chart.selected_candle(),
+            candle,
             "re-adding the selected row keeps the chart"
         );
 

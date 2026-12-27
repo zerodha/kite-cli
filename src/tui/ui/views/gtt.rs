@@ -12,7 +12,7 @@ use crate::tui::ui::pane::{BookList, PaneHits};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::text::Span;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Row, Table};
 
 fn gtt_type_label(gtt: &Gtt) -> &str {
@@ -80,26 +80,25 @@ fn ltp_cell(app: &App, gtt: &Gtt) -> String {
     )
 }
 
-fn order_cell(gtt: &Gtt, privacy: bool) -> String {
+fn order_cell(gtt: &Gtt, privacy: bool, side: Style) -> Line<'static> {
     if gtt.orders.is_empty() {
-        return ".".to_string();
+        return Line::styled(".", side);
     }
-    gtt.orders
-        .iter()
-        .map(|order| {
-            let quantity = if privacy {
-                format::MASK.to_string()
-            } else {
-                order.quantity.to_string()
-            };
-            format!(
-                "{} {quantity} @ {}",
-                order.transaction_type,
-                format::exchange_price(order.price, &gtt.condition.exchange)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(" / ")
+    let mut spans = Vec::new();
+    for (idx, order) in gtt.orders.iter().enumerate() {
+        if idx > 0 {
+            spans.push(Span::styled(" / ", side));
+        }
+        spans.push(Span::styled(format!("{} ", order.transaction_type), side));
+        spans.push(if privacy {
+            Span::styled(format::MASK, format::dim())
+        } else {
+            Span::styled(order.quantity.to_string(), side)
+        });
+        let price = format::exchange_price(order.price, &gtt.condition.exchange);
+        spans.push(Span::styled(format!(" @ {price}"), side));
+    }
+    Line::from(spans)
 }
 
 /// The GTT columns, each wide enough for every row it shows. The checkbox
@@ -123,7 +122,7 @@ fn gtt_columns(app: &App, gtts: &[Gtt], marking: bool, sortable: &[usize]) -> Ve
         &mut cols,
         GTT_ORDER,
         gtts.iter()
-            .map(|gtt| format::display_width(&order_cell(gtt, app.privacy))),
+            .map(|gtt| order_cell(gtt, app.privacy, Style::default()).width()),
     );
     cols
 }
@@ -198,7 +197,7 @@ pub fn draw_gtts_pane(
                     &|| right(gtt_triggers(gtt)),
                     &|| right(ltp_cell(app, gtt)),
                     &|| Cell::from(Span::styled(gtt.status.clone(), status_style)),
-                    &|| Cell::from(Span::styled(order_cell(gtt, app.privacy), side_style)),
+                    &|| Cell::from(order_cell(gtt, app.privacy, side_style)),
                     &|| Cell::from(Span::styled(created(), format::dim())),
                 ],
             )
@@ -233,9 +232,11 @@ mod gtt_tests {
     use super::{GTT_COLS, GTT_SYM_MAX, gtt_type_label, table_budget};
     use crate::tui::data::{DataEvent, Gtt};
     use crate::tui::event::AppEvent;
+    use crate::tui::settings;
     use crate::tui::ui::columns;
     use kiteconnect::GttOrder;
     use kiteconnect::ticker::{Tick, TickerEvent};
+    use ratatui::style::Style;
 
     fn shown(area_width: u16) -> Vec<&'static str> {
         let fit = columns::fit_columns(table_budget(area_width), 1, &GTT_COLS);
@@ -368,11 +369,21 @@ mod gtt_tests {
             vec![1000.0, 1150.0],
         );
         assert_eq!(
-            super::order_cell(&oco, false),
+            super::order_cell(&oco, false, Style::default()).to_string(),
             "SELL 100 @ 995.00 / SELL 50 @ 1,155.00"
         );
+        let _guard = settings::theme_guard(settings::Theme::DEFAULT);
+        let side = Style::default().fg(crate::tui::format::down());
+        let hidden = super::order_cell(&oco, true, side);
         assert_eq!(
-            super::order_cell(&gtt("single", vec![], vec![700.0]), false),
+            hidden.to_string(),
+            "SELL ••••• @ 995.00 / SELL ••••• @ 1,155.00"
+        );
+        assert_eq!(hidden.spans[0].style, side);
+        assert_eq!(hidden.spans[1].style, crate::tui::format::dim());
+        assert_eq!(
+            super::order_cell(&gtt("single", vec![], vec![700.0]), false, Style::default())
+                .to_string(),
             "."
         );
     }
@@ -385,7 +396,10 @@ mod gtt_tests {
         let mut row = gtt("single", vec![leg], vec![83.1275]);
         row.condition.exchange = "CDS".into();
         assert_eq!(super::gtt_triggers(&row), "83.1275");
-        assert_eq!(super::order_cell(&row, false), "SELL 1 @ 83.1225");
+        assert_eq!(
+            super::order_cell(&row, false, Style::default()).to_string(),
+            "SELL 1 @ 83.1225"
+        );
     }
 
     #[test]

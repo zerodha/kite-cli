@@ -102,8 +102,28 @@ fn selected_alert_with_detail<'a>(
 }
 
 const ALERT_BASKET_ROWS: usize = 5;
+const ALERT_TABLE_ROWS: u16 = 4;
 
-fn alert_detail_lines(alert: &Alert, privacy: bool) -> Vec<Line<'static>> {
+/// The panel's lines and its height within `rows`. It names fewer basket orders
+/// when they don't all fit, so none is cut off.
+fn fit_alert_detail(
+    area_width: u16,
+    rows: u16,
+    alert: &Alert,
+    privacy: bool,
+) -> (Vec<Line<'static>>, u16) {
+    let mut orders = ALERT_BASKET_ROWS;
+    loop {
+        let lines = alert_detail_lines(alert, privacy, orders);
+        let height = alert_detail_height(area_width, &lines);
+        if height <= rows || orders == 0 {
+            return (lines, height);
+        }
+        orders -= 1;
+    }
+}
+
+fn alert_detail_lines(alert: &Alert, privacy: bool, orders: usize) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     if !alert_reason(alert).is_empty() {
         lines.push(Line::from(vec![
@@ -121,7 +141,7 @@ fn alert_detail_lines(alert: &Alert, privacy: bool) -> Vec<Line<'static>> {
             Style::default().fg(format::warning()),
         ),
     ]));
-    for item in basket.items.iter().take(ALERT_BASKET_ROWS) {
+    for item in basket.items.iter().take(orders) {
         let mut params = item.params.clone();
         if privacy && let Some(quantity) = params.get_mut("quantity") {
             *quantity = format::MASK.into();
@@ -136,9 +156,9 @@ fn alert_detail_lines(alert: &Alert, privacy: bool) -> Vec<Line<'static>> {
             crate::tui::alerts::saved_order_parts(&params).join(" · "),
         ))));
     }
-    if basket.items.len() > ALERT_BASKET_ROWS {
+    if basket.items.len() > orders {
         lines.push(Line::from(Span::styled(
-            format!("  … {} more, in e", basket.items.len() - ALERT_BASKET_ROWS),
+            format!("  … {} more, in e", basket.items.len() - orders),
             format::dim(),
         )));
     }
@@ -277,28 +297,19 @@ pub fn draw_alerts_pane(
     }
     let alerts = app.alert_list();
 
-    let detail = selected_alert_with_detail(alerts, list)
-        .map(|alert| (alert, alert_detail_lines(alert, app.privacy)));
     let history = app.alert_history();
-    let mut constraints = vec![Constraint::Min(4)];
-    if let Some((_, lines)) = &detail {
-        constraints.push(Constraint::Length(alert_detail_height(area.width, lines)));
-    }
-    if let Some(state) = history {
-        constraints.push(Constraint::Length(history_height(area.height, state)));
-    }
-    let areas = Layout::vertical(constraints).split(area);
-    let table_area = areas[0];
-    let mut next_area = 1;
-    let detail_area = detail.as_ref().map(|_| {
-        let area = areas[next_area];
-        next_area += 1;
-        area
+    let history_rows = history.map_or(0, |state| history_height(area.height, state));
+    let detail_rows = area.height.saturating_sub(ALERT_TABLE_ROWS + history_rows);
+    let detail = selected_alert_with_detail(alerts, list).map(|alert| {
+        let (lines, height) = fit_alert_detail(area.width, detail_rows, alert, app.privacy);
+        (alert, lines, height)
     });
-    let history_area = history.map(|state| {
-        let area = areas[next_area];
-        (area, state)
-    });
+    let [table_area, detail_area, history_area] = Layout::vertical([
+        Constraint::Min(ALERT_TABLE_ROWS),
+        Constraint::Length(detail.as_ref().map_or(0, |(_, _, height)| *height)),
+        Constraint::Length(history_rows),
+    ])
+    .areas(area);
 
     let targets = alerts_sort_targets();
     let mut cols = columns::sort_floors(
@@ -364,10 +375,10 @@ pub fn draw_alerts_pane(
         hits,
     );
 
-    if let (Some(detail_area), Some((alert, lines))) = (detail_area, detail) {
+    if let Some((alert, lines, _)) = detail {
         draw_alert_detail(frame, detail_area, alert, lines);
     }
-    if let Some((history_area, state)) = history_area {
+    if let Some(state) = history {
         draw_alert_history(frame, history_area, state);
     }
 }
@@ -525,6 +536,38 @@ mod alerts_tests {
     }
 
     #[test]
+    fn a_short_pane_names_fewer_basket_orders_and_cuts_none() {
+        let mut alert = healthy_alert();
+        let mut basket = crate::tui::data::test_models::basket();
+        basket.items = (1..=5)
+            .map(|i| {
+                let mut item = crate::tui::data::test_models::basket_item();
+                item.tradingsymbol = "INFY".into();
+                item.params["quantity"] = 1.into();
+                item.params["price"] = (1500.25 + f64::from(i)).into();
+                item
+            })
+            .collect();
+        alert.basket = Some(basket);
+        let mut app = test_app();
+        app.set_alerts(vec![alert]);
+        for privacy in [false, true] {
+            app.privacy = privacy;
+            for height in 10..=30 {
+                let text =
+                    rows_of(48, height, |frame, area| draw_alerts(frame, area, &app)).join("\n");
+                let named = text.matches("NSE:INFY").count();
+                let prices = (1..=5)
+                    .filter(|i| text.contains(&(1500.25 + f64::from(*i)).to_string()))
+                    .count();
+                assert_eq!(prices, named, "privacy {privacy}, height {height}:\n{text}");
+                let more = format!("… {} more, in e", 5 - named);
+                assert_eq!(text.contains(&more), named < 5, "height {height}:\n{text}");
+            }
+        }
+    }
+
+    #[test]
     fn alert_columns_always_fit_at_full_width() {
         let alerts = [disabled_alert(), healthy_alert()];
         for area_width in 10..=200u16 {
@@ -670,7 +713,7 @@ mod alerts_tests {
             alert.disabled_reason.as_deref().unwrap_or("")
         );
         assert_eq!(
-            alert_detail_height(width, &alert_detail_lines(&alert, false)),
+            alert_detail_height(width, &alert_detail_lines(&alert, false, 5)),
             2 + super::super::super::modals::wrapped_rows(&reason, width - 2)
         );
     }

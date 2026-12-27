@@ -29,7 +29,11 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
         ])
     };
 
-    let amount = |value: f64, style: Style| {
+    // A dash is a figure Kite did not send, or one that has not loaded.
+    let amount = |value: Option<f64>, style: Style| {
+        let Some(value) = value else {
+            return Span::styled(format!("{:>value_width$}", "–"), format::dim());
+        };
         if app.privacy {
             Span::styled(format!("{:>value_width$}", format::MASK), format::dim())
         } else {
@@ -37,9 +41,15 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
         }
     };
 
-    let money_row = |label: &str, equity: f64, commodity: f64| {
-        let cell = |value: f64| {
-            let style = if value == 0.0 {
+    let eq = app.funds.as_ref().map(|funds| &funds.equity);
+    let co = app
+        .funds
+        .as_ref()
+        .and_then(|funds| funds.commodity.as_ref());
+    let money_row = |label: &str, read: fn(&FundsSegment) -> Option<f64>| {
+        let cell = |segment: Option<&FundsSegment>| {
+            let value = segment.and_then(read);
+            let style = if value == Some(0.0) {
                 format::dim()
             } else {
                 Style::default()
@@ -48,22 +58,30 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
         };
         Line::from(vec![
             Span::styled(format!("{label:<label_width$}"), format::dim()),
-            cell(equity),
+            cell(eq),
             Span::raw("  "),
-            cell(commodity),
+            cell(co),
         ])
     };
 
-    let eq = app.funds.as_ref().map(|f| &f.equity);
-    let co = app.funds.as_ref().and_then(|f| f.commodity.as_ref());
-    let default_seg = FundsSegment::default();
-    let eq = eq.unwrap_or(&default_seg);
-    let co = co.unwrap_or(&default_seg);
-
     let mut lines: Vec<Line> = Vec::new();
 
-    if app.funds.is_none() {
-        lines.push(Line::from(Span::styled("loading funds…", format::dim())));
+    let note = match (&app.funds, app.funds_failed) {
+        (Some(_), true) => Some(match app.funds_read_at {
+            Some(at) => format!("refresh failed, figures from {}", format::clock_ist(at)),
+            None => "refresh failed".to_string(),
+        }),
+        (None, true) => Some("funds did not load".to_string()),
+        (None, false) => Some("loading funds…".to_string()),
+        (Some(_), false) => None,
+    };
+    if let Some(note) = note {
+        let style = if app.funds_failed {
+            Style::default().fg(format::warning())
+        } else {
+            format::dim()
+        };
+        lines.push(Line::from(Span::styled(note, style)));
     }
 
     lines.push(header_row(
@@ -75,72 +93,51 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
     lines.push(Line::default());
 
     lines.push(Line::from(Span::styled("Available", format::title_style())));
-    lines.push(money_row("Cash", eq.available.cash, co.available.cash));
-    lines.push(money_row(
-        "Opening balance",
-        eq.available.opening_balance,
-        co.available.opening_balance,
-    ));
-    lines.push(money_row(
-        "Collateral",
-        eq.available.collateral,
-        co.available.collateral,
-    ));
-    lines.push(money_row(
-        "Intraday payin",
-        eq.available.intraday_payin,
-        co.available.intraday_payin,
-    ));
-    lines.push(money_row(
-        "Live balance",
-        eq.available.live_balance.unwrap_or(0.0),
-        co.available.live_balance.unwrap_or(0.0),
-    ));
+    lines.push(money_row("Cash", |segment| Some(segment.available.cash)));
+    lines.push(money_row("Opening balance", |segment| {
+        Some(segment.available.opening_balance)
+    }));
+    lines.push(money_row("Collateral", |segment| {
+        Some(segment.available.collateral)
+    }));
+    lines.push(money_row("Intraday payin", |segment| {
+        Some(segment.available.intraday_payin)
+    }));
+    lines.push(money_row("Live balance", |segment| {
+        segment.available.live_balance
+    }));
 
     lines.push(Line::default());
     lines.push(Line::from(Span::styled("Utilised", format::title_style())));
-    lines.push(money_row("Debits", eq.utilised.debits, co.utilised.debits));
-    lines.push(money_row(
-        "Collateral (Liquid)",
-        eq.utilised.liquid_collateral,
-        co.utilised.liquid_collateral,
-    ));
-    lines.push(money_row(
-        "Collateral (Equity)",
-        eq.utilised.stock_collateral,
-        co.utilised.stock_collateral,
-    ));
-    lines.push(money_row("SPAN", eq.utilised.span, co.utilised.span));
-    lines.push(money_row(
-        "Exposure",
-        eq.utilised.exposure,
-        co.utilised.exposure,
-    ));
-    lines.push(money_row(
-        "Option premium",
-        eq.utilised.option_premium,
-        co.utilised.option_premium,
-    ));
-    lines.push(money_row(
-        "M2M realised",
-        eq.utilised.m2m_realised,
-        co.utilised.m2m_realised,
-    ));
-    lines.push(money_row(
-        "M2M unrealised",
-        eq.utilised.m2m_unrealised,
-        co.utilised.m2m_unrealised,
-    ));
-    lines.push(money_row(
-        "Delivery",
-        eq.utilised.delivery,
-        co.utilised.delivery,
-    ));
-    lines.push(money_row("Payout", eq.utilised.payout, co.utilised.payout));
+    lines.push(money_row("Debits", |segment| Some(segment.utilised.debits)));
+    lines.push(money_row("Collateral (Liquid)", |segment| {
+        Some(segment.utilised.liquid_collateral)
+    }));
+    lines.push(money_row("Collateral (Equity)", |segment| {
+        Some(segment.utilised.stock_collateral)
+    }));
+    lines.push(money_row("SPAN", |segment| Some(segment.utilised.span)));
+    lines.push(money_row("Exposure", |segment| {
+        Some(segment.utilised.exposure)
+    }));
+    lines.push(money_row("Option premium", |segment| {
+        Some(segment.utilised.option_premium)
+    }));
+    lines.push(money_row("M2M realised", |segment| {
+        Some(segment.utilised.m2m_realised)
+    }));
+    lines.push(money_row("M2M unrealised", |segment| {
+        Some(segment.utilised.m2m_unrealised)
+    }));
+    lines.push(money_row("Delivery", |segment| {
+        Some(segment.utilised.delivery)
+    }));
+    lines.push(money_row("Payout", |segment| Some(segment.utilised.payout)));
 
     lines.push(Line::default());
-    let net_cell = |value: f64| {
-        let style = if value == 0.0 {
+    let net_cell = |segment: Option<&FundsSegment>| {
+        let value = segment.map(|segment| segment.net);
+        let style = if value == Some(0.0) {
             format::dim()
         } else {
             format::bold()
@@ -149,9 +146,9 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
     };
     lines.push(Line::from(vec![
         Span::styled(format!("{:<label_width$}", "Net"), format::bold()),
-        net_cell(eq.net),
+        net_cell(eq),
         Span::raw("  "),
-        net_cell(co.net),
+        net_cell(co),
     ]));
 
     lines
@@ -175,7 +172,9 @@ pub(super) fn draw_funds(frame: &mut Frame, app: &App) {
 #[cfg(test)]
 mod render_tests {
     use super::super::render_tests::{rendered_text, test_app};
-    use super::draw_funds;
+    use super::{App, draw_funds};
+    use crate::tui::data::DataEvent;
+    use crate::tui::event::AppEvent;
 
     #[test]
     fn funds_modal_renders_liquid_and_equity_collateral_components() {
@@ -190,5 +189,57 @@ mod render_tests {
         assert!(text.contains("Collateral (Equity)"), "{text}");
         assert!(text.contains("₹123"), "{text}");
         assert!(text.contains("₹679"), "{text}");
+    }
+
+    #[test]
+    fn a_figure_kite_did_not_send_is_a_dash_and_not_zero() {
+        let row = |app: &App, label: &str| {
+            let text = rendered_text(100, 30, |frame| draw_funds(frame, app));
+            text.lines()
+                .find(|line| line.contains(label))
+                .unwrap_or_else(|| panic!("{label}: {text}"))
+                .to_string()
+        };
+        let count = |line: &str, text: &str| line.matches(text).count();
+
+        let mut app = test_app();
+        assert_eq!(count(&row(&app, "Cash"), "–"), 2, "nothing has loaded");
+
+        let mut funds = crate::tui::data::test_models::funds();
+        funds.equity.available.live_balance = None;
+        funds.equity.available.cash = 0.0;
+        funds.commodity = None;
+        app.on_event(AppEvent::Data(DataEvent::Margins(Ok(Box::new(funds)))));
+        let cash = row(&app, "Cash");
+        assert_eq!((count(&cash, "₹0"), count(&cash, "–")), (1, 1), "{cash}");
+        assert_eq!(count(&row(&app, "Live balance"), "–"), 2);
+        assert_eq!(count(&row(&app, "Net"), "–"), 1);
+    }
+
+    #[test]
+    fn a_failed_refresh_says_how_old_the_funds_are() {
+        let mut app = test_app();
+        let text = |app: &App| rendered_text(100, 30, |frame| draw_funds(frame, app));
+        let failed = || AppEvent::Data(DataEvent::Margins(Err("timed out".into())));
+        assert!(text(&app).contains("loading funds"));
+        app.on_event(failed());
+        assert!(text(&app).contains("funds did not load"));
+
+        let funds = || {
+            let funds = crate::tui::data::test_models::funds();
+            AppEvent::Data(DataEvent::Margins(Ok(Box::new(funds))))
+        };
+        app.on_event(funds());
+        assert!(!text(&app).contains("funds did not load"));
+        app.funds_read_at = Some(1_798_000_000);
+        app.on_event(failed());
+        let shown = text(&app);
+        let time = crate::tui::format::clock_ist(1_798_000_000);
+        assert!(
+            shown.contains(&format!("refresh failed, figures from {time}")),
+            "{shown}"
+        );
+        app.on_event(funds());
+        assert!(!text(&app).contains("refresh failed"));
     }
 }

@@ -83,31 +83,27 @@ impl App {
         let Some(chart) = self.acting_chart(pane) else {
             return;
         };
-        let len = self.chart_series_len(chart);
+        let candle = match self.chart_of(chart) {
+            // Without candles, as after a reconnect, there is nothing to step over.
+            Some(chart) if chart.candle_at(0, &self.candles).is_some() => {
+                chart.next_candle(older, &self.candles)
+            }
+            _ => return,
+        };
         if let Some(chart) = self.chart_instance_mut(chart) {
-            chart.move_cursor(older, len);
+            chart.set_cursor(candle);
         }
     }
 
-    fn chart_series_len(&self, pane: PaneId) -> usize {
-        let Some(chart) = self.chart_of(pane) else {
-            return 0;
-        };
-        chart
-            .token()
-            .and_then(|token| self.candles.candles(chart.key_for(token)))
-            .map_or(0, <[_]>::len)
-    }
-
     pub(in crate::tui::app) fn seed_chart_cursor_from_hover(&mut self, pane: PaneId) {
-        let Some(offset) = self
+        let Some(candle) = self
             .chart_of(pane)
-            .and_then(|chart| chart.hovered_offset(&self.candles))
+            .and_then(|chart| chart.candle_at(chart.hovered_offset(&self.candles)?, &self.candles))
         else {
             return;
         };
         if let Some(chart) = self.chart_instance_mut(pane) {
-            chart.set_cursor(Some(offset));
+            chart.set_cursor(Some(candle));
         }
     }
 
@@ -342,11 +338,11 @@ mod tests {
         );
 
         app.move_chart_cursor(PaneId::TradingChart, true);
-        assert_eq!(app.trading_chart.cursor(), Some(1));
+        assert_eq!(app.trading_chart.cursor(&app.candles), Some(1));
         app.move_chart_cursor(PaneId::TradingChart, false);
-        assert_eq!(app.trading_chart.cursor(), Some(0));
+        assert_eq!(app.trading_chart.cursor(&app.candles), Some(0));
         app.move_chart_cursor(PaneId::TradingChart, false);
-        assert_eq!(app.trading_chart.cursor(), None);
+        assert_eq!(app.trading_chart.cursor(&app.candles), None);
     }
 
     #[tokio::test]
@@ -568,11 +564,11 @@ mod chart_instance_tests {
         assert_eq!(*slow.indicator_series(INFY, &store), slow_series);
 
         for _ in 0..30 {
-            fast.move_cursor(true, store.candles(five).unwrap().len());
-            slow.move_cursor(true, store.candles(day).unwrap().len());
+            fast.set_cursor(fast.next_candle(true, &store));
+            slow.set_cursor(slow.next_candle(true, &store));
         }
-        assert_eq!(fast.cursor(), Some(19), "clamped to twenty bars");
-        assert_eq!(slow.cursor(), Some(4), "clamped to five");
+        assert_eq!(fast.cursor(&store), Some(19), "clamped to twenty bars");
+        assert_eq!(slow.cursor(&store), Some(4), "clamped to five");
 
         fast.toggle_volume();
         assert!(!fast.volume());
@@ -847,7 +843,9 @@ mod chart_instance_tests {
             .insert(SeriesKey::new(INFY, ChartInterval::M5), bars(20));
         app.sync_subscriptions();
 
-        app.chart_pane.set_cursor(Some(7));
+        app.chart_pane
+            .set_cursor(app.chart_pane.candle_at(7, &app.candles));
+        assert_eq!(app.chart_pane.cursor(&app.candles), Some(7));
         assert_eq!(
             app.chart_pane.binding(),
             ChartBinding::SelectionOf(PaneId::PortfolioHoldings)
@@ -860,7 +858,7 @@ mod chart_instance_tests {
             ChartBinding::SelectionOf(PaneId::OrdersBook)
         );
         assert_eq!(
-            app.chart_pane.cursor(),
+            app.chart_pane.selected_candle(),
             None,
             "a scan of the holding's bars means nothing on the order's"
         );

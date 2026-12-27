@@ -389,12 +389,16 @@ pub(in crate::tui::app) mod tests {
             visible_n: 5,
         }));
         app.on_key(char_key('h'));
-        assert_eq!(app.trading_chart.cursor(), Some(3), "seeded at 2, then h");
+        assert_eq!(
+            app.trading_chart.cursor(&app.candles),
+            Some(3),
+            "seeded at 2, then h"
+        );
         assert_eq!(app.trading_chart.hover(), None);
         app.on_key(char_key('l'));
-        assert_eq!(app.trading_chart.cursor(), Some(2));
+        assert_eq!(app.trading_chart.cursor(&app.candles), Some(2));
         assert_eq!(
-            app.chart_pane.cursor(),
+            app.chart_pane.cursor(&app.candles),
             None,
             "the hidden chart never scans"
         );
@@ -456,11 +460,11 @@ pub(in crate::tui::app) mod tests {
             Some(738_561)
         );
 
-        app.chart_pane.set_cursor(Some(20));
+        app.chart_pane.set_cursor(Some(1_704_080_700));
         app.on_key(char_key('5'));
         assert_eq!(app.focused_pane(), PaneId::OrdersBook);
         assert_eq!(app.chart_panel_pane(), None, "a switch closes the panel");
-        assert_eq!(app.chart_pane.cursor(), None);
+        assert_eq!(app.chart_pane.selected_candle(), None);
         app.on_key(char_key('3'));
         assert_eq!(app.focused_pane(), PaneId::PortfolioHoldings);
         assert_eq!(app.workspaces.maximized(Preset::Portfolio), None);

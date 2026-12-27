@@ -59,11 +59,14 @@ impl App {
                 self.focus_pane(owner);
             }
             self.clear_chart_hovers();
-            let offset = self
-                .chart_by_id(id)
-                .and_then(|chart| chart.candle_offset(&hover.ts, &self.candles));
+            let candle = self.chart_by_id(id).and_then(|chart| {
+                chart.candle_at(
+                    chart.candle_offset(&hover.ts, &self.candles)?,
+                    &self.candles,
+                )
+            });
             if let Some(chart) = self.chart_by_id_mut(id) {
-                chart.set_cursor(offset);
+                chart.set_cursor(candle);
             }
             return;
         }

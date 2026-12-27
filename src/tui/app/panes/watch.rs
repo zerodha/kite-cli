@@ -196,9 +196,9 @@ mod tests {
         app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE));
         assert_eq!(app.workspaces.maximized(Preset::Trading), None);
 
-        app.trading_chart.set_cursor(Some(50));
+        app.trading_chart.set_cursor(Some(1_704_080_700));
         app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
-        assert_eq!(app.trading_chart.cursor(), None);
+        assert_eq!(app.trading_chart.selected_candle(), None);
     }
 
     const ROWS: [&str; 5] = ["INFY", "TCS", "GOLDBEES", "NIFTY", "SBIN"];

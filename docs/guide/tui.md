@@ -173,7 +173,7 @@ The default workspace at session start. It is strictly read-only.
 **Chart** and **Depth** always track the instrument selected in **Watch**. Moving the cursor in the **Open orders** pane does not change the charted or depth instrument.
 
 - **Chart:** Renders historical and live candlesticks for the selected watchlist row. See [Chart](#chart).
-- **Depth:** Renders the 5-level bid and ask ladder (price, quantity, order count) along with lower circuit (`LC`) and upper circuit (`UC`) limits beneath the bid and ask totals.
+- **Depth:** Renders the 5-level bid and ask ladder (price, quantity, order count) along with lower circuit (`LC`) and upper circuit (`UC`) limits beneath the bid and ask totals. The limits are read again every 5 minutes, after a reconnect, and when you press `r` on Depth or the watchlist.
 - **Full-screen Depth & Quote:** Pressing `Enter` or `z` on Depth expands it to fill the workspace and adds a quote summary above the ladder: OHLC values plus visual range bars for circuit limits and the day's high-low range (plus the 52-week range, `52wk`, once the `1D` chart interval has been loaded for that instrument; an instrument with a shorter history shows the weeks it covers, such as `23wk`). Press `Enter` or `z` again to restore the split layout.
 
 **Open orders** shows your open and pending orders: timestamp, symbol, side, order type, product, quantity (`filled/total`), price, trigger price, and status (colour-coded by status). Orders are listed newest first. An order leaves the pane when it completes, is cancelled, or is rejected; press `5` for the Orders workspace, which lists all of today's orders.

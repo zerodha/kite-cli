@@ -122,6 +122,8 @@ impl App {
             default_product: settings.default_product_index(),
             candles: CandleStore::default(),
             circuits: HashMap::new(),
+            circuits_old: HashSet::new(),
+            circuits_aged_at: Instant::now(),
             circuits_inflight: HashSet::new(),
             circuits_at: None,
             circuit_failures: 0,

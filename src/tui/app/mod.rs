@@ -300,6 +300,10 @@ pub struct App {
     pub update_available: Option<crate::app::release::Version>,
 
     pub funds: Option<Funds>,
+    /// When `funds` was read, in Unix seconds.
+    pub funds_read_at: Option<u64>,
+    /// Whether the last refresh of `funds` failed.
+    pub funds_failed: bool,
 
     pub profile: Option<Profile>,
     /// Whether the last read of `profile` failed, so none is in flight.

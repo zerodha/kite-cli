@@ -111,6 +111,8 @@ impl App {
             margin_available: None,
             update_available: None,
             funds: None,
+            funds_read_at: None,
+            funds_failed: false,
             profile: None,
             profile_failed: false,
             instruments: None,

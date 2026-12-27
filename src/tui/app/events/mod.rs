@@ -27,10 +27,13 @@ impl App {
             event,
             AppEvent::Key(..)
                 | AppEvent::Paste(_)
-                | AppEvent::Mouse(MouseEvent {
-                    kind: MouseEventKind::Down(_),
-                    ..
-                })
+                | AppEvent::Mouse(
+                    MouseEvent {
+                        kind: MouseEventKind::Down(_),
+                        ..
+                    },
+                    _
+                )
         ) {
             self.release_seen_failure();
             self.drop_waiting_confirm();
@@ -43,7 +46,7 @@ impl App {
                 self.drop_waiting_confirm();
                 self.should_quit = true;
             }
-            AppEvent::Mouse(mouse) => self.on_mouse(mouse),
+            AppEvent::Mouse(mouse, at) => self.on_terminal_mouse(mouse, at),
             AppEvent::Timer => {
                 self.sample_prices(now_epoch());
                 self.tick_candles();

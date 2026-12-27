@@ -437,7 +437,7 @@ pub(in crate::tui::app) mod tests {
 
     fn click(app: &mut App, column: u16, row: u16) {
         draw(app);
-        app.on_event(crate::tui::event::AppEvent::Mouse(
+        app.on_event(crate::tui::event::AppEvent::mouse(
             crossterm::event::MouseEvent {
                 kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
                 column,
@@ -530,7 +530,7 @@ pub(in crate::tui::app) mod tests {
         assert_eq!(app.modals.len(), 1);
 
         let before = app.pane_row(PaneId::PortfolioPositions);
-        app.on_event(crate::tui::event::AppEvent::Mouse(
+        app.on_event(crate::tui::event::AppEvent::mouse(
             crossterm::event::MouseEvent {
                 kind: crossterm::event::MouseEventKind::ScrollDown,
                 column: W / 2,

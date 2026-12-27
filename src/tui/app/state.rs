@@ -144,7 +144,7 @@ impl App {
             alert_request_seq: 0,
             order_history_seq: 0,
             last_postback_refresh: None,
-            confirm_presses: super::held_key::ConfirmPresses::default(),
+            confirm_presses: super::confirm_press::ConfirmPresses::default(),
             postback_refresh_due: false,
             postback_holdings_due: false,
             books_asked_at: HashMap::new(),

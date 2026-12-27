@@ -1,7 +1,7 @@
 use super::{App, Modal};
 use crate::tui::event::AppEvent;
 use crate::tui::form::FormViewport;
-use crossterm::event::{KeyCode, KeyEvent, KeyEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, MouseEvent, MouseEventKind};
 use std::cell::Cell;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -10,20 +10,26 @@ use tokio::time::Instant;
 const REPEAT_DELAY: Duration = Duration::from_secs(2);
 /// The longest gap between two repeats, with room for a slow connection.
 const REPEAT_GAP: Duration = Duration::from_millis(250);
+/// The longest time between the clicks of a double-click, in any usual setting.
+const DOUBLE_CLICK: Duration = Duration::from_secs(1);
 
-/// The latest presses of the keys that confirm a review.
+/// The latest presses that can confirm a review.
 ///
-/// Most terminals send a held key as separate presses, so only their timing tells
-/// it from a key that was pressed again.
+/// Most terminals send a held key as separate presses, and all of them send a
+/// double-click as two clicks. Only the timing tells either from a press that was
+/// meant for the review.
 #[derive(Debug, Default)]
 pub(super) struct ConfirmPresses {
     enter: Option<Instant>,
     yes: Option<Instant>,
+    click: Option<(Instant, u16, u16)>,
     /// How many presses have waited to confirm, to tell the end of each wait apart.
     waits: Cell<u64>,
     /// How long before the key being handled the same key came. `None` for the
-    /// first one, and for a click, which cannot repeat.
+    /// first one, and for a click.
     gap: Option<Duration>,
+    /// Whether the click being handled is a later one of a double-click.
+    double_click: bool,
 }
 
 impl App {
@@ -42,12 +48,30 @@ impl App {
         self.confirm_presses.gap = None;
     }
 
-    /// Whether a key confirms the review it was pressed on. A held key never does.
+    /// Handles a mouse event that the terminal sent at `at`.
+    pub(super) fn on_terminal_mouse(&mut self, mouse: MouseEvent, at: Instant) {
+        if let MouseEventKind::Down(_) = mouse.kind {
+            let presses = &mut self.confirm_presses;
+            let last = presses.click.replace((at, mouse.column, mouse.row));
+            // The pointer can slip over the edge of a cell between the clicks.
+            presses.double_click = last.is_some_and(|(last, column, row)| {
+                at.duration_since(last) <= DOUBLE_CLICK
+                    && mouse.column.abs_diff(column) <= 1
+                    && mouse.row.abs_diff(row) <= 1
+            });
+        }
+        self.on_mouse(mouse);
+        self.confirm_presses.double_click = false;
+    }
+
+    /// Whether a key, or a click on its button, confirms the review it was pressed
+    /// on. A held key never does, nor does a double-click.
     ///
     /// The second press of a key can be its first repeat. It waits for `REPEAT_GAP`,
     /// and counts if the key does not come again by then.
     pub(super) fn confirms(&self, key: KeyEvent, review: &FormViewport) -> bool {
-        if key.kind == KeyEventKind::Repeat || !review.drawn() {
+        if key.kind == KeyEventKind::Repeat || self.confirm_presses.double_click || !review.drawn()
+        {
             return false;
         }
         let Some(gap) = self.confirm_presses.gap.filter(|gap| *gap <= REPEAT_DELAY) else {
@@ -98,11 +122,14 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::test_support::{
-        H, W, char_key_code, edit_ticket, render, screen, ticket_app,
+        H, W, char_key_code, edit_ticket, region_of, render, screen, ticket_app,
     };
-    use super::super::{App, Modal};
+    use super::super::{App, Modal, ui};
     use crate::tui::event::{AppEvent, SessionChange};
-    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+    use crossterm::event::{
+        KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+    };
+    use kiteconnect::OrderType;
     use std::time::Duration;
     use tokio::sync::mpsc;
     use tokio::time::Instant;
@@ -311,5 +338,88 @@ mod tests {
         app.on_event(AppEvent::key(repeat));
         pass(&mut app, 1_000).await;
         assert!(!app.sent, "{}", screen(&app, W, H));
+    }
+
+    fn click_at(app: &mut Session, (column, row): (u16, u16), at: Instant) {
+        let mouse = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.on_event(AppEvent::Mouse(mouse, at));
+    }
+
+    /// The first cell of the button that presses `code`.
+    fn button(app: &App, code: KeyCode) -> (u16, u16) {
+        let press = ui::HitAction::Key(char_key_code(code));
+        let button = region_of(app, |action| action == press).rect;
+        (button.x, button.y)
+    }
+
+    /// Clicks Review, and the same cell again after `wait` ms. Says whether the
+    /// order was sent.
+    async fn sent_by_two_clicks(width: u16, height: u16, order_type: OrderType, wait: u64) -> bool {
+        let mut app = reviewable_ticket();
+        edit_ticket(&mut app, |state| {
+            state.order_type = order_type;
+            state.trigger = "99".to_string();
+        });
+        render(&app, width, height);
+        let review = button(&app, ENTER);
+        click_at(&mut app, review, Instant::now());
+        assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
+        render(&app, width, height);
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+        click_at(&mut app, review, Instant::now());
+        app.sent
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_double_click_on_review_never_confirms_it() {
+        let mut same_spot = 0;
+        for width in [80, 120] {
+            for height in 16..=25 {
+                for order_type in [OrderType::Limit, OrderType::Market, OrderType::Sl] {
+                    for wait in [80, 900] {
+                        assert!(
+                            !sent_by_two_clicks(width, height, order_type, wait).await,
+                            "{width}x{height} {order_type:?} {wait}"
+                        );
+                    }
+                    // A second click after a look at the review counts.
+                    same_spot +=
+                        usize::from(sent_by_two_clicks(width, height, order_type, 1_100).await);
+                }
+            }
+        }
+        assert!(same_spot > 0, "the two buttons never share a cell");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_a_click_near_the_last_one_is_a_double_click() {
+        for (away, sent) in [(0, false), (1, false), (2, true)] {
+            let mut app = reviewable_ticket();
+            app.on_event(AppEvent::key(char_key_code(ENTER)));
+            render(&app, W, H);
+            let (column, row) = button(&app, YES);
+            click_at(&mut app, (column - away, row - 1), Instant::now());
+            click_at(&mut app, (column, row), Instant::now());
+            assert_eq!(app.sent, sent, "{away}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_slow_frame_does_not_hide_a_double_click() {
+        let mut app = reviewable_ticket();
+        app.on_event(AppEvent::key(char_key_code(ENTER)));
+        render(&app, W, H);
+        let (column, row) = button(&app, YES);
+        let start = Instant::now();
+        click_at(&mut app, (column - 1, row), start);
+        // The second click came during a frame that took 3 seconds.
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        click_at(&mut app, (column, row), start + Duration::from_millis(200));
+        assert!(!app.sent);
     }
 }

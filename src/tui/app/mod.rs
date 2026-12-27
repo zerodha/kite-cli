@@ -316,6 +316,10 @@ pub struct App {
     candles: CandleStore,
 
     pub circuits: HashMap<u32, Option<(f64, f64)>>,
+    /// Instruments whose circuit limits are to be read again.
+    circuits_old: HashSet<u32>,
+    /// When every known limit was last marked as old.
+    circuits_aged_at: Instant,
     circuits_inflight: HashSet<u32>,
     /// When the last circuit limits request started or failed.
     circuits_at: Option<Instant>,

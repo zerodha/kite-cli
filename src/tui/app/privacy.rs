@@ -35,8 +35,10 @@ mod tests {
     };
     use super::super::{App, Modal, OrderDetailState, ui};
     use super::settings;
+    use crate::instruments::{OptionLeg, OptionRow};
     use crate::tui::bids::{Application, BidOrder, Instrument, Section};
     use crate::tui::data::{OrderHistoryRequest, test_models};
+    use crate::tui::instruments::OptionChain;
     use crate::tui::workspace::{PaneId, Preset};
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
@@ -55,6 +57,24 @@ mod tests {
         let mut positions = test_models::positions();
         positions.net = vec![row];
         app.positions = Some(positions);
+        // The position is in the call of the only strike.
+        app.set_chain_for_test(OptionChain {
+            underlying: "AAA".into(),
+            exchange: "NFO".into(),
+            expiries: vec!["2026-12-29".into()],
+            expiry: Some("2026-12-29".into()),
+            rows: vec![OptionRow {
+                strike: 100.0,
+                call: Some(OptionLeg {
+                    instrument_token: 101,
+                    tradingsymbol: "AAA".into(),
+                    exchange: "NFO".into(),
+                    lot_size: 1,
+                    tick_size: 0.05,
+                }),
+                put: None,
+            }],
+        });
         app.holdings = Some(vec![holding("BBB", 102, average, 100.0, 90.0, quantity)]);
         let mut fund = test_models::mf();
         fund.tradingsymbol = "FUND".into();
@@ -170,6 +190,7 @@ mod tests {
                 PaneId::PortfolioMf,
                 PaneId::PortfolioHoldings,
                 PaneId::PortfolioFunds,
+                PaneId::DerivativesChain,
                 PaneId::OrdersBook,
                 PaneId::OrdersGtt,
                 PaneId::OrdersAlerts,

@@ -37,6 +37,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite portfolio positions` shows a dash for a total when Kite leaves out the P&L of a position in it. It counted that position as zero.
 - Moving the pointer over the TUI no longer redraws the screen when nothing changes. Each cell the pointer crossed drew a full frame; now only moves over a chart do.
 - Large quantities, prices and mutual fund amounts in the TUI no longer lose their minus sign or first digits in Positions, Holdings, MF, Auctions and Overview. A short position of 10,72,125 looked long, and a fund's loss of ₹12 lakh looked like a gain. Quantities and prices are shown in full, and MF amounts that don't fit are shortened, for example `-12.00L`.
+- The panel under a TUI alert has room for basket orders that wrap in a narrow pane. The last order could lose its price.
 
 ## [0.3.0] - 2026-12-26
 

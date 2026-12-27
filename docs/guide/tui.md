@@ -94,8 +94,8 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 - **Help overlay:** Press `?` to view all keyboard shortcuts for the focused pane. Scroll with `j`/`k`, `PageUp`/`PageDown`, and `g`/`G`. Close with `?`, `q`, or `Esc`.
 - **Funds modal:** Press `F` to open the full equity and commodity margin breakdown (`available` and `utilised` figures behind the header's summary number).
 - **Privacy mode:** Press `H` to hide your account figures while you share the screen, and `H` again to show them.
-  - It masks your funds, quantities, average prices, values and P&L in every pane, and the quantity of each order, GTT and alert basket. The header shows `privacy on`.
-  - Symbols, market prices, and the prices of orders and GTTs stay visible. A table sorted by value or P&L keeps its order.
+  - It masks your funds, quantities, average prices, values and P&L in every pane, the quantity of each order, GTT and alert basket, and the position marks on the option chain. The header shows `privacy on` when it has room.
+  - Symbols, market prices, and the prices of orders and GTTs stay visible. A table sorted by value or P&L keeps its order, and a closed position still looks closed.
   - Order tickets, forms and reviews still show their figures, because you check them before you send. So do your notes and messages from Kite, such as the reason an order was rejected.
   - The choice is saved in `tui.json`, so the TUI starts the way you left it.
 - **Event log:** Press `Ctrl-L` to inspect the session's message history (newest first), including messages that have left the bottom bar. A message about a failed order, GTT, alert, conversion or watchlist change stays in the bar until you press a key or click, for at least 5 seconds. Background messages, such as a failed refresh, go only to the log until then. Scroll the list with `j`/`k`/`g`/`G` and scroll the selected message's detail with `PgUp`/`PgDn`. Close with `Ctrl-L` or `Esc`.
@@ -564,7 +564,7 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 The TUI reads `~/.config/kite/tui.json` (on macOS, `~/Library/Application Support/kite/tui.json`) once at startup. Every field is optional; omitted fields or unrecognised enum values (such as an unknown preset theme name) fall back to that field's default.
 
 > [!WARNING]
-> If `tui.json` contains malformed JSON or a field has the wrong JSON type (for example, `"chart_volume": "invalid"` instead of a boolean), the TUI ignores the entire file and uses built-in defaults for all settings. Manual edits take effect on the next launch. Use `Ctrl-K` → **Show settings file path** to check the active path.
+> If `tui.json` contains malformed JSON or a field has the wrong JSON type (for example, `"chart_volume": "invalid"` instead of a boolean), the TUI ignores the entire file and uses built-in defaults for all settings. Only `privacy` is still read when another field has the wrong type. Manual edits take effect on the next launch. Use `Ctrl-K` → **Show settings file path** to check the active path.
 
 The TUI immediately saves changes to `tui.json` for the theme (`T`), chart indicator (`I`), Movers preset and universe, position grouping (`u` on Positions), open interest in lots (`o` on Option Chain), privacy mode (`H`), pane split ratios, active workspace and focused panes, and the open watchlist per user ID. Saving updates only the modified keys while preserving any custom fields you added, formatting the file with sorted object keys. UTF-8 BOMs are accepted, and if duplicate keys exist in a hand-edited file, the last key wins.
 

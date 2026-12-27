@@ -742,10 +742,15 @@ where
 }
 
 pub fn from_json(raw: &str) -> Settings {
-    serde_json::from_str::<serde_json::Value>(raw.trim_start_matches('\u{feff}'))
-        .ok()
-        .and_then(|value| serde_json::from_value(value).ok())
-        .unwrap_or_default()
+    let value: serde_json::Value =
+        serde_json::from_str(raw.trim_start_matches('\u{feff}')).unwrap_or_default();
+    // One bad value drops every setting. Privacy mode survives it, or a typo
+    // elsewhere would show the figures of someone who hid them.
+    let privacy = value.get("privacy").and_then(serde_json::Value::as_bool);
+    serde_json::from_value(value).unwrap_or_else(|_| Settings {
+        privacy,
+        ..Settings::default()
+    })
 }
 
 pub fn config_file_path() -> Option<PathBuf> {

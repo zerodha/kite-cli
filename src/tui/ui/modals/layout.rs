@@ -119,27 +119,24 @@ pub(super) fn list_rows(body: Rect) -> (u16, u16) {
 pub(in crate::tui::ui) fn wrapped_rows(text: &str, width: u16) -> u16 {
     let width = width.max(1) as usize;
     let mut rows: usize = 1;
-    let mut current: usize = text.len() - text.trim_start().len();
-    for word in text.split_whitespace() {
-        let word_len = word.chars().count();
-        let needed = if current == 0 {
-            word_len
-        } else {
-            current + 1 + word_len
-        };
-        if needed > width && current != 0 {
+    let mut current: usize = 0;
+    let mut rest = text.trim_end();
+    while !rest.is_empty() {
+        let start = rest.trim_start();
+        let gap = rest[..rest.len() - start.len()].chars().count();
+        let (word, tail) = start.split_at(start.find(char::is_whitespace).unwrap_or(start.len()));
+        let word_len = format::display_width(word);
+        let mut end = current + gap + word_len;
+        if end > width && current != 0 {
+            // The wrap takes the spaces that fit on the row and one more. The
+            // others indent the next row.
             rows += 1;
-            current = 0;
+            end = gap.saturating_sub(width - current + 1) + word_len;
         }
-        if word_len > width {
-            let extra = word_len.div_ceil(width) - 1;
-            rows += extra;
-            current = word_len - extra * width;
-        } else if current == 0 {
-            current = word_len;
-        } else {
-            current += 1 + word_len;
-        }
+        let extra = end.div_ceil(width).saturating_sub(1);
+        rows += extra;
+        current = end - extra * width;
+        rest = tail;
     }
     u16::try_from(rows).unwrap_or(u16::MAX)
 }
@@ -147,6 +144,39 @@ pub(in crate::tui::ui) fn wrapped_rows(text: &str, width: u16) -> u16 {
 #[cfg(test)]
 mod wrap_tests {
     use super::wrapped_rows;
+    use ratatui::buffer::Buffer;
+    use ratatui::layout::Rect;
+    use ratatui::widgets::{Paragraph, Widget, Wrap};
+
+    /// The rows ratatui itself draws `text` on.
+    fn drawn_rows(text: &str, width: u16) -> u16 {
+        let area = Rect::new(0, 0, width, 200);
+        let mut buffer = Buffer::empty(area);
+        Paragraph::new(text)
+            .wrap(Wrap { trim: false })
+            .render(area, &mut buffer);
+        (0..area.height)
+            .rev()
+            .find(|&y| (0..width).any(|x| buffer[(x, y)].symbol() != " "))
+            .map_or(1, |y| y + 1)
+    }
+
+    #[test]
+    fn the_count_is_what_ratatui_draws() {
+        for text in [
+            "  NSE:GOLDBEES  BUY · ••••• · CNC · LIMIT · @ 72.25 · trigger 0",
+            "Reason: Trigger is disabled due to: 'one  two   three'.",
+            "    indented averyveryverylongwordthatneedsmanyrows and more ",
+        ] {
+            for width in 5..90 {
+                assert_eq!(
+                    wrapped_rows(text, width),
+                    drawn_rows(text, width),
+                    "width {width}: {text}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn word_wrap_beats_char_density() {

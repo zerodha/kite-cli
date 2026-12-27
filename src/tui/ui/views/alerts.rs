@@ -101,28 +101,9 @@ fn selected_alert_with_detail<'a>(
         })
 }
 
-fn alert_detail_height(area_width: u16, alert: &Alert) -> u16 {
-    let width = area_width.saturating_sub(2);
-    let mut rows = 2u16;
-    if !alert_reason(alert).is_empty() {
-        let reason = format!("Reason: {}", alert_disabled_reason(alert));
-        rows = rows.saturating_add(super::super::modals::wrapped_rows(&reason, width));
-    }
-    if let Some(basket) = &alert.basket {
-        // A longer basket takes one more row, for the "… N more" line.
-        rows = rows.saturating_add(
-            u16::try_from(basket.items.len().min(ALERT_BASKET_ROWS + 1)).unwrap_or(u16::MAX) + 1,
-        );
-    }
-    rows
-}
-
 const ALERT_BASKET_ROWS: usize = 5;
 
-fn draw_alert_detail(frame: &mut Frame, area: Rect, app: &App, alert: &Alert) {
-    let block = ui::panel(format!(" Selected alert · {} ", alert.name));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+fn alert_detail_lines(alert: &Alert, privacy: bool) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     if !alert_reason(alert).is_empty() {
         lines.push(Line::from(vec![
@@ -130,40 +111,53 @@ fn draw_alert_detail(frame: &mut Frame, area: Rect, app: &App, alert: &Alert) {
             Span::raw(alert_disabled_reason(alert)),
         ]));
     }
-    if let Some(basket) = &alert.basket
-        && !basket.items.is_empty()
-    {
-        lines.push(Line::from(vec![
-            Span::styled("Places on trigger: ", format::bold()),
-            Span::styled(
-                format!("{} order(s)", basket.items.len()),
-                Style::default().fg(format::warning()),
-            ),
-        ]));
-        for item in basket.items.iter().take(ALERT_BASKET_ROWS) {
-            let mut params = item.params.clone();
-            if app.privacy
-                && let Some(quantity) = params.get_mut("quantity")
-            {
-                *quantity = format::MASK.into();
-            }
-            lines.push(Line::from(Span::raw(format!(
-                "  {}  {}",
-                if item.exchange.is_empty() {
-                    item.tradingsymbol.clone()
-                } else {
-                    format!("{}:{}", item.exchange, item.tradingsymbol)
-                },
-                crate::tui::alerts::saved_order_parts(&params).join(" · "),
-            ))));
+    let Some(basket) = alert.basket.as_ref().filter(|b| !b.items.is_empty()) else {
+        return lines;
+    };
+    lines.push(Line::from(vec![
+        Span::styled("Places on trigger: ", format::bold()),
+        Span::styled(
+            format!("{} order(s)", basket.items.len()),
+            Style::default().fg(format::warning()),
+        ),
+    ]));
+    for item in basket.items.iter().take(ALERT_BASKET_ROWS) {
+        let mut params = item.params.clone();
+        if privacy && let Some(quantity) = params.get_mut("quantity") {
+            *quantity = format::MASK.into();
         }
-        if basket.items.len() > ALERT_BASKET_ROWS {
-            lines.push(Line::from(Span::styled(
-                format!("  … {} more, in e", basket.items.len() - ALERT_BASKET_ROWS),
-                format::dim(),
-            )));
-        }
+        lines.push(Line::from(Span::raw(format!(
+            "  {}  {}",
+            if item.exchange.is_empty() {
+                item.tradingsymbol.clone()
+            } else {
+                format!("{}:{}", item.exchange, item.tradingsymbol)
+            },
+            crate::tui::alerts::saved_order_parts(&params).join(" · "),
+        ))));
     }
+    if basket.items.len() > ALERT_BASKET_ROWS {
+        lines.push(Line::from(Span::styled(
+            format!("  … {} more, in e", basket.items.len() - ALERT_BASKET_ROWS),
+            format::dim(),
+        )));
+    }
+    lines
+}
+
+/// The rows the panel needs for `lines`, with its border.
+fn alert_detail_height(area_width: u16, lines: &[Line<'_>]) -> u16 {
+    let width = area_width.saturating_sub(2);
+    lines
+        .iter()
+        .map(|line| super::super::modals::wrapped_rows(&line.to_string(), width))
+        .fold(2, u16::saturating_add)
+}
+
+fn draw_alert_detail(frame: &mut Frame, area: Rect, alert: &Alert, lines: Vec<Line<'static>>) {
+    let block = ui::panel(format!(" Selected alert · {} ", alert.name));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
 }
 
@@ -283,11 +277,12 @@ pub fn draw_alerts_pane(
     }
     let alerts = app.alert_list();
 
-    let detail_alert = selected_alert_with_detail(alerts, list);
+    let detail = selected_alert_with_detail(alerts, list)
+        .map(|alert| (alert, alert_detail_lines(alert, app.privacy)));
     let history = app.alert_history();
     let mut constraints = vec![Constraint::Min(4)];
-    if let Some(alert) = detail_alert {
-        constraints.push(Constraint::Length(alert_detail_height(area.width, alert)));
+    if let Some((_, lines)) = &detail {
+        constraints.push(Constraint::Length(alert_detail_height(area.width, lines)));
     }
     if let Some(state) = history {
         constraints.push(Constraint::Length(history_height(area.height, state)));
@@ -295,7 +290,7 @@ pub fn draw_alerts_pane(
     let areas = Layout::vertical(constraints).split(area);
     let table_area = areas[0];
     let mut next_area = 1;
-    let detail_area = detail_alert.map(|_| {
+    let detail_area = detail.as_ref().map(|_| {
         let area = areas[next_area];
         next_area += 1;
         area
@@ -369,8 +364,8 @@ pub fn draw_alerts_pane(
         hits,
     );
 
-    if let (Some(detail_area), Some(alert)) = (detail_area, detail_alert) {
-        draw_alert_detail(frame, detail_area, app, alert);
+    if let (Some(detail_area), Some((alert, lines))) = (detail_area, detail) {
+        draw_alert_detail(frame, detail_area, alert, lines);
     }
     if let Some((history_area, state)) = history_area {
         draw_alert_history(frame, history_area, state);
@@ -383,7 +378,8 @@ mod alerts_tests {
     use super::super::draw_alerts;
     use super::{
         ALERT_LABELS, ALERT_NAME, ALERT_NAME_MAX, ALERT_REASON, ALERT_SEL, ALERT_SYM_MAX,
-        ALERT_TYPE, ALERT_TYPE_W, alert_cols, alert_detail_height, table_budget,
+        ALERT_TYPE, ALERT_TYPE_W, alert_cols, alert_detail_height, alert_detail_lines,
+        table_budget,
     };
     use crate::tui::app::App;
     use crate::tui::data::Alert;
@@ -497,6 +493,33 @@ mod alerts_tests {
             match more {
                 Some(more) => assert_eq!(last, more, "{rows:#?}"),
                 None => assert!(last.starts_with("NSE:GOLDBEES"), "{rows:#?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_detail_panel_grows_when_a_basket_order_wraps() {
+        for privacy in [false, true] {
+            let mut alert = healthy_alert();
+            let mut basket = crate::tui::data::test_models::basket();
+            let mut item = crate::tui::data::test_models::basket_item();
+            item.params["quantity"] = 1.into();
+            basket.items = vec![item; 5];
+            alert.basket = Some(basket);
+            let mut app = test_app();
+            app.privacy = privacy;
+            app.set_alerts(vec![alert]);
+
+            for width in 24..=100 {
+                let rows = rows_of(width, 60, |frame, area| draw_alerts(frame, area, &app));
+                let prices = rows
+                    .iter()
+                    .skip_while(|row| !row.contains("Selected alert"))
+                    .map(|row| row.matches('@').count())
+                    .sum::<usize>();
+                assert_eq!(prices, 5, "privacy {privacy}, width {width}: {rows:#?}");
+                let last = rows[58].trim_matches(['│', ' ']);
+                assert!(!last.is_empty(), "width {width}: {rows:#?}");
             }
         }
     }
@@ -647,7 +670,7 @@ mod alerts_tests {
             alert.disabled_reason.as_deref().unwrap_or("")
         );
         assert_eq!(
-            alert_detail_height(width, &alert),
+            alert_detail_height(width, &alert_detail_lines(&alert, false)),
             2 + super::super::super::modals::wrapped_rows(&reason, width - 2)
         );
     }

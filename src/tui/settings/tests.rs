@@ -200,6 +200,14 @@ fn remembering_the_fno_quantity_is_opt_in() {
 }
 
 #[test]
+fn a_bad_setting_does_not_turn_privacy_mode_off() {
+    let settings = from_json(r#"{"privacy":true,"chart_volume":"yes","option_oi_lots":true}"#);
+    assert_eq!(settings.privacy, Some(true));
+    assert_eq!(settings.option_oi_lots, None);
+    assert_eq!(from_json(r#"{"chart_volume":"yes"}"#).privacy, None);
+}
+
+#[test]
 fn parses_chart_volume_toggle() {
     assert_eq!(
         from_json(r#"{"chart_volume":false}"#).chart_volume,

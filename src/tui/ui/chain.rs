@@ -356,7 +356,12 @@ fn chain_rows(
             .map_or_else(dash, format::compact_qty)
     };
     let fmt_pct = |value: Option<f64>| value.map_or_else(dash, cap_chg_pct);
-    let held = |leg: Option<&OptionLeg>| app.open_quantity(leg?.instrument_token);
+    // The marks show what you hold and which way.
+    let held = |leg: Option<&OptionLeg>| {
+        (!app.privacy)
+            .then(|| app.open_quantity(leg?.instrument_token))
+            .flatten()
+    };
 
     chain
         .rows

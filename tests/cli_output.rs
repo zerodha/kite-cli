@@ -1967,6 +1967,73 @@ fn alerts_writes_show_exact_dry_runs_and_send_exact_forms_only_when_confirmed() 
 }
 
 #[test]
+fn enabling_an_ato_alert_shows_the_orders_it_arms() {
+    let all: Value = serde_json::from_str(&fixture("alerts_get.json")).unwrap();
+    let mut ato = all["data"][1].clone();
+    let items = ato["basket"]["items"].as_array_mut().unwrap();
+    let mut second = items[0].clone();
+    second["tradingsymbol"] = json!("SILVERBEES");
+    second["params"]["transaction_type"] = json!("SELL");
+    items.push(second);
+    let ato = &ato;
+    let path = format!("/alerts/{ALERT_UUID}");
+    let exe = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let orders = [
+        "NSE:GOLDBEES BUY 10000 CNC LIMIT 72.22 DAY",
+        "NSE:SILVERBEES SELL 10000 CNC LIMIT 72.22 DAY",
+    ];
+    let mut no_basket = ato.clone();
+    no_basket.as_object_mut().unwrap().remove("basket");
+    let mut no_quantity = ato.clone();
+    no_quantity["basket"]["items"][0]["params"]
+        .as_object_mut()
+        .unwrap()
+        .remove("quantity");
+    for (alert, complete) in [(ato, true), (&no_basket, false), (&no_quantity, false)] {
+        let setup = Setup::new();
+        setup.server.mock(|when, then| {
+            when.method(GET).path(&path);
+            then.status(200)
+                .json_body(json!({"status": "success", "data": alert}));
+        });
+        let write = setup.server.mock(|when, then| {
+            when.method(PUT).path(&path);
+            then.status(200).body(fixture("alerts_modify.json"));
+        });
+        let run = |args: &[&str], json| setup.run(exe, &[&["alerts"], args].concat(), json);
+
+        let dry = run(&["enable", ALERT_UUID], false);
+        let text = String::from_utf8_lossy(&dry.stdout).into_owned();
+        assert_eq!(dry.status.success(), complete, "{text}");
+        for order in orders {
+            assert_eq!(text.contains(order), complete, "{text}");
+        }
+        assert_eq!(text.contains("Last price <= 71.8"), complete, "{text}");
+        let dry = run(&["enable", ALERT_UUID], true);
+        assert_eq!(dry.status.success(), complete);
+        if complete {
+            let value: Value = serde_json::from_slice(&dry.stdout).unwrap();
+            let condition = "NSE:GOLDBEES Last price <= 71.8";
+            assert_eq!(
+                value["arms"],
+                json!({"condition": condition, "orders": orders})
+            );
+        }
+        write.assert_calls(0);
+
+        let confirmed = run(&["enable", ALERT_UUID, "--confirm"], false);
+        assert_eq!(confirmed.status.success(), complete);
+        write.assert_calls(usize::from(complete));
+        // Disabling arms nothing, so it needs no basket.
+        assert!(
+            run(&["disable", ALERT_UUID, "--confirm"], false)
+                .status
+                .success()
+        );
+    }
+}
+
+#[test]
 fn alerts_instrument_conditions_resolve_both_sides_and_attributes() {
     let setup = Setup::new();
     cache_alert_instruments(&setup);

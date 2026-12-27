@@ -1,6 +1,6 @@
 pub use crate::alert_attributes::Attribute;
 use crate::tui::app::AtoItemFocus;
-use crate::tui::data::{Alert, FetchedBasketItem};
+use crate::tui::data::{Alert, FetchedBasketItem, alert_condition, alert_label};
 use crate::tui::form::FormIssue;
 use kiteconnect::{
     AlertParams, AlertStatus, BasketCreate, BasketGtt, BasketItemParams, BasketModify,
@@ -102,6 +102,38 @@ pub fn validate_level(
             value_text(attribute, value, exchange)
         )),
         _ => Ok(()),
+    }
+}
+
+/// What enabling an ATO alert arms, for a check before it is sent.
+#[derive(Debug, serde::Serialize)]
+pub struct AtoReview {
+    pub condition: String,
+    pub orders: Vec<String>,
+}
+
+impl AtoReview {
+    /// # Errors
+    /// Returns why the alert must not be enabled, if Kite left out its orders
+    /// or something an order needs.
+    pub fn new(alert: &Alert) -> Result<Self, &'static str> {
+        let basket = alert
+            .basket
+            .as_ref()
+            .filter(|basket| !basket.items.is_empty())
+            .ok_or("ATO basket is unavailable; review it on Kite before enabling")?;
+        let orders = AtoBasketDraft::from_fetched(&basket.items)
+            .items()
+            .iter()
+            .map(|item| Some(format!("{} {}", item.label(), item.full_summary()?)))
+            .collect::<Option<_>>()
+            .ok_or(
+                "Kite sent an ATO order without its details; review it on Kite before enabling",
+            )?;
+        Ok(Self {
+            condition: format!("{} {}", alert_label(alert), alert_condition(alert)),
+            orders,
+        })
     }
 }
 
@@ -376,22 +408,30 @@ impl DraftItem {
     /// What the order does, also when the form cannot edit it. `None` when Kite
     /// left out something an order of its type needs.
     pub fn full_summary(&self) -> Option<String> {
+        if self.exchange.trim().is_empty() || self.tradingsymbol.trim().is_empty() {
+            return None;
+        }
         match &self.params {
             BasketItemParams::Authored(params) => {
                 let (price, trigger) = needed_prices(&params.order_type);
                 let complete = params.quantity > 0
+                    && (params.validity != "TTL" || params.validity_ttl > 0)
                     && (!price || params.price > 0.0)
                     && (!trigger || params.trigger_price > 0.0);
                 complete.then(|| self.summary())
             }
             BasketItemParams::Preserved(params) => {
-                let read = |key: &str| params.get(key).and_then(saved_value);
-                let (price, trigger) = needed_prices(&read("order_type")?);
-                let complete = ["transaction_type", "quantity", "product"]
-                    .into_iter()
-                    .chain(price.then_some("price"))
-                    .chain(trigger.then_some("trigger_price"))
-                    .all(|key| read(key).is_some());
+                let text = |key: &str| params.get(key)?.as_str().filter(|text| !text.is_empty());
+                let (price, trigger) = needed_prices(text("order_type")?);
+                let ttl = text("validity")? == "TTL";
+                let complete = text("transaction_type").is_some()
+                    && text("product").is_some()
+                    && Some("quantity")
+                        .into_iter()
+                        .chain(ttl.then_some("validity_ttl"))
+                        .chain(price.then_some("price"))
+                        .chain(trigger.then_some("trigger_price"))
+                        .all(|key| params[key].as_f64().is_some_and(|value| value > 0.0));
                 complete.then(|| {
                     let mut parts = saved_order_parts(params);
                     parts.extend(saved_order_extras(params));

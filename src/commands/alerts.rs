@@ -4,6 +4,7 @@ use crate::app::render;
 use crate::app::runtime::Runtime;
 use crate::cli::{AlertWriteArgs, AlertsCommands};
 use crate::instruments::InstrumentStore;
+use crate::tui::alerts::AtoReview;
 use crate::util::wire_value;
 use anyhow::{Context, Result, bail};
 use kiteconnect::{Alert, AlertParams, AlertRhsType, AlertStatus, AlertType, Request};
@@ -76,15 +77,27 @@ pub async fn handle(rt: &Runtime, command: AlertsCommands) -> Result<Output> {
                 .with_session(|api| api.alert(&uuid).into_future())
                 .await?;
             validate_current(&current)?;
+            // Enabling an ATO alert arms its orders, so the dry run shows them.
+            let review = if enabling && current.alert_type == AlertType::Ato {
+                Some(AtoReview::new(&current).map_err(anyhow::Error::msg)?)
+            } else {
+                None
+            };
             let request = crate::tui::data::alert_status_request(&uuid, status, current.alert_type);
-            return send_unless_dry_run(
+            let mut output = send_unless_dry_run(
                 rt,
                 &confirm,
                 |api| api.call(request.clone()),
                 "change the alert status",
                 "Alert status change submitted",
             )
-            .await;
+            .await?;
+            if let (true, Some(review), Output::View(value, _)) =
+                (confirm.is_dry_run(), review, &mut output)
+            {
+                value["arms"] = serde_json::json!(review);
+            }
+            return Ok(output);
         }
     };
     Ok(Output::view(value, render::alerts))

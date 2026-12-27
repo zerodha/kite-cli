@@ -1,6 +1,6 @@
 use super::super::modals::cancellation::batch_review_lines;
 use super::super::{App, Modal, ToastLevel};
-use crate::tui::alerts::AtoBasketDraft;
+use crate::tui::alerts::AtoReview;
 use crate::tui::data::{self, Alert};
 use crate::tui::ticket::{ConfirmState, PendingAction};
 use crossterm::event::{KeyCode, KeyEvent};
@@ -256,30 +256,16 @@ impl App {
 }
 
 fn ato_enable_confirm(alert: &data::Alert) -> Result<ConfirmState, &'static str> {
-    let items = alert
-        .basket
-        .as_ref()
-        .map(|basket| AtoBasketDraft::from_fetched(&basket.items).items().to_vec())
-        .filter(|items| !items.is_empty())
-        .ok_or("ATO basket is unavailable; review it on Kite before enabling")?;
-    let mut lines = vec![(
-        "Condition".to_string(),
-        format!(
-            "{} {}",
-            data::alert_label(alert),
-            data::alert_condition(alert)
-        ),
-    )];
-    for (index, item) in items.iter().enumerate() {
-        let order = item.full_summary().ok_or(
-            "Kite sent an ATO order without its details; review it on Kite before enabling",
-        )?;
-        // The value wraps. A contract's name does not fit as a label.
-        lines.push((
-            format!("Order {}", index + 1),
-            format!("{} {order}", item.label()),
-        ));
-    }
+    let review = AtoReview::new(alert)?;
+    let mut lines = vec![("Condition".to_string(), review.condition)];
+    // The value wraps. A contract's name does not fit as a label.
+    lines.extend(
+        review
+            .orders
+            .into_iter()
+            .enumerate()
+            .map(|(index, order)| (format!("Order {}", index + 1), order)),
+    );
     Ok(ConfirmState::plain(
         format!("Enable ATO alert: {}", alert.name),
         lines,
@@ -378,7 +364,13 @@ mod tests {
     #[test]
     fn an_ato_alert_with_missing_orders_or_details_is_not_enabled() {
         type Edit = fn(&mut serde_json::Map<String, serde_json::Value>);
-        let edits: [Edit; 4] = [
+        let edits: [Edit; 7] = [
+            |order| {
+                order.insert("validity".into(), "TTL".into());
+                order.insert("validity_ttl".into(), serde_json::json!({}));
+            },
+            |order| drop(order.remove("validity")),
+            |order| drop(order.insert("validity".into(), "TTL".into())),
             |order| drop(order.remove("quantity")),
             |order| drop(order.remove("price")),
             |order| order.retain(|key, _| key == "transaction_type"),
@@ -393,6 +385,9 @@ mod tests {
             assert!(super::ato_enable_confirm(&alert).is_err(), "edit {index}");
         }
         assert!(super::ato_enable_confirm(&alert).is_ok());
+        let mut unnamed = alert.clone();
+        unnamed.basket.as_mut().unwrap().items[0].tradingsymbol = String::new();
+        assert!(super::ato_enable_confirm(&unnamed).is_err(), "no symbol");
         alert.basket.as_mut().unwrap().items.clear();
         assert!(super::ato_enable_confirm(&alert).is_err(), "no orders");
     }

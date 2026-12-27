@@ -2,8 +2,8 @@ use super::send_unless_dry_run;
 use crate::app::output::Output;
 use crate::app::render;
 use crate::app::runtime::Runtime;
-use crate::cli::OrdersCommands;
-use crate::orders::{iceberg_leg_quantity, is_open_status};
+use crate::cli::{OrderModifyArgs, OrdersCommands};
+use crate::orders::{iceberg_leg_quantity, is_open_status, modify_request};
 use crate::util::{
     order_error, order_modify_params, order_place_params, validate_order_modify,
     validate_order_place, wire_value,
@@ -76,27 +76,13 @@ pub async fn handle(rt: &Runtime, command: OrdersCommands) -> Result<Output> {
             )
             .await;
         }
-        OrdersCommands::Modify(args) => {
-            validate_order_modify(&args)?;
-            let Some(params) = order_modify_params(&args)? else {
-                bail!("nothing to modify; pass at least one order parameter");
-            };
-            let variety = wire_value(&args.variety)?;
-            return send_unless_dry_run(
-                rt,
-                &args.confirm,
-                |api| api.modify_order(variety, &args.order_id, params.clone()),
-                "modify the order",
-                "Order modification submitted",
-            )
-            .await;
-        }
+        OrdersCommands::Modify(args) => return modify(rt, &args).await,
         OrdersCommands::Cancel(args) => {
             let variety = wire_value(&args.variety)?;
             return send_unless_dry_run(
                 rt,
                 &args.confirm,
-                |api| api.cancel_order(variety, &args.order_id, None),
+                |api| api.cancel_order(variety, &args.order_id, args.parent_order_id.as_deref()),
                 "cancel the order",
                 "Order cancellation submitted",
             )
@@ -110,6 +96,31 @@ pub async fn handle(rt: &Runtime, command: OrdersCommands) -> Result<Output> {
             trades(value, doc);
         }
     }))
+}
+
+async fn modify(rt: &Runtime, args: &OrderModifyArgs) -> Result<Output> {
+    validate_order_modify(args)?;
+    let Some(params) = order_modify_params(args)? else {
+        bail!("nothing to modify; pass at least one order parameter");
+    };
+    let variety = wire_value(&args.variety)?;
+    send_unless_dry_run(
+        rt,
+        &args.confirm,
+        |api| {
+            let request = modify_request(
+                &api,
+                variety,
+                &args.order_id,
+                args.parent_order_id.clone(),
+                params.clone(),
+            );
+            api.call(request)
+        },
+        "modify the order",
+        "Order modification submitted",
+    )
+    .await
 }
 
 fn trades(value: &Value, doc: &mut render::Doc) {

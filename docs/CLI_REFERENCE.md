@@ -554,6 +554,9 @@ Options:
       --order-id <ORDER_ID>
           Kite order_id to modify
 
+      --parent-order-id <PARENT_ORDER_ID>
+          Parent order ID, for the second leg of a cover order
+
       --order-type <ORDER_TYPE>
           New order type
 
@@ -620,6 +623,9 @@ Options:
 
       --order-id <ORDER_ID>
           Kite order_id to cancel
+
+      --parent-order-id <PARENT_ORDER_ID>
+          Parent order ID, for the second leg of a cover order
 
       --dry-run
           Show the request without sending it

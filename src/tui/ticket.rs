@@ -2055,7 +2055,7 @@ pub(in crate::tui) fn wire_form(action: &PendingAction) -> Vec<(String, String)>
             order_id,
             parent_order_id,
             params,
-        } => crate::tui::data::modify_request(
+        } => crate::orders::modify_request(
             &client,
             *variety,
             order_id,

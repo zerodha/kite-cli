@@ -1,7 +1,10 @@
 //! What Kite accepts in an order. The CLI and the TUI both build `OrderParams`
 //! and check them here, so each rule is written once.
 
-use kiteconnect::{Exchange, OrderParams, OrderType, TransactionType, Validity, Variety};
+use kiteconnect::{
+    Body, Exchange, KiteConnect, OrderParams, OrderType, Request, TransactionType, Validity,
+    Variety,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OrderField {
@@ -372,6 +375,28 @@ pub fn iceberg_leg_quantity(
     let per_leg = legs.max(1) * lot;
     let lots = quantity / per_leg + i64::from(quantity % per_leg != 0);
     Ok(lots * lot)
+}
+
+/// `OrderParams` has no field for the parent of a cover order's second leg.
+pub fn modify_request(
+    client: &KiteConnect,
+    variety: Variety,
+    order_id: &str,
+    parent_order_id: Option<String>,
+    params: OrderParams,
+) -> Request {
+    let request = client
+        .modify_order(variety, order_id, params)
+        .request()
+        .clone();
+    match (parent_order_id, request.body()) {
+        (Some(parent), Body::Form(form)) => {
+            let mut form = form.clone();
+            form.push(("parent_order_id".to_string(), parent));
+            request.form(form)
+        }
+        _ => request,
+    }
 }
 
 #[cfg(test)]

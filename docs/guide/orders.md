@@ -162,6 +162,13 @@ Changing an order to `MARKET` or `SL-M` needs `--market-protection`, with the sa
 kite orders modify --order-id 151220000000000 --order-type MARKET --market-protection -1
 ```
 
+For the second leg of a cover order, also pass `--parent-order-id`. The leg's `parent_order_id` is in `kite orders list --json`:
+
+```bash
+kite orders modify --variety co --order-id 151220000000001 --parent-order-id 151220000000000 --trigger-price 1450
+kite orders cancel --variety co --order-id 151220000000001 --parent-order-id 151220000000000
+```
+
 `kite orders modify` sends only the fields you explicitly provide:
 
 ```text

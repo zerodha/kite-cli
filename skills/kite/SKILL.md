@@ -82,7 +82,7 @@ kite orders place --exchange NSE --tradingsymbol INFY --transaction-type BUY \
   --order-type LIMIT --quantity 1 --product CNC --price 1500 --validity DAY
 ```
 
-This prints the exact request and sends nothing. With `--json`, the dry run is an object with `"dry_run": true`, `method`, `path` and `body`. Show it to the user. After the user approves, run the identical command with `--confirm`.
+This prints the exact request and sends nothing. With `--json`, the dry run is an object with `"dry_run": true`, `method`, `path`, `query` and `body`. Show it to the user. After the user approves, run the identical command with `--confirm`.
 
 Writes that follow this rule: `orders place|modify|cancel`, `portfolio convert`, `gtt place|modify|delete`, `alerts create|modify|enable|disable|delete`, `watchlist create|rename|delete|add|remove`, `request post|put|delete`.
 

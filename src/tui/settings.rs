@@ -537,6 +537,7 @@ pub struct Settings {
     pub default_product: Option<String>,
     pub remember_fno_quantity: Option<bool>,
     pub option_oi_lots: Option<bool>,
+    pub privacy: Option<bool>,
     pub chart_interval: Option<String>,
     pub chart_volume: Option<bool>,
     pub chart_indicator: Option<String>,
@@ -856,6 +857,10 @@ pub fn save_option_oi_lots(path: &Path, enabled: bool) -> Result<(), String> {
         path,
         vec![(&["option_oi_lots"], serde_json::json!(enabled))],
     )
+}
+
+pub fn save_privacy(path: &Path, on: bool) -> Result<(), String> {
+    save_deep_settings_at(path, vec![(&["privacy"], serde_json::json!(on))])
 }
 
 pub fn save_split_ratio(path: &Path, split: Split, ratio: f32) -> Result<(), String> {

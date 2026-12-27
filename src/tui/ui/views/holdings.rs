@@ -51,9 +51,12 @@ pub(super) const HOLDINGS_LABELS: [(&str, bool); 8] = [
 const HOLDINGS_QTY: usize = 1;
 const HOLDINGS_AVG: usize = 2;
 const HOLDINGS_LTP: usize = 3;
+/// QTY, AVG, VALUE, P&L and CHG%.
+const HOLDINGS_ACCOUNT: [usize; 5] = [1, 2, 4, 5, 6];
 
 fn holdings_columns(app: &App, holdings: &[Cow<'_, Holding>], sortable: &[usize]) -> Vec<FitCol> {
     let mut cols = columns::sort_floors(&HOLDINGS_COLS, &HOLDINGS_LABELS, sortable);
+    columns::mask_account(&mut cols, app.privacy, &HOLDINGS_ACCOUNT);
     columns::floor_to_quantities(
         &mut cols,
         HOLDINGS_QTY,
@@ -155,7 +158,9 @@ pub fn draw_holdings_pane(
         holdings_header_sort(list.sort),
     );
     let title = sorted_title(name, list.sort.label(), marked);
-    let strip = totals_strip(content_area.width, &list.title(&title), &totals);
+    let strip = (!app.privacy)
+        .then(|| totals_strip(content_area.width, &list.title(&title), &totals))
+        .flatten();
     let mut block = list.panel(&title);
     if let Some(strip) = strip {
         block = block.title(strip);

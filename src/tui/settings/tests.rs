@@ -125,6 +125,7 @@ fn settings_writers_update_only_the_explicit_file() {
     super::save_chart_indicator(&path, super::ChartIndicator::Sma).unwrap();
     super::save_positions_grouping(&path, Some(super::PositionGrouping::UnderlyingExpiry)).unwrap();
     super::save_option_oi_lots(&path, true).unwrap();
+    super::save_privacy(&path, true).unwrap();
     let saved: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(
@@ -132,7 +133,7 @@ fn settings_writers_update_only_the_explicit_file() {
         json!({
             "unknown": {"keep": 7}, "selected_watch": {"AB1234": "W7"},
             "theme": "dracula", "movers_universe": "nifty100", "chart_indicator": "sma",
-            "positions_grouping": "underlying_expiry", "option_oi_lots": true
+            "positions_grouping": "underlying_expiry", "option_oi_lots": true, "privacy": true
         })
     );
 }

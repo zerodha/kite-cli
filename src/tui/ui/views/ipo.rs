@@ -203,6 +203,7 @@ pub(super) fn draw_ipo_applications(
     frame: &mut Frame,
     area: Rect,
     applications: &[bids::Application],
+    privacy: bool,
     list: &PlainList<'_>,
     hits: &PaneHits<'_>,
 ) {
@@ -212,10 +213,13 @@ pub(super) fn draw_ipo_applications(
         viewport,
     } = *list;
 
-    let fit = columns::fit_columns(table_budget(area.width), 1, &APPLICATION_COLS);
+    let mut cols = APPLICATION_COLS;
+    // The allotted quantity.
+    columns::mask_account(&mut cols, privacy, &[3]);
+    let fit = columns::fit_columns(table_budget(area.width), 1, &cols);
     let layout = columns::spread(
         &fit,
-        &APPLICATION_COLS,
+        &cols,
         &[columns::text(
             0,
             columns::widest(

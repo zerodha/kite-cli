@@ -93,6 +93,11 @@ Bracketed paste inserts text into the focused field. Single-line fields accept o
 - **Refresh data:** Press `r` to refresh the focused pane from Kite (on the Alerts pane, `r` toggles the selected alert and `R` refreshes).
 - **Help overlay:** Press `?` to view all keyboard shortcuts for the focused pane. Scroll with `j`/`k`, `PageUp`/`PageDown`, and `g`/`G`. Close with `?`, `q`, or `Esc`.
 - **Funds modal:** Press `F` to open the full equity and commodity margin breakdown (`available` and `utilised` figures behind the header's summary number).
+- **Privacy mode:** Press `H` to hide your account figures while you share the screen, and `H` again to show them.
+  - It masks your funds, quantities, average prices, values and P&L in every pane, and the quantity of each order, GTT and alert basket. The header shows `privacy on`.
+  - Symbols, market prices, and the prices of orders and GTTs stay visible. A table sorted by value or P&L keeps its order.
+  - Order tickets, forms and reviews still show their figures, because you check them before you send. So do your notes and messages from Kite, such as the reason an order was rejected.
+  - The choice is saved in `tui.json`, so the TUI starts the way you left it.
 - **Event log:** Press `Ctrl-L` to inspect the session's message history (newest first), including messages that have left the bottom bar. A message about a failed order, GTT, alert, conversion or watchlist change stays in the bar until you press a key or click, for at least 5 seconds. Background messages, such as a failed refresh, go only to the log until then. Scroll the list with `j`/`k`/`g`/`G` and scroll the selected message's detail with `PgUp`/`PgDn`. Close with `Ctrl-L` or `Esc`.
 - **Theme picker:** Press `T` to preview and switch colour themes. See [Themes](#themes).
 
@@ -445,7 +450,7 @@ Press `:` to open the command palette. Press `Tab` to autocomplete, `Enter` to e
 - **Switch workspace:** Every workspace with its number key, and **New workspace…**.
 - **Change workspace:** Add, replace and remove panes, rename and delete. Only in a workspace you made.
 - **Panes:** All panes belonging to the active workspace (including panes hidden on narrow terminals).
-- **View:** Toggle chart, cycle interval, and toggle volume—plus contextual controls where visible (chart indicator, movers universe, alert trigger history on Alerts, and **Create or switch watchlist…** on Watch).
+- **View:** Hide or show account figures, toggle chart, cycle interval, and toggle volume—plus contextual controls where visible (chart indicator, movers universe, alert trigger history on Alerts, and **Create or switch watchlist…** on Watch).
 - **App:** Show settings file path, log out, and quit.
 
 Menu items that would modify a persistent setting without any visible effect on the current pane are omitted so you never make a blind change.
@@ -475,6 +480,7 @@ Press `?` anywhere in the TUI to view the contextual shortcut list for the curre
 | `T` | Open theme picker |
 | `n` | Open notes pad |
 | `F` | Open funds and margin breakdown modal |
+| `H` | Hide / show account figures (privacy mode) |
 | `A` | Jump to the Alerts pane and refresh alerts from Kite |
 | `Ctrl-L` | Open session event log |
 | `r` | Refresh focused pane (on Alerts: toggle selected alert; use `R` to refresh) |
@@ -560,7 +566,7 @@ The TUI reads `~/.config/kite/tui.json` (on macOS, `~/Library/Application Suppor
 > [!WARNING]
 > If `tui.json` contains malformed JSON or a field has the wrong JSON type (for example, `"chart_volume": "invalid"` instead of a boolean), the TUI ignores the entire file and uses built-in defaults for all settings. Manual edits take effect on the next launch. Use `Ctrl-K` → **Show settings file path** to check the active path.
 
-The TUI immediately saves changes to `tui.json` for the theme (`T`), chart indicator (`I`), Movers preset and universe, position grouping (`u` on Positions), open interest in lots (`o` on Option Chain), pane split ratios, active workspace and focused panes, and the open watchlist per user ID. Saving updates only the modified keys while preserving any custom fields you added, formatting the file with sorted object keys. UTF-8 BOMs are accepted, and if duplicate keys exist in a hand-edited file, the last key wins.
+The TUI immediately saves changes to `tui.json` for the theme (`T`), chart indicator (`I`), Movers preset and universe, position grouping (`u` on Positions), open interest in lots (`o` on Option Chain), privacy mode (`H`), pane split ratios, active workspace and focused panes, and the open watchlist per user ID. Saving updates only the modified keys while preserving any custom fields you added, formatting the file with sorted object keys. UTF-8 BOMs are accepted, and if duplicate keys exist in a hand-edited file, the last key wins.
 
 ```json
 {
@@ -591,6 +597,7 @@ The TUI immediately saves changes to `tui.json` for the theme (`T`), chart indic
 | `default_product` | `CNC`, `MIS`, `NRML`, or `MTF`. Overrides the order ticket's initial product selection until you send an order in that segment. |
 | `remember_fno_quantity` | Boolean (`false` by default when omitted). When `true`, a new `NFO` or `BFO` ticket starts with the quantity you last sent for the same underlying. It is kept until you quit. Tickets opened from an open position or from Holdings neither use nor change it. |
 | `option_oi_lots` | Boolean (`false` by default when omitted). Whether the option chain shows open interest in lots. Updated automatically when you press `o` on the chain. |
+| `privacy` | Boolean (`false` by default when omitted). Whether the TUI hides account figures. Updated automatically when you press `H`. |
 | `chart_interval` | Initial chart interval at startup: `1m`, `5m`, `15m`, `1h` (also accepts `60m` or `hour`), or `1d`. |
 | `chart_volume` | Boolean (`true` by default when omitted). Controls whether charts open with the volume subplot visible. Pressing `v` toggles volume for the current session only. |
 | `chart_indicator` | `none`, `sma`, `ema`, `bollinger` (or `bb`), `rsi`, `macd`. Updated automatically when you press `I`. Unrecognised values default to `none`. |

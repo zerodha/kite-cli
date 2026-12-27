@@ -36,6 +36,8 @@ const AUCTION_LABELS: [(&str, bool); 6] = [
 
 fn auction_columns(app: &App, auctions: &[AuctionHolding]) -> [FitCol; 6] {
     let mut cols = AUCTION_COLS;
+    // QTY, AVG and P&L.
+    columns::mask_account(&mut cols, app.privacy, &[2, 3, 5]);
     columns::floor_to_quantities(&mut cols, 2, auctions.iter().map(|row| row.quantity));
     columns::floor_to_cells(
         &mut cols,

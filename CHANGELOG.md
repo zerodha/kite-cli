@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Hide your account figures in the TUI while you share the screen. `H` masks funds, quantities, average prices, values and P&L in every pane, and shows them again. Order tickets and reviews still show what you are about to send.
 - `kite orders modify` and `kite orders cancel` take `--parent-order-id`, for the second leg of a cover order. The TUI already sent it.
 
 ### Fixed

@@ -29,6 +29,14 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
         ])
     };
 
+    let amount = |value: f64, style: Style| {
+        if app.privacy {
+            Span::styled(format!("{:>value_width$}", format::MASK), format::dim())
+        } else {
+            Span::styled(format!("{:>value_width$}", format::inr(value)), style)
+        }
+    };
+
     let money_row = |label: &str, equity: f64, commodity: f64| {
         let cell = |value: f64| {
             let style = if value == 0.0 {
@@ -36,7 +44,7 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
             } else {
                 Style::default()
             };
-            Span::styled(format!("{:>value_width$}", format::inr(value)), style)
+            amount(value, style)
         };
         Line::from(vec![
             Span::styled(format!("{label:<label_width$}"), format::dim()),
@@ -137,7 +145,7 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
         } else {
             format::bold()
         };
-        Span::styled(format!("{:>value_width$}", format::inr(value)), style)
+        amount(value, style)
     };
     lines.push(Line::from(vec![
         Span::styled(format!("{:<label_width$}", "Net"), format::bold()),

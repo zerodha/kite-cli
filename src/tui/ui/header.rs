@@ -134,7 +134,7 @@ const STATUS_SEP: &str = " | ";
 fn status_line(
     ws_state: WsState,
     fatal_reason: Option<&str>,
-    margin: Option<f64>,
+    account: Option<String>,
     update: Option<Version>,
     now: u64,
     uptime_secs: u64,
@@ -178,11 +178,8 @@ fn status_line(
         (phase.to_string(), phase_style),
         (format::clock_ist(now), format::dim()),
     ];
-    if let Some(available) = margin {
-        fields.push((
-            format!("{} available", format::inr(available)),
-            format::dim(),
-        ));
+    if let Some(account) = account {
+        fields.push((account, format::dim()));
     }
     fields.push((format::uptime(uptime_secs), format::dim()));
     if let Some(latest) = update {
@@ -209,6 +206,14 @@ fn status_line(
 
 fn active_label_style() -> Style {
     format::filled_style(format::accent()).add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+}
+
+/// The money you can trade with, or that privacy mode hides it.
+fn account_field(margin: Option<f64>, privacy: bool) -> Option<String> {
+    if privacy {
+        return Some("privacy on".into());
+    }
+    margin.map(|available| format!("{} available", format::inr(available)))
 }
 
 pub(super) fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
@@ -270,7 +275,7 @@ pub(super) fn draw_header(frame: &mut Frame, area: Rect, app: &App) {
         Paragraph::new(status_line(
             app.ws_state,
             app.ws_fatal.as_deref(),
-            app.margin_available,
+            account_field(app.margin_available, app.privacy),
             app.update_available,
             now,
             app.started_at.elapsed().as_secs(),
@@ -311,7 +316,7 @@ mod tests {
         text(&status_line(
             ws,
             None,
-            margin,
+            super::account_field(margin, false),
             None,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -544,7 +549,7 @@ mod tests {
         let line = status_line(
             WsState::Connected,
             None,
-            Some(1.0),
+            super::account_field(Some(1.0), false),
             None,
             FIXTURE_NOW,
             FIXTURE_UPTIME,
@@ -584,7 +589,7 @@ mod tests {
                     Paragraph::new(status_line(
                         app.ws_state,
                         app.ws_fatal.as_deref(),
-                        app.margin_available,
+                        super::account_field(app.margin_available, false),
                         app.update_available,
                         FIXTURE_NOW,
                         FIXTURE_UPTIME,

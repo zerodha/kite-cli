@@ -17,7 +17,7 @@ pub(super) fn draw_order_detail(frame: &mut Frame, state: &OrderDetailState, app
         _ => 2,
     };
 
-    let rows = order_fields(order);
+    let rows = order_fields(order, app.privacy);
     let field_count = u16::try_from(rows.len()).unwrap_or(u16::MAX);
     let table = Table::new(
         rows.into_iter().map(|(key, value)| {
@@ -71,11 +71,11 @@ pub(super) fn draw_order_detail(frame: &mut Frame, state: &OrderDetailState, app
         );
     }
 
-    let lines = order_history_lines(state);
+    let lines = order_history_lines(state, app.privacy);
     frame.render_widget(Paragraph::new(lines), history_area);
 }
 
-fn order_fields(order: &Order) -> Vec<(String, String)> {
+fn order_fields(order: &Order, privacy: bool) -> Vec<(String, String)> {
     let mut rows: Vec<(String, String)> = vec![
         ("Time".into(), order.order_timestamp.to_string()),
         (
@@ -91,10 +91,14 @@ fn order_fields(order: &Order) -> Vec<(String, String)> {
         ),
         (
             "Qty".into(),
-            format!(
-                "{} filled / {} total ({} pending)",
-                order.filled_quantity, order.quantity, order.pending_quantity
-            ),
+            if privacy {
+                format::MASK.into()
+            } else {
+                format!(
+                    "{} filled / {} total ({} pending)",
+                    order.filled_quantity, order.quantity, order.pending_quantity
+                )
+            },
         ),
         (
             "Price".into(),
@@ -137,7 +141,7 @@ fn order_fields(order: &Order) -> Vec<(String, String)> {
     rows
 }
 
-fn order_history_lines(state: &OrderDetailState) -> Vec<Line<'static>> {
+fn order_history_lines(state: &OrderDetailState, privacy: bool) -> Vec<Line<'static>> {
     let mut lines = vec![Line::default()];
     match &state.history {
         None => lines.push(Line::from(Span::styled("loading history…", format::dim()))),
@@ -149,12 +153,14 @@ fn order_history_lines(state: &OrderDetailState) -> Vec<Line<'static>> {
             lines.push(Line::from(Span::styled("HISTORY", format::dim())));
             for entry in history.iter().rev().take(6).rev() {
                 let time = entry.order_timestamp.format("%H:%M:%S").to_string();
+                let filled = if privacy {
+                    format::MASK.to_string()
+                } else {
+                    format!("{}/{}", entry.filled_quantity, entry.quantity)
+                };
                 lines.push(Line::from(vec![
                     Span::styled(format!("{time:<10}"), format::dim()),
-                    Span::raw(format!(
-                        "{:<18} {}/{}",
-                        entry.status, entry.filled_quantity, entry.quantity
-                    )),
+                    Span::raw(format!("{:<18} {filled}", entry.status)),
                 ]));
             }
         }
@@ -207,7 +213,7 @@ mod render_tests {
         order.price = 83.1275;
         order.trigger_price = 83.1225;
         order.average_price = 83.125;
-        let fields = super::order_fields(&order);
+        let fields = super::order_fields(&order, false);
         for (label, value) in [
             ("Price", "83.1275"),
             ("Trigger", "83.1225"),

@@ -485,7 +485,7 @@ mod width_render_tests {
             total_count: 1,
         };
         let text_of = |width: u16| -> String {
-            super::super::positions_summary_spans(&summary, width)
+            super::super::positions_summary_spans(&summary, false, width)
                 .iter()
                 .map(|span| span.content.as_ref().to_string())
                 .collect()

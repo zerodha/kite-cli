@@ -32,6 +32,8 @@ const MF_PCT_W: u16 = 9;
 const MF_QTY: usize = 1;
 const MF_AVG: usize = 2;
 const MF_NAV: usize = 3;
+/// QTY, AVG, INVESTED, CUR.VAL, P&L and RET%.
+const MF_ACCOUNT: [usize; 6] = [1, 2, 4, 5, 6, 7];
 
 pub(super) const MF_COLS: [FitCol; 9] = [
     col(MF_NAME_MIN, 0), // FUND
@@ -61,8 +63,9 @@ fn units(value: f64) -> String {
     format!("{value:.3}")
 }
 
-fn mf_columns(mf: &[MfHolding], sortable: &[usize]) -> Vec<FitCol> {
+fn mf_columns(mf: &[MfHolding], privacy: bool, sortable: &[usize]) -> Vec<FitCol> {
     let mut cols = columns::sort_floors(&MF_COLS, &MF_LABELS, sortable);
+    columns::mask_account(&mut cols, privacy, &MF_ACCOUNT);
     for (idx, value) in [
         (MF_QTY, (|h| h.quantity) as fn(&MfHolding) -> f64),
         (MF_AVG, |h| h.average_price),
@@ -139,7 +142,7 @@ pub fn draw_mf_pane(
     }
 
     let targets = mf_sort_targets();
-    let cols = mf_columns(mf, &targets.map(|(idx, _)| idx));
+    let cols = mf_columns(mf, app.privacy, &targets.map(|(idx, _)| idx));
     let fit = columns::fit_columns(table_budget(area.width), 1, &cols);
     let layout = columns::spread(
         &fit,
@@ -163,7 +166,9 @@ pub fn draw_mf_pane(
     let (header, marked) =
         columns::fit_header_sorted(&fit, &layout, &MF_LABELS, mf_header_sort(list.sort));
     let title = sorted_title("MF", list.sort.label(), marked);
-    let strip = totals_strip(area.width, &list.title(&title), &mf_totals(mf));
+    let strip = (!app.privacy)
+        .then(|| totals_strip(area.width, &list.title(&title), &mf_totals(mf)))
+        .flatten();
     let mut block = list.panel(&title);
     if let Some(strip) = strip {
         block = block.title(strip);

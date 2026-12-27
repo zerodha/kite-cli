@@ -56,6 +56,8 @@ fn position_pnl_pct(position: &Position, ltp: f64) -> Option<f64> {
 
 fn position_panel_columns(app: &App, positions: &[Position]) -> [FitCol; 6] {
     let mut cols = PANEL_POS_COLS;
+    // QTY, AVG, P&L and P&L%.
+    columns::mask_account(&mut cols, app.privacy, &[1, 2, 4, 5]);
     columns::floor_to_quantities(&mut cols, 1, positions.iter().map(|row| row.quantity));
     columns::floor_to_cells(
         &mut cols,
@@ -186,8 +188,9 @@ pub(in crate::tui::ui) fn draw_positions_panel(
         })
         .collect();
 
-    let footer = fit_row(
+    let footer = columns::fit_total(
         &fit,
+        4,
         &[
             &|| {
                 Cell::from(Span::styled(
@@ -261,6 +264,8 @@ const PANEL_HOLD_LABELS: [(&str, bool); 6] = [
 
 fn holding_panel_columns(app: &App, holdings: &[Holding], order: &[usize]) -> [FitCol; 6] {
     let mut cols = PANEL_HOLD_COLS;
+    // QTY, VALUE, P&L and P&L%.
+    columns::mask_account(&mut cols, app.privacy, &[1, 3, 4, 5]);
     let listed = || order.iter().map(|&i| &holdings[i]);
     columns::floor_to_quantities(&mut cols, 1, listed().map(holding_total_quantity));
     columns::floor_to_cells(

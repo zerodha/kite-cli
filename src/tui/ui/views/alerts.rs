@@ -119,7 +119,7 @@ fn alert_detail_height(area_width: u16, alert: &Alert) -> u16 {
 
 const ALERT_BASKET_ROWS: usize = 5;
 
-fn draw_alert_detail(frame: &mut Frame, area: Rect, alert: &Alert) {
+fn draw_alert_detail(frame: &mut Frame, area: Rect, app: &App, alert: &Alert) {
     let block = ui::panel(format!(" Selected alert · {} ", alert.name));
     let inner = block.inner(area);
     frame.render_widget(block, area);
@@ -141,6 +141,12 @@ fn draw_alert_detail(frame: &mut Frame, area: Rect, alert: &Alert) {
             ),
         ]));
         for item in basket.items.iter().take(ALERT_BASKET_ROWS) {
+            let mut params = item.params.clone();
+            if app.privacy
+                && let Some(quantity) = params.get_mut("quantity")
+            {
+                *quantity = format::MASK.into();
+            }
             lines.push(Line::from(Span::raw(format!(
                 "  {}  {}",
                 if item.exchange.is_empty() {
@@ -148,7 +154,7 @@ fn draw_alert_detail(frame: &mut Frame, area: Rect, alert: &Alert) {
                 } else {
                     format!("{}:{}", item.exchange, item.tradingsymbol)
                 },
-                crate::tui::alerts::saved_order_parts(&item.params).join(" · "),
+                crate::tui::alerts::saved_order_parts(&params).join(" · "),
             ))));
         }
         if basket.items.len() > ALERT_BASKET_ROWS {
@@ -364,7 +370,7 @@ pub fn draw_alerts_pane(
     );
 
     if let (Some(detail_area), Some(alert)) = (detail_area, detail_alert) {
-        draw_alert_detail(frame, detail_area, alert);
+        draw_alert_detail(frame, detail_area, app, alert);
     }
     if let Some((history_area, state)) = history_area {
         draw_alert_history(frame, history_area, state);

@@ -562,6 +562,9 @@ pub fn filled_style(fill: Color) -> Style {
     Style::default().fg(fg).bg(fill)
 }
 
+/// Stands in for an account figure in privacy mode, the same for every value.
+pub const MASK: &str = "•••••";
+
 pub fn dim() -> Style {
     Style::default().fg(text_muted())
 }

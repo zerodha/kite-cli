@@ -19,6 +19,7 @@ mod navigation;
 mod notifications;
 mod palette;
 mod panes;
+mod privacy;
 mod reconcile;
 mod state;
 mod subscriptions;
@@ -375,6 +376,9 @@ pub struct App {
 
     pub derivatives_chain: pane_state::ChainPane,
     pub(in crate::tui) option_oi_lots: bool,
+
+    /// Whether the panes mask account figures.
+    pub(in crate::tui) privacy: bool,
 
     pub derivatives_chart: ChartPane,
 

@@ -118,13 +118,26 @@ mod tests {
             state.qty = "10".to_string();
             state.price = "100".to_string();
         });
-        Session { app, events }
+        Session {
+            app,
+            events,
+            sent: false,
+        }
     }
 
     /// An app with the events it sends to itself.
     struct Session {
         app: App,
         events: mpsc::Receiver<AppEvent>,
+        /// Whether an order went out. `pending_action` ends with the reply.
+        sent: bool,
+    }
+
+    impl Session {
+        fn on_event(&mut self, event: AppEvent) {
+            self.app.on_event(event);
+            self.sent |= self.app.pending_action;
+        }
     }
 
     impl std::ops::Deref for Session {
@@ -160,7 +173,7 @@ mod tests {
             app.on_event(AppEvent::key(char_key_code(*code)));
         }
         pass(app, 1_000).await;
-        app.pending_action
+        app.sent
     }
 
     #[tokio::test(start_paused = true)]
@@ -193,7 +206,7 @@ mod tests {
         app.on_event(AppEvent::Resize);
         app.on_event(AppEvent::key(char_key_code(ENTER)));
         pass(&mut app, 1_000).await;
-        assert!(!app.pending_action);
+        assert!(!app.sent);
     }
 
     #[tokio::test(start_paused = true)]
@@ -203,7 +216,7 @@ mod tests {
         app.on_event(AppEvent::key(char_key_code(ENTER)));
         app.on_event(AppEvent::key(char_key_code(ENTER)));
         pass(&mut app, 1_000).await;
-        assert!(!app.pending_action);
+        assert!(!app.sent);
     }
 
     #[tokio::test(start_paused = true)]
@@ -217,7 +230,7 @@ mod tests {
             app.on_event(AppEvent::key(char_key_code(ENTER)));
             pass(&mut app, wait).await;
             app.on_event(AppEvent::key(char_key_code(code)));
-            assert!(app.pending_action, "{code:?}");
+            assert!(app.sent, "{code:?}");
         }
     }
 
@@ -230,7 +243,7 @@ mod tests {
         app.on_event(AppEvent::key(char_key_code(KeyCode::Esc)));
         assert!(matches!(app.modals.last(), Some(Modal::Ticket(_))));
         pass(&mut app, 1_000).await;
-        assert!(!app.pending_action);
+        assert!(!app.sent);
         assert!(matches!(app.modals.last(), Some(Modal::Ticket(_))));
     }
 
@@ -256,7 +269,7 @@ mod tests {
         tokio::time::sleep_until(at(busy)).await;
         app.on_event(AppEvent::Timer);
         pass(&mut app, 1_000).await;
-        app.pending_action
+        app.sent
     }
 
     #[tokio::test(start_paused = true)]
@@ -285,7 +298,7 @@ mod tests {
             let mut app = waiting().await;
             app.on_event(event);
             pass(&mut app, 1_000).await;
-            assert!(!app.pending_action);
+            assert!(!app.sent);
         }
     }
 
@@ -297,6 +310,6 @@ mod tests {
         let repeat = KeyEvent::new_with_kind(ENTER, KeyModifiers::NONE, KeyEventKind::Repeat);
         app.on_event(AppEvent::key(repeat));
         pass(&mut app, 1_000).await;
-        assert!(!app.pending_action, "{}", screen(&app, W, H));
+        assert!(!app.sent, "{}", screen(&app, W, H));
     }
 }

@@ -74,14 +74,24 @@ impl App {
                 self.take_polled_prices(asked_at, &prices);
             }
             DataEvent::Refreshed { asked_at, book } => {
-                let shown = self
+                let kind = std::mem::discriminant(&*book);
+                if self
                     .books_asked_at
-                    .entry(std::mem::discriminant(&*book))
-                    .or_insert(asked_at);
-                if asked_at >= *shown {
-                    *shown = asked_at;
-                    self.on_data(*book);
+                    .get(&kind)
+                    .is_some_and(|shown| asked_at < *shown)
+                {
+                    return;
                 }
+                // An error shows nothing, so an older answer is still news.
+                if !book.is_failed_book() {
+                    self.books_asked_at.insert(kind, asked_at);
+                    match *book {
+                        DataEvent::Gtts(_) => self.gtt_writes.refreshed(),
+                        DataEvent::Orders(_) => self.order_writes.refreshed(),
+                        _ => {}
+                    }
+                }
+                self.on_data(*book);
             }
             DataEvent::Positions(Ok(positions)) => {
                 self.positions = Some(positions);
@@ -175,6 +185,7 @@ impl App {
                     return;
                 }
                 self.alerts_applied = sequence;
+                self.alert_writes.refreshed();
 
                 let triggered = self.triggers_since_last_fetch(&alerts);
                 self.books
@@ -214,8 +225,9 @@ impl App {
                 if confirmed {
                     self.pending_action = false;
                 }
-                self.alert_writes_pending.remove(&uuid);
+                self.alert_writes.answered(&uuid);
                 if result.is_ok() {
+                    self.alert_writes.shown(&uuid);
                     let mut alerts = self.alert_list().to_vec();
                     if let Some(alert) = alerts.iter_mut().find(|alert| alert.uuid == uuid) {
                         alert.status = status;
@@ -241,7 +253,7 @@ impl App {
                 request,
                 result,
             } => {
-                self.alert_writes_pending.remove(&uuid);
+                self.alert_writes.answered(&uuid);
                 self.on_alert_result("updated", request, result);
             }
 
@@ -327,7 +339,6 @@ impl App {
                 result: Err(err),
             } => {
                 if sequence > self.alerts_applied {
-                    self.alerts_applied = sequence;
                     self.handle_data_error(err);
                 }
             }
@@ -363,20 +374,35 @@ impl App {
                 self.pump_candles();
             }
             DataEvent::OrderPlaced(result) => self.on_order_result("placed", result),
-            DataEvent::OrderModified(result) => self.on_order_result(
-                "modified",
-                result.map(|order_id| OrderReply {
-                    order_id,
-                    switched_to_amo: false,
-                    slice_problems: None,
-                }),
-            ),
+            DataEvent::OrderModified(result) => {
+                self.order_writes.all_answered();
+                self.book_changed(&DataEvent::Orders(Ok(Vec::new())));
+                self.on_order_result(
+                    "modified",
+                    result.map(|order_id| OrderReply {
+                        order_id,
+                        switched_to_amo: false,
+                        slice_problems: None,
+                    }),
+                );
+            }
             DataEvent::PositionConverted(result) => self.on_position_conversion(result),
             DataEvent::HoldingsAuthorised(result) => self.on_holdings_authorised(result),
             DataEvent::OrdersCancelled(result) => self.on_orders_cancelled(&result),
             DataEvent::GttPlaced(result) => self.on_gtt_result("placed", result),
-            DataEvent::GttModified(result) => self.on_gtt_result("modified", result),
+            DataEvent::GttModified(result) => {
+                self.gtt_writes.all_answered();
+                self.book_changed(&DataEvent::Gtts(Ok(Vec::new())));
+                self.on_gtt_result("modified", result);
+            }
         }
+    }
+
+    /// Kite answered a change to a book of this kind. An answer to an earlier
+    /// read of it can be from before the change, so it is not shown.
+    fn book_changed(&mut self, kind: &DataEvent) {
+        self.books_asked_at
+            .insert(std::mem::discriminant(kind), std::time::Instant::now());
     }
 }
 

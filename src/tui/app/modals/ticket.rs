@@ -103,6 +103,14 @@ impl App {
                 "the GTT is not on your account now. Review again after the next refresh",
             ));
         };
+        if gtt.condition.exchange != state.exchange
+            || gtt.condition.tradingsymbol != state.tradingsymbol
+        {
+            return Err(FormIssue::general(format!(
+                "the GTT is for {}:{} now. Close this ticket and open it again",
+                gtt.condition.exchange, gtt.condition.tradingsymbol
+            )));
+        }
         if gtt.status != "active" {
             return Err(FormIssue::general(format!(
                 "the GTT is {} now, so it cannot be modified",
@@ -1080,6 +1088,25 @@ mod tests {
         enter(&mut app);
         assert!(!app.pending_action, "the older answer brought 10 back");
         assert!(ticket_issue(&app).unwrap().contains("from 10 to 0"));
+    }
+
+    #[tokio::test]
+    async fn an_order_changed_just_now_opens_only_after_a_refresh() {
+        let (mut app, mut order) = reviewed_modify();
+        enter(&mut app);
+        assert!(app.pending_action && app.modals.is_empty());
+        app.open_modify_ticket(&order);
+        assert!(app.modals.is_empty(), "the change is on its way");
+        app.on_data(DataEvent::OrderModified(Ok(order.order_id.clone())));
+        app.open_modify_ticket(&order);
+        assert!(app.modals.is_empty(), "the row is from before the change");
+        order.price = 101.0;
+        app.on_data(DataEvent::Refreshed {
+            asked_at: std::time::Instant::now(),
+            book: Box::new(DataEvent::Orders(Ok(vec![order.clone()]))),
+        });
+        app.open_modify_ticket(&order);
+        assert!(matches!(app.modals.last(), Some(Modal::Ticket(_))));
     }
 
     #[tokio::test]

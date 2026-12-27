@@ -166,8 +166,11 @@ impl AlertFormState {
     pub fn fail(&mut self, issue: FormIssue<AlertFormFocus>) {
         if let Some(field) = issue.field {
             self.focus_field(field);
+            self.viewport.request_reveal();
+        } else {
+            // It is about the whole form, so it follows the last row.
+            self.viewport.scroll_to_end();
         }
-        self.viewport.request_reveal();
         self.issue = Some(issue);
     }
 
@@ -282,7 +285,7 @@ impl App {
     }
 
     pub(in crate::tui::app) fn open_alert_edit(&mut self, alert: &Alert) {
-        if self.alert_write_pending(alert) {
+        if self.alert_is_changing(alert) {
             return;
         }
         if alert.rhs_type != AlertRhsType::Constant.to_string() {

@@ -231,6 +231,10 @@ impl App {
     }
 
     pub(in crate::tui::app) fn open_gtt_modify(&mut self, gtt: &Gtt) {
+        if self.gtt_writes.contains(&gtt.id) {
+            self.toast_still_changing("GTT");
+            return;
+        }
         if let Some(refusal) = gtt_edit_refusal(gtt) {
             self.toast(ToastLevel::Error, refusal);
             return;
@@ -798,6 +802,52 @@ mod tests {
         assert!(gtt_issue(&app).contains("trg 1475 now"));
     }
 
+    fn read(asked_at: std::time::Instant, gtts: Result<Vec<Gtt>, String>) -> DataEvent {
+        DataEvent::Refreshed {
+            asked_at,
+            book: Box::new(DataEvent::Gtts(gtts)),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_gtt_refresh_does_not_hide_an_older_answer() {
+        let mut app = reviewed_gtt_modify(&stop_for(1450.0, 1445.0));
+        let asked_at = std::time::Instant::now();
+        let later = asked_at + std::time::Duration::from_millis(1);
+        app.on_data(read(later, Err("503".into())));
+        app.on_data(read(asked_at, Ok(vec![stop_for(1475.0, 1470.0)])));
+        app.on_key(char_key('y'));
+        assert!(!app.pending_action, "the old trigger was sent");
+        assert!(gtt_issue(&app).contains("trg 1475 now"));
+    }
+
+    #[tokio::test]
+    async fn a_gtt_changed_just_now_opens_only_after_a_refresh() {
+        let saved = stop_for(1450.0, 1445.0);
+        for reply in [Ok("42".to_string()), Err("timed out".to_string())] {
+            let mut app = reviewed_gtt_modify(&saved);
+            let before = std::time::Instant::now();
+            app.on_key(char_key('y'));
+            assert!(app.pending_action && app.modals.is_empty());
+            let refused = |app: &mut App| {
+                app.on_key(char_key('m'));
+                assert!(app.modals.is_empty(), "the row is from before the change");
+                assert!(app.visible_toast().unwrap().text.contains("still loading"));
+            };
+            refused(&mut app);
+            app.on_data(DataEvent::GttModified(reply));
+            refused(&mut app);
+            app.on_data(read(before, Ok(vec![saved.clone()])));
+            refused(&mut app);
+            app.on_data(read(std::time::Instant::now(), Err("503".into())));
+            refused(&mut app);
+            let now = std::time::Instant::now();
+            app.on_data(read(now, Ok(vec![stop_for(1475.0, 1470.0)])));
+            app.on_key(char_key('m'));
+            assert_eq!(open_ticket_state(&app).trigger, "1475.00");
+        }
+    }
+
     #[tokio::test]
     async fn a_gtt_that_the_ticket_can_no_longer_edit_is_not_modified() {
         let saved = stop_for(1450.0, 1445.0);
@@ -805,7 +855,10 @@ mod tests {
         fired.status = "triggered".into();
         let mut market = saved.clone();
         market.orders[0].order_type = "MARKET".into();
+        let mut moved = saved.clone();
+        moved.condition.exchange = "BSE".into();
         for (now, reason) in [
+            (vec![moved], "is for BSE:INFY now"),
             (vec![fired], "triggered now"),
             (vec![market], "places a MARKET order"),
             (Vec::new(), "not on your account"),

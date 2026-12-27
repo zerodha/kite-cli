@@ -199,12 +199,12 @@ async fn an_inflight_alert_status_change_blocks_a_second_toggle() {
     app.set_alerts(vec![alert]);
     app.show_pane(PaneId::OrdersAlerts);
     app.on_key(char_key('r'));
-    assert!(app.alert_writes_pending.contains(&uuid));
+    assert!(app.alert_writes.contains(&uuid));
     app.on_key(char_key('r'));
     assert!(
         app.toasts()
             .iter()
-            .any(|toast| toast.text.contains("already being updated"))
+            .any(|toast| toast.text.contains("still loading"))
     );
     app.on_data(DataEvent::AlertStatusSet {
         uuid,
@@ -213,7 +213,7 @@ async fn an_inflight_alert_status_change_blocks_a_second_toggle() {
         result: Ok("INFY".into()),
     });
     assert_eq!(app.alert_list()[0].status, AlertStatus::Disabled);
-    assert!(app.alert_writes_pending.is_empty());
+    assert!(app.alert_writes.is_empty());
 }
 
 #[tokio::test]
@@ -238,12 +238,12 @@ async fn an_alert_takes_one_change_at_a_time() {
     app.on_key(char_key('e'));
     app.on_key(char_key_code(KeyCode::Enter));
     assert!(app.modals.is_empty(), "the edit is sent");
-    assert!(app.alert_writes_pending.contains(&uuid));
+    assert!(app.alert_writes.contains(&uuid));
     app.on_key(char_key('r'));
     let refusals = app.toasts().iter();
     assert_eq!(
         refusals
-            .filter(|toast| toast.text.contains("already being updated"))
+            .filter(|toast| toast.text.contains("still loading"))
             .count(),
         2,
         "both the edit and the toggle say why"
@@ -253,9 +253,50 @@ async fn an_alert_takes_one_change_at_a_time() {
         request: None,
         result: Err("timed out".into()),
     });
-    assert!(app.alert_writes_pending.is_empty());
+    app.on_key(char_key('e'));
+    assert!(app.modals.is_empty(), "the change may have been made");
+    let read_again = |sequence| DataEvent::Alerts {
+        sequence: AlertListSequence(sequence),
+        result: Ok(vec![server_alert("INFY", "NSE", ">=", 100.0)]),
+    };
+    app.on_data(DataEvent::Alerts {
+        sequence: AlertListSequence(9),
+        result: Err("503".into()),
+    });
+    app.on_key(char_key('e'));
+    assert!(app.modals.is_empty());
+    app.on_data(read_again(8));
     app.on_key(char_key('e'));
     assert!(matches!(app.modals.last(), Some(Modal::Alert(_))));
+}
+
+#[tokio::test]
+async fn an_ato_edited_just_now_is_enabled_only_as_it_is_on_kite() {
+    let mut app = test_app();
+    let mut alert = ato_alert();
+    alert.status = AlertStatus::Disabled;
+    app.set_alerts(vec![alert.clone()]);
+    app.show_pane(PaneId::OrdersAlerts);
+    app.alert_writes.sent(alert.uuid.clone());
+    app.on_data(DataEvent::AlertModified {
+        uuid: alert.uuid.clone(),
+        request: None,
+        result: Ok("GOLDBEES".into()),
+    });
+    app.on_key(char_key('r'));
+    assert!(app.modals.is_empty(), "its old orders are not for review");
+
+    let basket = alert.basket.as_mut().unwrap();
+    basket.items.push(basket.items[0].clone());
+    app.on_data(DataEvent::Alerts {
+        sequence: AlertListSequence(9),
+        result: Ok(vec![alert]),
+    });
+    app.on_key(char_key('r'));
+    let Some(Modal::Confirm(review)) = app.modals.last() else {
+        panic!("the refreshed alert can be reviewed");
+    };
+    assert!(review.lines.iter().any(|(label, _)| label == "Order 2"));
 }
 
 #[tokio::test]

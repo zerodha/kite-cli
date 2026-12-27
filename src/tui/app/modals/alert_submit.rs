@@ -58,7 +58,7 @@ impl App {
         let tx = self.events_tx.clone();
         let request = self.next_alert_request();
         if let Some(uuid) = &state.uuid {
-            self.alert_writes_pending.insert(uuid.clone());
+            self.alert_writes.sent(uuid.clone());
             data::spawn_modify_alert(client, tx, request, uuid.clone(), label, params);
         } else {
             if !self.duplicate_is_allowed(state, level) {
@@ -415,6 +415,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_long_form_scrolls_to_why_it_was_not_sent() {
+        let mut alert = ato_alert();
+        let items = &mut alert.basket.as_mut().unwrap().items;
+        *items = vec![items[0].clone(); 15];
+        let mut app = test_app();
+        app.set_alerts(vec![alert.clone()]);
+        app.open_alert_edit(&alert);
+        app.on_key(char_key_code(KeyCode::Enter));
+        assert_eq!(stage(&app), AlertFormStage::Review);
+        render(&app, 80, 24);
+        alert.status = kiteconnect::AlertStatus::Disabled;
+        app.set_alerts(vec![alert]);
+        app.on_key(char_key_code(KeyCode::Enter));
+        assert_eq!(stage(&app), AlertFormStage::Edit);
+        let shown = super::super::super::test_support::screen(&app, 80, 24);
+        assert!(shown.contains("changed on Kite"), "{shown}");
     }
 
     #[tokio::test]

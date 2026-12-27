@@ -292,6 +292,10 @@ impl App {
         if self.trading_disabled() {
             return;
         }
+        if self.order_writes.contains(&order.order_id) {
+            self.toast_still_changing("order");
+            return;
+        }
         let Some((tick_size, lot_size, freeze_qty, max_order_qty)) =
             self.order_specs(order.instrument_token)
         else {

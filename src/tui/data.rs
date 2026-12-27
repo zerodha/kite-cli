@@ -280,6 +280,20 @@ pub enum DataEvent {
 }
 
 impl DataEvent {
+    /// Whether this is a book that could not be read.
+    pub fn is_failed_book(&self) -> bool {
+        matches!(
+            self,
+            Self::Orders(Err(_))
+                | Self::Positions(Err(_))
+                | Self::Holdings(Err(_))
+                | Self::Auctions(Err(_))
+                | Self::MfHoldings(Err(_))
+                | Self::Margins(Err(_))
+                | Self::Gtts(Err(_))
+        )
+    }
+
     /// Whether this says what became of a change the user made to the account.
     pub fn is_write_result(&self) -> bool {
         matches!(

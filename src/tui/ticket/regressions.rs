@@ -461,4 +461,14 @@ fn an_order_type_picked_in_a_cover_order_is_kept() {
     assert_eq!(crate::tui::app::PRODUCTS[state.product], "CNC");
     let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     assert!(form.iter().all(|(key, _)| key != "trigger_price"));
+
+    // `LIMIT` is where the cover order started, but here it was picked.
+    let mut state = ticket();
+    state.order_type = OrderType::Sl;
+    pick(&mut state, TicketField::Variety, ControlIntent::Previous);
+    pick(&mut state, TicketField::OrderType, ControlIntent::Next);
+    pick(&mut state, TicketField::OrderType, ControlIntent::Previous);
+    assert_eq!(state.order_type, OrderType::Limit);
+    pick(&mut state, TicketField::Variety, ControlIntent::Next);
+    assert_eq!(state.order_type, OrderType::Limit);
 }

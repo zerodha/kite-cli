@@ -281,6 +281,7 @@ mod tests {
         app.pending_action = true;
 
         app.on_data(DataEvent::AlertModified {
+            uuid: "U".into(),
             request: None,
             result: Ok("INFY above 110".into()),
         });

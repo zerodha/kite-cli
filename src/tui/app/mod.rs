@@ -394,7 +394,7 @@ pub struct App {
     alerts_gen: u64,
     pub(in crate::tui) alert_fetch_requests: std::sync::Arc<std::sync::atomic::AtomicU64>,
     alerts_applied: data::AlertListSequence,
-    alert_status_pending: HashSet<String>,
+    alert_writes_pending: HashSet<String>,
     toasts: VecDeque<Toast>,
 
     error_toasts: HashMap<String, Instant>,

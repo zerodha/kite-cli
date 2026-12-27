@@ -163,7 +163,7 @@ impl App {
             alerts_gen: 0,
             alert_fetch_requests: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             alerts_applied: data::AlertListSequence::default(),
-            alert_status_pending: HashSet::new(),
+            alert_writes_pending: HashSet::new(),
             toasts: VecDeque::new(),
             error_toasts: HashMap::new(),
             client,

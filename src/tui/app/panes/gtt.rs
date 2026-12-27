@@ -782,6 +782,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_older_gtt_refresh_cannot_hide_a_newer_change() {
+        let saved = stop_for(1450.0, 1445.0);
+        let mut app = reviewed_gtt_modify(&saved);
+        let asked_at = std::time::Instant::now();
+        let later = asked_at + std::time::Duration::from_millis(1);
+        for (asked_at, gtt) in [(later, stop_for(1475.0, 1470.0)), (asked_at, saved)] {
+            app.on_data(DataEvent::Refreshed {
+                asked_at,
+                book: Box::new(DataEvent::Gtts(Ok(vec![gtt]))),
+            });
+        }
+        app.on_key(char_key('y'));
+        assert!(!app.pending_action, "the older answer brought 1450 back");
+        assert!(gtt_issue(&app).contains("trg 1475 now"));
+    }
+
+    #[tokio::test]
     async fn a_gtt_that_the_ticket_can_no_longer_edit_is_not_modified() {
         let saved = stop_for(1450.0, 1445.0);
         let mut fired = saved.clone();

@@ -199,7 +199,7 @@ async fn an_inflight_alert_status_change_blocks_a_second_toggle() {
     app.set_alerts(vec![alert]);
     app.show_pane(PaneId::OrdersAlerts);
     app.on_key(char_key('r'));
-    assert!(app.alert_status_pending.contains(&uuid));
+    assert!(app.alert_writes_pending.contains(&uuid));
     app.on_key(char_key('r'));
     assert!(
         app.toasts()
@@ -213,7 +213,49 @@ async fn an_inflight_alert_status_change_blocks_a_second_toggle() {
         result: Ok("INFY".into()),
     });
     assert_eq!(app.alert_list()[0].status, AlertStatus::Disabled);
-    assert!(app.alert_status_pending.is_empty());
+    assert!(app.alert_writes_pending.is_empty());
+}
+
+#[tokio::test]
+async fn an_alert_takes_one_change_at_a_time() {
+    let mut app = test_app();
+    let alert = server_alert("INFY", "NSE", ">=", 100.0);
+    let uuid = alert.uuid.clone();
+    app.set_alerts(vec![alert]);
+    app.show_pane(PaneId::OrdersAlerts);
+
+    // An edit carries the status, so it could enable the alert again.
+    app.on_key(char_key('r'));
+    app.on_key(char_key('e'));
+    assert!(app.modals.is_empty(), "no edit while it is being disabled");
+    app.on_data(DataEvent::AlertStatusSet {
+        uuid: uuid.clone(),
+        status: AlertStatus::Disabled,
+        confirmed: false,
+        result: Ok("INFY".into()),
+    });
+
+    app.on_key(char_key('e'));
+    app.on_key(char_key_code(KeyCode::Enter));
+    assert!(app.modals.is_empty(), "the edit is sent");
+    assert!(app.alert_writes_pending.contains(&uuid));
+    app.on_key(char_key('r'));
+    let refusals = app.toasts().iter();
+    assert_eq!(
+        refusals
+            .filter(|toast| toast.text.contains("already being updated"))
+            .count(),
+        2,
+        "both the edit and the toggle say why"
+    );
+    app.on_data(DataEvent::AlertModified {
+        uuid,
+        request: None,
+        result: Err("timed out".into()),
+    });
+    assert!(app.alert_writes_pending.is_empty());
+    app.on_key(char_key('e'));
+    assert!(matches!(app.modals.last(), Some(Modal::Alert(_))));
 }
 
 #[tokio::test]

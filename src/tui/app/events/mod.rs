@@ -214,7 +214,7 @@ impl App {
                 if confirmed {
                     self.pending_action = false;
                 }
-                self.alert_status_pending.remove(&uuid);
+                self.alert_writes_pending.remove(&uuid);
                 if result.is_ok() {
                     let mut alerts = self.alert_list().to_vec();
                     if let Some(alert) = alerts.iter_mut().find(|alert| alert.uuid == uuid) {
@@ -236,7 +236,12 @@ impl App {
             DataEvent::AlertCreated { request, result } => {
                 self.on_alert_result("created", Some(request), result);
             }
-            DataEvent::AlertModified { request, result } => {
+            DataEvent::AlertModified {
+                uuid,
+                request,
+                result,
+            } => {
+                self.alert_writes_pending.remove(&uuid);
                 self.on_alert_result("updated", request, result);
             }
 

@@ -58,6 +58,7 @@ impl App {
         let tx = self.events_tx.clone();
         let request = self.next_alert_request();
         if let Some(uuid) = &state.uuid {
+            self.alert_writes_pending.insert(uuid.clone());
             data::spawn_modify_alert(client, tx, request, uuid.clone(), label, params);
         } else {
             if !self.duplicate_is_allowed(state, level) {
@@ -251,6 +252,7 @@ mod tests {
         assert!(matches!(state.stage, AlertFormStage::Submitting(_)));
 
         app.on_data(DataEvent::AlertModified {
+            uuid: ato_alert().uuid,
             request: Some(pending_alert_request(&app)),
             result: Err("InputException: Invalid operator".to_string()),
         });
@@ -268,6 +270,7 @@ mod tests {
         render(&app, W, H);
         app.on_key(char_key_code(KeyCode::Enter));
         app.on_data(DataEvent::AlertModified {
+            uuid: ato_alert().uuid,
             request: Some(pending_alert_request(&app)),
             result: Ok("buy gold".to_string()),
         });
@@ -494,16 +497,22 @@ mod tests {
         assert!(app.modals.is_empty(), "Esc abandons the submitting form");
 
         app.open_alert_edit(&ato_alert());
+        assert!(app.modals.is_empty(), "its first edit is still on its way");
+        let mut other = ato_alert();
+        other.uuid = "other".to_string();
+        app.open_alert_edit(&other);
         send(&mut app);
         let second = pending_alert_request(&app);
         assert_ne!(first, second, "each submission has its own identity");
 
         app.on_data(DataEvent::AlertModified {
+            uuid: ato_alert().uuid,
             request: Some(first),
             result: Ok("buy gold".to_string()),
         });
 
         app.on_data(DataEvent::AlertModified {
+            uuid: ato_alert().uuid,
             request: None,
             result: Ok("buy gold".to_string()),
         });
@@ -521,6 +530,7 @@ mod tests {
         );
 
         app.on_data(DataEvent::AlertModified {
+            uuid: other.uuid,
             request: Some(second),
             result: Err("InputException: rejected".to_string()),
         });

@@ -3,7 +3,7 @@ use super::super::panes::holdings::{holding_key, holding_sell_quantity};
 use super::super::panes::positions::position_key;
 use super::super::{App, Modal, PRODUCTS};
 use super::ticket_seed::known_order_type;
-use crate::tui::data;
+use crate::tui::data::{self, Holding};
 use crate::tui::form::{ControlIntent, FormIssue};
 use crate::tui::ticket::{
     ClosingRow, GttSeed, PendingAction, SeenOrder, TicketIssue, TicketKind, TicketState,
@@ -141,13 +141,27 @@ impl App {
                     row.map_or(0, |row| row.quantity)
                 }),
             ),
-            ClosingRow::Holding { key, free, mtf } if matches!(product, "CNC" | "MTF") => {
-                let is_mtf = product == "MTF";
-                let now = self.holdings.as_ref().map(|holdings| {
+            ClosingRow::Holding {
+                key,
+                free,
+                pledged,
+                mtf,
+            } if matches!(product, "CNC" | "MTF") => {
+                let now = |quantity: fn(&Holding) -> i64| {
+                    let holdings = self.holdings.as_ref()?;
                     let row = holdings.iter().find(|row| holding_key(row) == *key);
-                    row.map_or(0, |row| holding_sell_quantity(row, is_mtf))
-                });
-                ("holding", if is_mtf { mtf } else { free }, now)
+                    Some(row.map_or(0, quantity))
+                };
+                let free_now = now(|row| holding_sell_quantity(row, false));
+                let pledged_now = now(|row| row.collateral_quantity);
+                if product == "MTF" {
+                    ("holding", mtf, now(|row| holding_sell_quantity(row, true)))
+                } else if free_now.is_some_and(|now| now != *free) {
+                    *pledged = pledged_now.unwrap_or(*pledged);
+                    ("holding", free, free_now)
+                } else {
+                    ("pledged part of the holding", pledged, pledged_now)
+                }
             }
             ClosingRow::Auction { number, quantity } => (
                 "auction holding",
@@ -753,6 +767,58 @@ mod tests {
             ticket_issue(&app).as_deref(),
             Some("the holding went from 7 to 2. Check the quantity and review again")
         );
+    }
+
+    #[tokio::test]
+    async fn a_sell_of_pledged_shares_stops_when_they_are_gone() {
+        let held = |free, pledged| {
+            let mut row = holding("INFY", 1, 100.0, 110.0, 100.0, free);
+            row.collateral_quantity = pledged;
+            DataEvent::Holdings(Ok(vec![row]))
+        };
+        for key in ['s', 'g'] {
+            for (now, reason) in [
+                (held(0, 5), None),
+                (
+                    held(0, 2),
+                    Some("pledged part of the holding went from 5 to 2"),
+                ),
+                (held(5, 0), Some("the holding went from 0 to 5")),
+                (
+                    DataEvent::Holdings(Ok(Vec::new())),
+                    Some("pledged part of the holding went from 5 to 0"),
+                ),
+            ] {
+                let mut app = listed_app();
+                app.list_contracts_for_test(&[("NSE", "INFY", 1)]);
+                app.on_ws(kiteconnect::ticker::TickerEvent::Connected);
+                app.on_data(held(0, 5));
+                app.set_pane(PaneId::PortfolioHoldings);
+                app.on_key(char_key(key));
+                app.on_ws(kiteconnect::ticker::TickerEvent::Ticks(vec![ltp_tick(
+                    1, 110.0,
+                )]));
+                edit_ticket(&mut app, |state| {
+                    state.qty = "5".to_string();
+                    state.price = "100".to_string();
+                    if state.is_gtt() {
+                        state.trigger = "101".to_string();
+                    }
+                });
+                enter(&mut app);
+                assert!(
+                    matches!(app.modals.last(), Some(Modal::Confirm(_))),
+                    "{key}"
+                );
+                app.on_data(now);
+                enter(&mut app);
+                assert_eq!(app.pending_action, reason.is_none(), "{key} {reason:?}");
+                if let Some(reason) = reason {
+                    let issue = ticket_issue(&app).unwrap();
+                    assert!(issue.contains(reason), "{key}: {issue}");
+                }
+            }
+        }
     }
 
     #[tokio::test]

@@ -282,6 +282,9 @@ impl App {
     }
 
     pub(in crate::tui::app) fn open_alert_edit(&mut self, alert: &Alert) {
+        if self.alert_write_pending(alert) {
+            return;
+        }
         if alert.rhs_type != AlertRhsType::Constant.to_string() {
             self.toast(
                 ToastLevel::Info,

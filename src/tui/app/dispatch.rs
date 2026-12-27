@@ -63,7 +63,7 @@ impl App {
                 status,
                 alert_type,
             } => {
-                self.alert_status_pending.insert(uuid.clone());
+                self.alert_writes_pending.insert(uuid.clone());
                 data::spawn_set_alert_status(client, tx, uuid, label, status, alert_type, true);
             }
             PendingAction::Logout => self.should_logout = true,

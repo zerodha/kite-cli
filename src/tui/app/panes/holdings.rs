@@ -64,6 +64,19 @@ pub(in crate::tui::app) fn holding_sell_quantity(holding: &Holding, mtf: bool) -
     }
 }
 
+/// What a SELL of the row closes, as the row is now.
+fn holding_closing(holding: &Holding) -> Closing {
+    Closing {
+        row: ClosingRow::Holding {
+            key: holding_key(holding),
+            free: holding_sell_quantity(holding, false),
+            pledged: holding.collateral_quantity,
+            mtf: holding_sell_quantity(holding, true),
+        },
+        side: Side::Sell,
+    }
+}
+
 pub(in crate::tui::app) fn holding_identity(holding: &Holding) -> String {
     format!("holding:{}:{}", holding.exchange, holding.tradingsymbol)
 }
@@ -228,14 +241,7 @@ impl App {
             || free_quantity == 0 && holding.mtf.as_ref().is_some_and(|mtf| mtf.quantity > 0);
         let product = if mtf { "MTF" } else { "CNC" };
         let sell_quantity = holding_sell_quantity(&holding, mtf);
-        let closing = Closing {
-            row: ClosingRow::Holding {
-                key: holding_key(&holding),
-                free: free_quantity,
-                mtf: holding_sell_quantity(&holding, true),
-            },
-            side: Side::Sell,
-        };
+        let closing = holding_closing(&holding);
         if matches!(key.code, KeyCode::Char('s' | 'g')) && self.nothing_to_sell(&holding, mtf) {
             return;
         }

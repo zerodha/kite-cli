@@ -256,6 +256,7 @@ pub enum DataEvent {
         result: Result<String, String>,
     },
     AlertModified {
+        uuid: String,
         request: Option<AlertRequestId>,
         result: Result<String, String>,
     },
@@ -439,6 +440,24 @@ async fn refresh_orders(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> bool
     send_book(&tx, asked_at, DataEvent::Orders(result)).await
 }
 
+async fn refresh_gtts(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> bool {
+    let asked_at = Instant::now();
+    let result = fetch_gtts(&client).await;
+    send_book(&tx, asked_at, DataEvent::Gtts(result)).await
+}
+
+async fn refresh_mf_holdings(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> bool {
+    let asked_at = Instant::now();
+    let result = fetch_mf_holdings(&client).await;
+    send_book(&tx, asked_at, DataEvent::MfHoldings(result)).await
+}
+
+async fn refresh_margins(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> bool {
+    let asked_at = Instant::now();
+    let result = fetch_funds(&client).await.map(Box::new);
+    send_book(&tx, asked_at, DataEvent::Margins(result)).await
+}
+
 async fn refresh_positions(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> bool {
     let prices = |book: &PositionsData| {
         let price = |row: &Position| (row.instrument_token, row.last_price);
@@ -490,8 +509,7 @@ pub fn spawn_refresh_auctions(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -
 
 pub fn spawn_refresh_mf_holdings(client: KiteConnect, tx: mpsc::Sender<AppEvent>) {
     tokio::spawn(async move {
-        let result = fetch_mf_holdings(&client).await;
-        send(&tx, DataEvent::MfHoldings(result)).await;
+        refresh_mf_holdings(client, tx).await;
     });
 }
 
@@ -503,15 +521,13 @@ pub fn spawn_refresh_orders(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> 
 
 pub fn spawn_refresh_margins(client: KiteConnect, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
     tokio::spawn(async move {
-        let result = fetch_funds(&client).await.map(Box::new);
-        send(&tx, DataEvent::Margins(result)).await;
+        refresh_margins(client, tx).await;
     })
 }
 
 pub fn spawn_refresh_gtts(client: KiteConnect, tx: mpsc::Sender<AppEvent>) {
     tokio::spawn(async move {
-        let result = fetch_gtts(&client).await;
-        send(&tx, DataEvent::Gtts(result)).await;
+        refresh_gtts(client, tx).await;
     });
 }
 
@@ -587,6 +603,7 @@ pub fn spawn_modify_alert(
         send(
             &tx,
             DataEvent::AlertModified {
+                uuid,
                 request: Some(request),
                 result,
             },
@@ -803,26 +820,15 @@ pub fn spawn_pollers(
             client.clone(),
             tx.clone(),
             intervals.holdings,
-            |client, tx| async move {
-                let result = fetch_mf_holdings(&client).await;
-                send(&tx, DataEvent::MfHoldings(result)).await
-            },
+            refresh_mf_holdings,
         ),
         poll(
             client.clone(),
             tx.clone(),
             intervals.margins,
-            |client, tx| async move {
-                let result = fetch_funds(&client).await.map(Box::new);
-                send(&tx, DataEvent::Margins(result)).await
-            },
+            refresh_margins,
         ),
-        poll(
-            client.clone(),
-            tx.clone(),
-            intervals.gtt,
-            |client, tx| async move { send(&tx, DataEvent::Gtts(fetch_gtts(&client).await)).await },
-        ),
+        poll(client.clone(), tx.clone(), intervals.gtt, refresh_gtts),
         poll(client, tx, intervals.alerts, move |client, tx| {
             let requests = alert_requests.clone();
             async move { send(&tx, fetch_alert_snapshot(&client, &requests).await).await }
@@ -1686,6 +1692,29 @@ mod tests {
 
     pub(super) fn fixture_data(fixture: &str) -> Value {
         super::test_models::fixture(fixture, "/data")
+    }
+
+    /// A refresh can overlap a poll, so each says when it was asked for.
+    #[tokio::test]
+    async fn every_refresh_of_a_book_says_when_it_was_asked_for() {
+        let server = MockServer::start_async().await;
+        let client = connect_client(&server);
+        let (tx, mut rx) = mpsc::channel(16);
+        super::spawn_refresh_orders(client.clone(), tx.clone());
+        super::spawn_refresh_positions(client.clone(), tx.clone());
+        super::spawn_refresh_holdings(client.clone(), tx.clone());
+        super::spawn_refresh_auctions(client.clone(), tx.clone());
+        super::spawn_refresh_mf_holdings(client.clone(), tx.clone());
+        super::spawn_refresh_margins(client.clone(), tx.clone());
+        super::spawn_refresh_gtts(client, tx);
+        let mut seen = std::collections::HashSet::new();
+        while let Some(event) = rx.recv().await {
+            let AppEvent::Data(DataEvent::Refreshed { book, .. }) = event else {
+                panic!("a book without its time");
+            };
+            seen.insert(std::mem::discriminant(&*book));
+        }
+        assert_eq!(seen.len(), 7);
     }
 
     #[tokio::test]

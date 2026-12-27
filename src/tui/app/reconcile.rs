@@ -455,7 +455,9 @@ mod tests {
                 .await
                 .expect("MF holdings arrive within the deadline")
                 .unwrap();
-            if matches!(event, AppEvent::Data(DataEvent::MfHoldings(_))) {
+            if matches!(&event, AppEvent::Data(DataEvent::Refreshed { book, .. })
+                if matches!(**book, DataEvent::MfHoldings(_)))
+            {
                 app.on_event(event);
                 break;
             }

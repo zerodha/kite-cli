@@ -119,8 +119,8 @@ pub fn gtt_terms(gtt: &Gtt) -> String {
 /// What a cover order replaces in a ticket, to bring back when it leaves `co`.
 #[derive(Debug, Clone)]
 pub struct BeforeCover {
-    /// The order type the cover order started with.
-    entered_as: OrderType,
+    /// Whether someone picked the order type of the cover order.
+    type_picked: bool,
     order_type: OrderType,
     trigger: String,
     market_protection: bool,
@@ -141,6 +141,8 @@ pub enum ClosingRow {
     Holding {
         key: HoldingKey,
         free: i64,
+        /// CNC can sell these too, when someone asks for them.
+        pledged: i64,
         mtf: i64,
     },
     Auction {
@@ -713,6 +715,9 @@ impl TicketState {
         ) else {
             return;
         };
+        if let Some(before) = &mut self.before_cover {
+            before.type_picked = true;
+        }
         self.order_type = ORDER_TYPES[next];
         self.market_protection = self.market_protection_enabled();
         self.clear_issue(TicketField::OrderType);
@@ -752,12 +757,8 @@ impl TicketState {
 
     /// A cover order is an intraday `MARKET` or `LIMIT` order for the day.
     fn enter_cover(&mut self) {
-        let entered_as = match self.order_type {
-            OrderType::Market => OrderType::Market,
-            _ => OrderType::Limit,
-        };
         self.before_cover = Some(BeforeCover {
-            entered_as,
+            type_picked: false,
             order_type: self.order_type,
             trigger: self.trigger.clone(),
             market_protection: self.market_protection,
@@ -765,7 +766,9 @@ impl TicketState {
             validity: self.validity,
             autoslice: self.autoslice,
         });
-        self.order_type = entered_as;
+        if self.order_type != OrderType::Market {
+            self.order_type = OrderType::Limit;
+        }
         self.product = product_label_index("MIS");
         self.validity = 0;
         self.autoslice = false;
@@ -777,7 +780,7 @@ impl TicketState {
         let Some(before) = self.before_cover.take() else {
             return;
         };
-        if self.order_type == before.entered_as {
+        if !before.type_picked {
             self.order_type = before.order_type;
             self.market_protection = before.market_protection;
         }

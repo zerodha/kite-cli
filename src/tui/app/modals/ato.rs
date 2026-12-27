@@ -4,7 +4,7 @@ use super::super::{
 use crate::tui::alerts;
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
 use crate::tui::instruments::Instrument;
-use crate::tui::ticket::{NumberEdit, edit_numeric, edit_quantity, step_signed_number, tick_price};
+use crate::tui::ticket::{NumberEdit, edit_numeric, edit_quantity, step_price, tick_price};
 use crossterm::event::{KeyCode, KeyEvent};
 use kiteconnect::BasketOrderParams;
 
@@ -449,13 +449,11 @@ impl App {
                     }
                     AtoItemFocus::Price => {
                         let ltp = self.live_ltp(state.instrument_token).unwrap_or(0.0);
-                        state.price =
-                            step_signed_number(&state.price, state.tick_size, direction, ltp);
+                        state.price = step_price(&state.price, state.tick_size, direction, ltp);
                     }
                     AtoItemFocus::Trigger => {
                         let ltp = self.live_ltp(state.instrument_token).unwrap_or(0.0);
-                        state.trigger =
-                            step_signed_number(&state.trigger, state.tick_size, direction, ltp);
+                        state.trigger = step_price(&state.trigger, state.tick_size, direction, ltp);
                     }
                     AtoItemFocus::Ttl => {
                         let (low, high) = alerts::ATO_TTL_MINUTES;
@@ -588,6 +586,30 @@ mod tests {
         assert_eq!(state.draft.items()[0].label(), "NSE:TCS");
         assert_eq!(state.focus, AlertFormFocus::Basket);
         assert_eq!(state.basket_selected, 0);
+    }
+
+    #[test]
+    fn down_does_not_take_a_basket_price_below_zero() {
+        let mut app = test_app();
+        let infy = master_inst("NSE", "NSE", "INFY", 408_065);
+        app.instruments = Some(Arc::new(InstrumentStore::new(vec![infy.clone()])));
+        app.open_ato_item_new(&infy);
+        for focus in [AtoItemFocus::Price, AtoItemFocus::Trigger] {
+            for start in ["", "0.05"] {
+                let Some(Modal::AtoItem(item)) = app.modals.last_mut() else {
+                    panic!("the item editor must stay open");
+                };
+                item.focus = focus;
+                *item.focused_number().unwrap().0 = start.to_string();
+                for _ in 0..3 {
+                    app.on_key(char_key_code(KeyCode::Down));
+                }
+                let Some(Modal::AtoItem(item)) = app.modals.last_mut() else {
+                    panic!("the item editor must stay open");
+                };
+                assert_eq!(item.focused_number().unwrap().0, "0.00", "{focus:?}");
+            }
+        }
     }
 
     #[tokio::test]

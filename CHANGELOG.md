@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite orders place` checks the exchange and the size of an iceberg order, as the TUI does: at least ₹1 lakh on NSE and BSE, or 5 lots of an F&O contract when you leave out `--iceberg-quantity`.
 - The TUI checks the ₹1 lakh minimum of an equity iceberg order before the first price arrives. It let a smaller order through to the review.
 - Pasting text that is not a valid number into a TUI number field no longer enters a different number. Pasting `10.00` into Quantity entered 1000; now the field stays as it was and a message says why.
+- `Down` on Price and Trigger of an order in a TUI alert's basket stops at `0.00`, as in the order ticket. It went on to `-0.05` and below.
 - Choosing `OCO` in a TUI GTT ticket keeps the trigger, limit and quantity you had, as the target or the stop loss, whichever side of the last price the trigger is on. Only the other leg is suggested, and going back to `single` brings back the leg you started with. A saved target was replaced by a suggested stop loss that kept the target's limit.
 - Going to `co` and back in the Variety field of a TUI ticket brings back the product, order type, trigger, validity and Autoslice you had. A `CNC` stop-loss sell came back as an `MIS` `LIMIT` order.
 - The TUI refuses an OCO whose stop loss and target are both above or both below the last price. It could review one with a saved target as its stop loss, if you chose `OCO` before the first price arrived.

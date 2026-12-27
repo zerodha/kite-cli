@@ -1223,7 +1223,7 @@ fn step_qty(current: &str, lot: u32, dir: i8) -> String {
     next.to_string()
 }
 
-fn step_price(current: &str, tick: f64, dir: i8, fallback: f64) -> String {
+pub fn step_price(current: &str, tick: f64, dir: i8, fallback: f64) -> String {
     let tick = if tick > 0.0 { tick } else { 0.05 };
     let value = match current.trim().parse::<f64>() {
         Ok(v) => {

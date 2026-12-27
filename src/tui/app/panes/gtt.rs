@@ -102,6 +102,36 @@ pub(in crate::tui::app) fn gtt_edit_refusal(gtt: &Gtt) -> Option<String> {
         ));
     }
 
+    // It writes one trailing distance, and orders for the instrument it watches.
+    let points = &gtt.condition.trailing_points;
+    if points.len() > 1 || (!trailing && points.iter().any(|points| *points != 0.0)) {
+        return Some(format!(
+            "GTT {} has trailing distances the TUI cannot edit; modify it on Kite Web",
+            gtt.id
+        ));
+    }
+    let watched = (&gtt.condition.exchange, &gtt.condition.tradingsymbol);
+    if let Some(leg) = gtt
+        .orders
+        .iter()
+        .find(|leg| (&leg.exchange, &leg.tradingsymbol) != watched)
+    {
+        return Some(format!(
+            "GTT {} places an order for {}:{}, not for the instrument it watches; modify it on Kite Web",
+            gtt.id, leg.exchange, leg.tradingsymbol
+        ));
+    }
+    if gtt
+        .orders
+        .iter()
+        .any(|leg| leg.quantity < 1.0 || leg.quantity.fract() != 0.0)
+    {
+        return Some(format!(
+            "GTT {} has a quantity the TUI cannot edit; modify it on Kite Web",
+            gtt.id
+        ));
+    }
+
     // It holds one side too, and trails SELL triggers only.
     let side = order.transaction_type.as_str();
     if !matches!(side, "BUY" | "SELL") || gtt.orders.iter().any(|leg| leg.transaction_type != side)
@@ -617,7 +647,25 @@ mod tests {
             unknown.trigger_type = "trailing".into();
             let mut side = sell_gtt("NFO", &vec!["NRML"; legs]);
             side.orders.last_mut().unwrap().transaction_type = "sell".into();
+            let mut plain = sell_gtt("NFO", &vec!["NRML"; legs]);
+            plain.condition.trailing_points.clear();
+            let mut distance = plain.clone();
+            distance.condition.trailing_points = vec![2.0];
+            let mut distances = distance.clone();
+            distances.trigger_type = trailing.trigger_type.clone();
+            distances.condition.trailing_points.push(5.0);
+            let mut other = plain.clone();
+            other.orders.last_mut().unwrap().tradingsymbol = "TCS".into();
+            let mut part = plain.clone();
+            part.orders.last_mut().unwrap().quantity = 1.5;
+            let mut none = plain;
+            none.orders.last_mut().unwrap().quantity = 0.0;
             let mut cases = vec![
+                (distance, "trailing distances"),
+                (distances, "trailing distances"),
+                (other, "an order for NFO:TCS"),
+                (part, "a quantity"),
+                (none, "a quantity"),
                 (trailing, "trailing BUY"),
                 (unknown, "the type trailing,"),
                 (side, "order sides"),
@@ -1205,6 +1253,7 @@ mod tests {
             trigger.condition.trigger_values.truncate(count);
             trigger.orders.truncate(count);
             for order in &mut trigger.orders {
+                order.exchange = "BSE".into();
                 order.product = "MTF".into();
             }
 

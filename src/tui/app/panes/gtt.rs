@@ -82,15 +82,36 @@ pub(in crate::tui::app) fn gtt_edit_refusal(gtt: &Gtt) -> Option<String> {
         ));
     }
 
-    // It holds one side too, and trails SELL triggers only.
-    let side = order.transaction_type.as_str();
-    if gtt.orders.iter().any(|leg| leg.transaction_type != side) {
+    // It writes these types only, and reads any other as one of them.
+    let (legs, trailing) = match gtt.trigger_type.as_str() {
+        "single" => (1, false),
+        "two-leg" => (2, false),
+        "trailing-single" => (1, true),
+        "trailing-two-leg" => (2, true),
+        other => {
+            return Some(format!(
+                "GTT {} has the type {other}, which the TUI cannot edit; modify it on Kite Web",
+                gtt.id
+            ));
+        }
+    };
+    if gtt.orders.len() != legs || gtt.condition.trigger_values.len() != legs {
         return Some(format!(
-            "GTT {} buys with one leg and sells with the other, which the TUI cannot edit; modify it on Kite Web",
+            "GTT {} has triggers or orders the TUI cannot edit; modify it on Kite Web",
             gtt.id
         ));
     }
-    if gtt.trigger_type.starts_with("trailing-") && side != "SELL" {
+
+    // It holds one side too, and trails SELL triggers only.
+    let side = order.transaction_type.as_str();
+    if !matches!(side, "BUY" | "SELL") || gtt.orders.iter().any(|leg| leg.transaction_type != side)
+    {
+        return Some(format!(
+            "GTT {} has order sides the TUI cannot edit; modify it on Kite Web",
+            gtt.id
+        ));
+    }
+    if trailing && side != "SELL" {
         return Some(format!(
             "GTT {} is a trailing {side} trigger, which the TUI cannot edit; modify it on Kite Web",
             gtt.id
@@ -296,10 +317,13 @@ impl App {
             && let Some(Modal::Ticket(state)) = self.modals.last_mut()
         {
             state.gtt_trailing = true;
-            state.trailing_points = gtt.condition.trailing_points.first().map_or_else(
-                || "2.00".to_string(),
-                |points| tick_price(*points, state.tick_size),
-            );
+            // Without a saved distance the field stays empty, so the review asks for one.
+            state.trailing_points = gtt
+                .condition
+                .trailing_points
+                .first()
+                .map(|points| tick_price(*points, state.tick_size))
+                .unwrap_or_default();
         }
     }
 
@@ -581,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn a_gtt_whose_side_the_ticket_cannot_keep_is_not_opened() {
+    fn a_gtt_the_ticket_cannot_keep_whole_is_not_opened() {
         for legs in [1, 2] {
             let mut trailing = sell_gtt("NFO", &vec!["NRML"; legs]);
             trailing.trigger_type = ["trailing-single", "trailing-two-leg"][legs - 1].into();
@@ -589,11 +613,21 @@ mod tests {
             for order in &mut trailing.orders {
                 order.transaction_type = "BUY".into();
             }
-            let mut cases = vec![(trailing, "trailing BUY")];
+            let mut unknown = trailing.clone();
+            unknown.trigger_type = "trailing".into();
+            let mut side = sell_gtt("NFO", &vec!["NRML"; legs]);
+            side.orders.last_mut().unwrap().transaction_type = "sell".into();
+            let mut cases = vec![
+                (trailing, "trailing BUY"),
+                (unknown, "the type trailing,"),
+                (side, "order sides"),
+            ];
             if legs == 2 {
                 let mut mixed = sell_gtt("NFO", &["NRML"; 2]);
                 mixed.orders[1].transaction_type = "BUY".into();
-                cases.push((mixed, "buys with one leg"));
+                let mut short = sell_gtt("NFO", &["NRML"; 2]);
+                short.orders.pop();
+                cases.extend([(mixed, "order sides"), (short, "triggers or orders")]);
             }
             for (gtt, reason) in cases {
                 let mut app = test_app();
@@ -622,6 +656,23 @@ mod tests {
             panic!("expected modify ticket");
         };
         assert_eq!(state.trailing_points, "0.0125");
+    }
+
+    #[test]
+    fn a_trailing_distance_kite_left_out_is_asked_for() {
+        let mut app = test_app();
+        app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+            "NSE", "NSE", "INFY", 1001,
+        )])));
+        let mut gtt = sell_gtt("NSE", &["CNC"]);
+        gtt.trigger_type = "trailing-single".into();
+        gtt.condition.trailing_points.clear();
+        app.open_gtt_modify(&gtt);
+        let Some(Modal::Ticket(state)) = app.modals.last() else {
+            panic!("expected modify ticket");
+        };
+        let issue = build_confirm(state, Some(1100.0), 0).unwrap_err();
+        assert_eq!(issue.field, Some(TicketField::TrailPoints));
     }
 
     #[test]

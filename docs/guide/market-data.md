@@ -137,7 +137,7 @@ Human cache output formats timestamps in IST; `--json` output preserves raw Unix
 | `kite market cache path` | Print the local cache file path |
 | `kite market cache info` | Show file size, record count, freshness status, and expiry timestamp |
 | `kite market cache refresh` | Force an immediate download of the instrument master |
-| `kite market cache clear` | Delete the cached file (`cleared` is `false` if the file did not exist) |
+| `kite market cache clear` | Delete the cached files, with what an interrupted download left (`cleared` is `false` if there were none) |
 
 Each download also saves `instruments.bin`, a compact table of the same data, so that commands do not parse the JSON every time. Kite CLI rebuilds it when it is missing, damaged or older than `instruments.json`, and `clear` deletes both files.
 

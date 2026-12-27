@@ -140,8 +140,7 @@ async fn cache(rt: &Runtime, command: MarketCacheCommands) -> Result<Output> {
             let path = instruments::cache_path();
             let cleared = instruments::clear_cache()
                 .await
-                .map_err(anyhow::Error::msg)?
-                .is_some();
+                .map_err(anyhow::Error::msg)?;
             Ok(Output::view(
                 json!({ "path": path, "cleared": cleared }),
                 render::generic,

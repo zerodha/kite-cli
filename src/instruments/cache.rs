@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::{BufRead, BufReader, Cursor};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 const INSTRUMENTS_JSON_PATH: &str = "/instruments.json";
 const MASTER_FILE: &str = "instruments.json";
@@ -125,10 +125,9 @@ async fn open_download_temp(path: &Path) -> Result<(DownloadTemp, tokio::fs::Fil
             .await
             .map_err(|err| format!("failed to create {}: {err}", parent.display()))?;
     }
+    remove_partial_files(path, ABANDONED_AFTER);
     for _ in 0..32 {
-        let sequence = DOWNLOAD_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let temp_path =
-            path.with_extension(format!("json.{}.{sequence}.download", std::process::id()));
+        let temp_path = partial_path(path, "download");
         // Not awaited: a cancelled open could still create the file afterwards.
         match File::create_new(&temp_path) {
             Ok(file) => return Ok((DownloadTemp(temp_path), file.into())),
@@ -140,6 +139,49 @@ async fn open_download_temp(path: &Path) -> Result<(DownloadTemp, tokio::fs::Fil
         "failed to write {}: 32 temp file names were taken",
         path.display()
     ))
+}
+
+/// How long after its last write a partial file belongs to no running process.
+/// A download is cut off after [`DOWNLOAD_TIMEOUT`], and a table saves in seconds.
+const ABANDONED_AFTER: Duration = Duration::from_secs(3_600);
+
+/// Removes the partial files beside the master at `json` that nothing has written
+/// to for `age`. A process that is killed, as by Ctrl-C, cannot remove its own.
+fn remove_partial_files(json: &Path, age: Duration) -> bool {
+    let Some(entries) = json.parent().and_then(|dir| std::fs::read_dir(dir).ok()) else {
+        return false;
+    };
+    let now = SystemTime::now();
+    let mut removed = false;
+    for entry in entries.flatten() {
+        let abandoned = || {
+            let modified = entry.metadata().and_then(|meta| meta.modified()).ok()?;
+            Some(age.is_zero() || now.duration_since(modified).ok()? >= age)
+        };
+        if entry.file_name().to_str().is_some_and(is_partial_file) && abandoned() == Some(true) {
+            removed |= std::fs::remove_file(entry.path()).is_ok();
+        }
+    }
+    removed
+}
+
+/// Whether `name` is one that [`partial_path`] makes.
+fn is_partial_file(name: &str) -> bool {
+    let number = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    matches!(
+        name.split('.').collect::<Vec<_>>().as_slice(),
+        ["instruments", "json", pid, sequence, "download"]
+        | ["instruments", "bin", pid, sequence, "tmp"]
+            if number(pid) && number(sequence)
+    )
+}
+
+/// A name of its own beside `path` for a file that is still being written.
+fn partial_path(path: &Path, suffix: &str) -> PathBuf {
+    let sequence = DOWNLOAD_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".{}.{sequence}.{suffix}", std::process::id()));
+    name.into()
 }
 
 fn open_master(path: &Path) -> Result<File, String> {
@@ -214,8 +256,7 @@ fn save_table(json: &Path, source: Option<Source>, store: &mut InstrumentStore) 
         return;
     };
     let path = table_path(json);
-    let sequence = DOWNLOAD_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let temp_path = path.with_extension(format!("bin.{}.{sequence}.tmp", std::process::id()));
+    let temp_path = partial_path(&path, "tmp");
     let Ok(mut file) = File::create_new(&temp_path) else {
         return;
     };
@@ -310,16 +351,24 @@ pub async fn cache_info() -> Option<CacheInfo> {
     })
 }
 
+/// Removes the master, its table and every partial file. Returns whether there
+/// was anything to remove.
+///
 /// # Errors
 /// Returns an error if the cache file cannot be removed.
-pub async fn clear_cache() -> Result<Option<PathBuf>, String> {
+pub async fn clear_cache() -> Result<bool, String> {
     let Some(path) = cache_path() else {
-        return Ok(None);
+        return Ok(false);
     };
-    let _ = tokio::fs::remove_file(table_path(&path)).await;
-    match tokio::fs::remove_file(&path).await {
-        Ok(()) => Ok(Some(path)),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+    blocking(move || clear_files(&path)).await
+}
+
+fn clear_files(path: &Path) -> Result<bool, String> {
+    let partial = remove_partial_files(path, Duration::ZERO);
+    let table = std::fs::remove_file(table_path(path)).is_ok();
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(partial || table),
         Err(err) => Err(format!("failed to remove {}: {err}", path.display())),
     }
 }
@@ -912,6 +961,95 @@ mod tests {
 
         assert_eq!(files(), 0);
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    /// The partial files of a killed download and a killed table save, last
+    /// written `age` ago, beside files that are not ours to remove.
+    fn leave_partial_files(master: &std::path::Path, age: Duration) -> [std::path::PathBuf; 2] {
+        let directory = master.parent().unwrap();
+        std::fs::create_dir_all(directory).unwrap();
+        let write = |name: &str| {
+            let path = directory.join(name);
+            let file = std::fs::File::create(&path).unwrap();
+            file.set_modified(SystemTime::now() - age).unwrap();
+            path
+        };
+        for name in KEPT {
+            write(name);
+        }
+        [
+            write("instruments.json.4242.0.download"),
+            write("instruments.bin.4242.1.tmp"),
+        ]
+    }
+
+    const KEPT: [&str; 4] = [
+        "instruments.json.download",
+        "instruments.json.mine.0.download",
+        "instruments.json.4242.0.bak",
+        "other.json.4242.0.download",
+    ];
+
+    #[tokio::test]
+    async fn a_download_removes_what_killed_ones_left_but_not_a_running_one() {
+        let server = httpmock::MockServer::start_async().await;
+        server
+            .mock_async(|when, then| {
+                when.method(httpmock::Method::GET).path("/instruments.json");
+                then.status(200).body(ROWS[0]);
+            })
+            .await;
+        let url = server.url("/instruments.json");
+        let client = super::download_client("5b697354-64d2-49c4-a080-6b25475555e3").unwrap();
+        for (age, kept) in [(2 * super::ABANDONED_AFTER, false), (Duration::ZERO, true)] {
+            let path = test_cache_path();
+            let partial = leave_partial_files(&path, age);
+            super::refresh_from(&url, Some(&path), &client)
+                .await
+                .unwrap();
+            for file in &partial {
+                assert_eq!(file.exists(), kept, "{} at {age:?}", file.display());
+            }
+            let directory = path.parent().unwrap();
+            for name in KEPT {
+                assert!(directory.join(name).exists(), "{name} is not ours");
+            }
+            assert!(path.exists());
+            std::fs::remove_dir_all(directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn clearing_the_cache_removes_partial_files_of_any_age() {
+        let path = test_cache_path();
+        let directory = path.parent().unwrap();
+        assert_eq!(super::clear_files(&path), Ok(false), "no cache folder");
+        for age in [Duration::ZERO, 2 * super::ABANDONED_AFTER] {
+            let partial = leave_partial_files(&path, age);
+            assert_eq!(super::clear_files(&path), Ok(true), "only partial files");
+            assert!(partial.iter().all(|file| !file.exists()), "{age:?}");
+            assert_eq!(super::clear_files(&path), Ok(false), "nothing is left");
+        }
+        std::fs::write(&path, ROWS[0]).unwrap();
+        assert_eq!(super::clear_files(&path), Ok(true));
+        assert!(!path.exists());
+        for name in KEPT {
+            assert!(directory.join(name).exists(), "{name} is not ours");
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_partial_file_is_recognised_by_the_name_it_is_given() {
+        let master = std::path::Path::new("kite").join(super::MASTER_FILE);
+        let table = super::table_path(&master);
+        for path in [
+            super::partial_path(&master, "download"),
+            super::partial_path(&table, "tmp"),
+        ] {
+            let name = path.file_name().unwrap().to_str().unwrap();
+            assert!(super::is_partial_file(name), "{name}");
+        }
     }
 
     #[tokio::test]

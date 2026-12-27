@@ -1,3 +1,4 @@
+use super::super::panes::gtt::gtt_edit_refusal;
 use super::super::panes::holdings::{holding_key, holding_sell_quantity};
 use super::super::panes::positions::position_key;
 use super::super::{App, Modal, PRODUCTS};
@@ -5,8 +6,9 @@ use super::ticket_seed::known_order_type;
 use crate::tui::data;
 use crate::tui::form::{ControlIntent, FormIssue};
 use crate::tui::ticket::{
-    ClosingRow, GttSeed, PendingAction, SeenOrder, TicketIssue, TicketState, build_confirm,
-    gtt_default_trigger_percent, refresh_modify_quantity, require_above_fill,
+    ClosingRow, GttSeed, PendingAction, SeenOrder, TicketIssue, TicketKind, TicketState,
+    build_confirm, gtt_default_trigger_percent, gtt_terms, refresh_modify_quantity,
+    require_above_fill,
 };
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -47,6 +49,7 @@ impl App {
 
     fn check_ticket_source(&self, state: &mut TicketState) -> Result<(), TicketIssue> {
         self.check_modified_order(state)?;
+        self.check_modified_gtt(state)?;
         require_above_fill(state)?;
         self.check_closed_row(state)
     }
@@ -83,6 +86,39 @@ impl App {
         Err(FormIssue::general(format!(
             "the order is {terms} now. Check your entries and review again"
         )))
+    }
+
+    fn check_modified_gtt(&self, state: &mut TicketState) -> Result<(), TicketIssue> {
+        let (
+            TicketKind::Gtt {
+                modify: Some(target),
+            },
+            Some(gtts),
+        ) = (&mut state.kind, &self.gtts)
+        else {
+            return Ok(());
+        };
+        let Some(gtt) = gtts.iter().find(|gtt| gtt.id == target.id) else {
+            return Err(FormIssue::general(
+                "the GTT is not on your account now. Review again after the next refresh",
+            ));
+        };
+        if gtt.status != "active" {
+            return Err(FormIssue::general(format!(
+                "the GTT is {} now, so it cannot be modified",
+                gtt.status
+            )));
+        }
+        if let Some(refusal) = gtt_edit_refusal(gtt) {
+            return Err(FormIssue::general(refusal));
+        }
+        let terms = gtt_terms(gtt);
+        if terms == target.seen {
+            return Ok(());
+        }
+        let issue = format!("the GTT is {terms} now. Check your entries and review again");
+        target.seen = terms;
+        Err(FormIssue::general(issue))
     }
 
     fn check_closed_row(&self, state: &mut TicketState) -> Result<(), TicketIssue> {

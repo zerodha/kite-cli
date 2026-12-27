@@ -72,7 +72,9 @@ fn ticket_identity(ticket: &TicketState) -> (String, Style) {
         .add_modifier(Modifier::BOLD);
     match &ticket.kind {
         TicketKind::Gtt { modify } => {
-            let stage = modify.map_or_else(|| "Edit".to_string(), |id| id.to_string());
+            let stage = modify
+                .as_ref()
+                .map_or_else(|| "Edit".to_string(), |target| target.id.to_string());
             (
                 format!("GTT {} {} / {stage}", ticket.side.label(), ticket.label()),
                 warning,
@@ -542,6 +544,7 @@ mod render_tests {
             autoslice: false,
             market_protection: false,
             variety: 0,
+            before_cover: None,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
             closing: None,
@@ -581,6 +584,7 @@ mod render_tests {
             autoslice: false,
             market_protection: false,
             variety: 0,
+            before_cover: None,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
             closing: None,
@@ -999,7 +1003,9 @@ mod render_tests {
         ] {
             state.gtt_oco = oco;
             state.gtt_trailing = modify.is_some();
-            state.kind = TicketKind::Gtt { modify };
+            state.kind = TicketKind::Gtt {
+                modify: modify.map(i64::into),
+            };
             let review = build_confirm(&state, Some(1500.0), 0).expect("GTT review");
             let render = || modal_ascii(80, rows, |frame| draw_confirm(frame, &review, &app));
 
@@ -1050,7 +1056,9 @@ mod render_tests {
             (false, None, 1500.0, 28, "CNC | fall to 1450"),
         ] {
             state.gtt_trailing = trailing;
-            state.kind = TicketKind::Gtt { modify };
+            state.kind = TicketKind::Gtt {
+                modify: modify.map(i64::into),
+            };
             let review = build_confirm(&state, Some(ltp), 0).expect("GTT review");
             let render = || modal_ascii(width, 10, |frame| draw_confirm(frame, &review, &app));
             let first = render();

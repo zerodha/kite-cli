@@ -33,6 +33,7 @@ impl App {
                     PendingAction::Place { .. }
                         | PendingAction::PlaceGtt { .. }
                         | PendingAction::Modify { .. }
+                        | PendingAction::ModifyGtt { .. }
                 ) && let Some(Modal::Ticket(mut ticket)) = self
                     .modals
                     .pop_if(|modal| matches!(modal, Modal::Ticket(_)))

@@ -628,6 +628,7 @@ mod render_tests {
         let app = mockup_app();
         let disabled = AlertFormState {
             uuid: Some("uuid-1".into()),
+            seen: None,
             status: kiteconnect::AlertStatus::Disabled,
             ..mockup_alert()
         };

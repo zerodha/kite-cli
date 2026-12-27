@@ -244,7 +244,9 @@ fn a_single_gtt_keeps_its_leg_through_oco_and_back() {
         (Side::Buy, below, [["1575.00", "1575.00", "20"], below]),
     ] {
         let mut state = gtt_ticket();
-        state.kind = TicketKind::Gtt { modify: Some(501) };
+        state.kind = TicketKind::Gtt {
+            modify: Some(501.into()),
+        };
         state.side = side;
         [state.trigger, state.price, state.qty] = single.map(String::from);
         for _ in 0..2 {
@@ -311,7 +313,9 @@ fn a_cleared_trigger_or_limit_stays_empty_through_single_and_back() {
     };
     let saved = || {
         let mut state = gtt_ticket();
-        state.kind = TicketKind::Gtt { modify: Some(501) };
+        state.kind = TicketKind::Gtt {
+            modify: Some(501.into()),
+        };
         state.side = Side::Sell;
         state.gtt_oco = true;
         [state.trigger, state.price, state.qty] = ["1000.00", "995.00", "100"].map(String::from);
@@ -384,4 +388,77 @@ fn an_oco_whose_legs_are_on_one_side_of_the_ltp_is_refused() {
             (Some(field), message)
         );
     }
+}
+
+fn pick(state: &mut TicketState, field: TicketField, intent: ControlIntent) {
+    let seed = GttSeed {
+        ltp: None,
+        percent: 0.0,
+    };
+    state.select(field, intent, seed);
+}
+
+#[test]
+fn leaving_a_cover_order_brings_back_the_order_it_replaced() {
+    use ControlIntent::{Next, Previous};
+    let sent = |state: &TicketState| wire_form(&build_confirm(state, None, 0).unwrap().action);
+    for (order_type, product, validity) in [
+        (OrderType::Sl, "CNC", 0),
+        (OrderType::SlM, "CNC", 1),
+        (OrderType::Limit, "CNC", 2),
+        (OrderType::Limit, "MTF", 0),
+        (OrderType::Market, "MIS", 0),
+    ] {
+        let mut state = ticket();
+        state.side = Side::Sell;
+        state.order_type = order_type;
+        state.price = "98.00".to_string();
+        state.trigger = "99.00".to_string();
+        state.product = product_label_index(product);
+        state.validity = validity;
+        state.autoslice = validity == 0;
+        let before = sent(&state);
+
+        // To `co` and back, one way round the list and then the other.
+        for steps in [[Previous, Next, Next], [Next, Next, Next]] {
+            for step in steps {
+                pick(&mut state, TicketField::Variety, step);
+            }
+            if state.variety != 0 {
+                pick(&mut state, TicketField::Variety, Previous);
+            }
+            assert_eq!(state.variety, 0);
+            assert_eq!(sent(&state), before, "{order_type} {product}");
+        }
+
+        pick(&mut state, TicketField::Variety, Previous);
+        assert!(state.variety_is_co());
+        state.trigger = "99.50".to_string();
+        state.price = "98.50".to_string();
+        let cover = sent(&state);
+        for (key, value) in [("product", "MIS"), ("trigger_price", "99.5")] {
+            let pair = (key.to_string(), value.to_string());
+            assert!(cover.contains(&pair), "{cover:?}");
+        }
+        pick(&mut state, TicketField::Variety, Next);
+        assert_eq!(state.trigger, "99.00", "the cover's stop loss is not kept");
+        assert_eq!(state.price, "98.50", "a typed price is kept");
+        assert_eq!(state.order_type, order_type);
+    }
+}
+
+#[test]
+fn an_order_type_picked_in_a_cover_order_is_kept() {
+    let mut state = ticket();
+    state.order_type = OrderType::Sl;
+    state.trigger = "99.00".to_string();
+    state.product = product_label_index("CNC");
+    pick(&mut state, TicketField::Variety, ControlIntent::Previous);
+    pick(&mut state, TicketField::OrderType, ControlIntent::Option(0));
+    pick(&mut state, TicketField::Variety, ControlIntent::Next);
+    assert_eq!(state.order_type, OrderType::Market);
+    assert!(state.market_protection);
+    assert_eq!(crate::tui::app::PRODUCTS[state.product], "CNC");
+    let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
+    assert!(form.iter().all(|(key, _)| key != "trigger_price"));
 }

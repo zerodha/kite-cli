@@ -80,12 +80,10 @@ impl App {
         if self.trading_disabled() {
             return;
         }
-        let Ok(level) = state.level.trim().parse::<f64>() else {
-            state.stage = AlertFormStage::Edit;
-            state.fail_at(AlertFormFocus::Level, "Level must be a number.");
-            return;
-        };
-        match self.submit_alert(state, level) {
+        let submitted = self
+            .check_alert(state)
+            .and_then(|level| self.submit_alert(state, level));
+        match submitted {
             Ok(request) => {
                 state.stage = AlertFormStage::Submitting(request);
                 state.issue = None;
@@ -364,6 +362,111 @@ mod tests {
         });
         press_at(&mut app, send.rect.x + 1, send.rect.y);
         assert!(matches!(stage(&app), AlertFormStage::Submitting(_)));
+    }
+
+    /// A review of an ATO on INFY for a last price of 1500 or more.
+    fn reviewed_ato(price: f64) -> App {
+        let mut app = test_app();
+        app.ticks.insert(408_065, ltp_tick(408_065, price));
+        let mut form = alert_form(
+            408_065,
+            Attribute::LastTradedPrice,
+            Operator::GreaterThanOrEqual,
+        );
+        form.ato = true;
+        form.draft = crate::tui::alerts::AtoBasketDraft::from_fetched(
+            &ato_alert().basket.expect("a basket").items,
+        );
+        form.level = "1500".into();
+        form.level_edited = true;
+        app.modals.push(Modal::Alert(form));
+        app.on_key(char_key_code(KeyCode::Enter));
+        assert_eq!(stage(&app), AlertFormStage::Review);
+        render(&app, W, H);
+        app
+    }
+
+    #[tokio::test]
+    async fn an_ato_is_not_sent_once_its_condition_is_true() {
+        let mut app = reviewed_ato(1450.0);
+        app.ticks.insert(408_065, ltp_tick(408_065, 1499.95));
+        app.on_key(char_key('y'));
+        assert!(matches!(stage(&app), AlertFormStage::Submitting(_)));
+
+        for price in [1500.0, 1506.0] {
+            let mut app = reviewed_ato(1450.0);
+            app.ticks.insert(408_065, ltp_tick(408_065, price));
+            for _ in 0..2 {
+                app.on_key(char_key_code(KeyCode::Enter));
+                render(&app, W, H);
+                assert!(!app.has_writes_in_flight(), "sent at {price}");
+                let Some(Modal::Alert(state)) = app.modals.last() else {
+                    panic!("the form stays open");
+                };
+                assert_eq!(state.stage, AlertFormStage::Edit);
+                assert_eq!(state.draft.len(), 1, "the basket is kept");
+                assert!(
+                    issue_message(state).is_some_and(|issue| issue.contains("already true")),
+                    "{:?}",
+                    state.issue
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_edit_is_not_sent_over_a_change_made_elsewhere() {
+        type Change = fn(&mut crate::tui::data::Alert);
+        let changes: [(&str, Change, bool); 7] = [
+            ("nothing", |_| {}, true),
+            ("a count", |alert| alert.alert_count += 1, true),
+            ("the level", |alert| alert.rhs_constant = 120.0, false),
+            ("the operator", |alert| alert.operator = "<=".into(), false),
+            (
+                "it fired",
+                |alert| alert.status = kiteconnect::AlertStatus::Disabled,
+                false,
+            ),
+            (
+                "an order",
+                |alert| {
+                    alert.basket.as_mut().unwrap().items[0].params["quantity"] = 20.into();
+                },
+                false,
+            ),
+            ("it was deleted", |alert| alert.uuid = "other".into(), false),
+        ];
+        for (what, change, sent) in changes {
+            for in_review in [true, false] {
+                let mut app = test_app();
+                app.set_alerts(vec![ato_alert()]);
+                app.open_alert_edit(&ato_alert());
+                for _ in 0..4 {
+                    app.on_key(char_key_code(KeyCode::Tab));
+                }
+                app.on_key(char_key('c'));
+                app.on_key(char_key_code(KeyCode::Tab));
+                if in_review {
+                    app.on_key(char_key_code(KeyCode::Enter));
+                    assert_eq!(stage(&app), AlertFormStage::Review, "{what}");
+                }
+                let mut alert = ato_alert();
+                change(&mut alert);
+                app.set_alerts(vec![alert]);
+                for _ in 0..3 {
+                    render(&app, W, H);
+                    app.on_key(char_key_code(KeyCode::Enter));
+                }
+                assert_eq!(app.has_writes_in_flight(), sent, "{what}");
+                if !sent {
+                    let Some(Modal::Alert(state)) = app.modals.last() else {
+                        panic!("{what}: the form stays open");
+                    };
+                    let issue = issue_message(state).expect("a reason");
+                    assert!(issue.starts_with("this alert"), "{what}: {issue}");
+                }
+            }
+        }
     }
 
     #[tokio::test]

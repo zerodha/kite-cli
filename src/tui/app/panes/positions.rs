@@ -343,7 +343,7 @@ impl App {
             Some(&position.product),
         );
         if open {
-            self.set_ticket_closing(closing);
+            self.set_ticket_closing(closing, position.quantity);
         }
     }
 

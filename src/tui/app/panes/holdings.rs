@@ -64,6 +64,19 @@ pub(in crate::tui::app) fn holding_sell_quantity(holding: &Holding, mtf: bool) -
     }
 }
 
+/// What a SELL of the row closes, as the row is now.
+fn holding_closing(holding: &Holding) -> Closing {
+    Closing {
+        row: ClosingRow::Holding {
+            key: holding_key(holding),
+            free: holding_sell_quantity(holding, false),
+            pledged: holding.collateral_quantity,
+            mtf: holding_sell_quantity(holding, true),
+        },
+        side: Side::Sell,
+    }
+}
+
 pub(in crate::tui::app) fn holding_identity(holding: &Holding) -> String {
     format!("holding:{}:{}", holding.exchange, holding.tradingsymbol)
 }
@@ -160,6 +173,24 @@ impl App {
             .is_some_and(crate::tui::data::profile_requires_holdings_authorisation)
     }
 
+    /// Says so when the row has no shares left to sell. Kite can sell pledged
+    /// shares, so they count, but their ticket opens without a quantity.
+    fn nothing_to_sell(&mut self, holding: &Holding, mtf: bool) -> bool {
+        let pledged = if mtf { 0 } else { holding.collateral_quantity };
+        if holding_sell_quantity(holding, mtf) != 0 || pledged != 0 {
+            return false;
+        }
+        let kind = if mtf { "MTF shares" } else { "shares" };
+        self.toast(
+            ToastLevel::Info,
+            format!(
+                "you have no {kind} of {} left to sell",
+                holding.tradingsymbol
+            ),
+        );
+        true
+    }
+
     pub(in crate::tui::app) fn key_holdings(&mut self, pane: PaneId, key: KeyEvent) {
         if key.code == KeyCode::Char('u') {
             self.set_holdings_mtf(!self.holdings_mtf);
@@ -210,14 +241,10 @@ impl App {
             || free_quantity == 0 && holding.mtf.as_ref().is_some_and(|mtf| mtf.quantity > 0);
         let product = if mtf { "MTF" } else { "CNC" };
         let sell_quantity = holding_sell_quantity(&holding, mtf);
-        let closing = Closing {
-            row: ClosingRow::Holding {
-                key: holding_key(&holding),
-                free: free_quantity,
-                mtf: holding_sell_quantity(&holding, true),
-            },
-            side: Side::Sell,
-        };
+        let closing = holding_closing(&holding);
+        if matches!(key.code, KeyCode::Char('s' | 'g')) && self.nothing_to_sell(&holding, mtf) {
+            return;
+        }
         match key.code {
             KeyCode::Char('b' | 's') => {
                 let side = if key.code == KeyCode::Char('b') {
@@ -234,22 +261,21 @@ impl App {
                     quantity,
                     Some(product),
                 );
-                self.set_ticket_closing(closing);
+                self.set_ticket_closing(closing, sell_quantity);
             }
             KeyCode::Char('g') => {
-                let quantity = sell_quantity;
                 self.open_gtt_ticket(
                     Side::Sell,
                     holding.exchange,
                     holding.tradingsymbol,
                     holding.instrument_token,
-                    quantity,
+                    sell_quantity,
                     Some(product),
                     None,
                     None,
                     None,
                 );
-                self.set_ticket_closing(closing);
+                self.set_ticket_closing(closing, sell_quantity);
             }
 
             KeyCode::Char('B') => self.open_alert_form(
@@ -574,6 +600,48 @@ mod tests {
         app.on_key(char_key('u'));
         assert_eq!(app.holdings_order_in(PaneId::PortfolioHoldings).len(), 5);
         assert_eq!(sells(&mut app), ("H3".into(), "1".into(), "CNC"));
+    }
+
+    #[test]
+    fn a_holding_with_nothing_to_sell_never_suggests_a_quantity() {
+        let sell = |key: char, mtf_only: bool, free: i64, pledged: i64, left: i64| {
+            let mut app = test_app();
+            app.list_contracts_for_test(&[("NSE", "INFY", 1)]);
+            let mut row = holding("INFY", 1, 100.0, 110.0, 100.0, free);
+            row.collateral_quantity = pledged;
+            let mut part = mtf(left);
+            part.used_quantity = 5;
+            row.mtf = Some(part);
+            app.holdings = Some(vec![row]);
+            app.set_pane(PaneId::PortfolioHoldings);
+            app.set_holdings_mtf(mtf_only);
+            app.on_key(char_key(key));
+            match app.modals.pop() {
+                Some(Modal::Ticket(ticket)) => Ok(ticket.qty),
+                None => Err(app.visible_toast().expect("a reason").text.clone()),
+                other => panic!("unexpected {other:?}"),
+            }
+        };
+        for key in ['s', 'g'] {
+            assert_eq!(
+                sell(key, true, 12, 0, 0),
+                Err("you have no MTF shares of INFY left to sell".to_string()),
+                "{key}: the ordinary shares are another product"
+            );
+            assert_eq!(
+                sell(key, false, 0, 0, 0),
+                Err("you have no shares of INFY left to sell".to_string()),
+                "{key}"
+            );
+            assert_eq!(sell(key, true, 12, 0, 3), Ok("3".to_string()), "{key}");
+            assert_eq!(sell(key, false, 12, 0, 0), Ok("12".to_string()), "{key}");
+            assert_eq!(
+                sell(key, false, 0, 50, 0),
+                Ok(String::new()),
+                "{key}: pledged shares wait for a quantity"
+            );
+        }
+        assert_eq!(sell('b', true, 12, 0, 0), Ok("1".to_string()), "a buy");
     }
 
     #[test]

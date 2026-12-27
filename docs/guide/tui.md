@@ -199,7 +199,7 @@ The default workspace at session start. It is strictly read-only.
 
 **Holdings** displays your demat equity holdings: symbol, quantity, average cost, live LTP, current value, P&L, change `%` from the average cost (Kite Web's `Net chg.`), and day `%`. The pane title displays total holdings value, total P&L, and day P&L (omitting summary figures if the pane is too narrow rather than truncating them). Discrepant or unpriced holdings display `N/A` and are excluded from portfolio totals, matching Kite Web. The pane refreshes every 30 seconds.
 
-- **Trade:** Press `b` or `s` to open the order ticket. Pressing `s` pre-fills the free (unpledged) quantity.
+- **Trade:** Press `b` or `s` to open the order ticket. Pressing `s` pre-fills the free (unpledged) quantity. With only pledged shares the quantity stays empty for you to type, and with none left to sell `s` and `g` say so.
 - **GTT stop-loss / target:** Press `g` to open a `SELL` GTT ticket pre-filled with the holding's free quantity.
 - **MTF filter:** Press `u` to list only MTF holdings, with their MTF quantity and average price, and press it again to list everything. Tickets opened from the filtered list use the `MTF` product and quantity. The full list shows one average price for all the shares of a holding.
 - **CDSL authorisation and alerts:** On the Holdings pane, `a` opens the CDSL TPIN/OTP authorisation flow (for accounts requiring sell consent), `B` opens the price-alert form for the selected holding, and `A` jumps to the Alerts workspace pane.
@@ -303,7 +303,7 @@ Pressing `b` (buy) or `s` (sell) on an instrument row opens the order ticket mod
 - **Market protection.** New MARKET and SL-M orders use automatic protection. Select **CAS** on a regular NSE or BSE MARKET ticket to omit protection during the closing auction. [Closing auction API rules](https://kite.trade/forum/discussion/16440/closing-auction-session-cas-revised-timings-and-api-changes)
 - **Modify mode:** Pressing `m` on an open order opens the ticket with only `Qty`, `Type`, `Price`, and `Trigger` editable. `Product` and `Validity` are shown dimmed and read-only because Kite does not permit changing them on an open order. Changing the type to `MARKET` or `SL-M` adds automatic market protection, with the same **CAS** choice as a new order. An order that keeps its type keeps the protection it has.
 - **Review and confirmation:** Pressing `Enter` on the ticket **never sends the order immediately**. It opens a review screen displaying the exact order parameters alongside a live margin and brokerage/charges preview fetched from Kite. Press `y` (or `Enter` on the confirm button) to transmit the order, or `Esc` to return to the ticket.
-- **Changes while a ticket is open:** A ticket that closes a position, or sells a holding or an auction holding, goes back to its fields with a message if the quantity you hold changes before you send it. A modify ticket does the same if the order's quantity, type or price changes elsewhere. Your entries stay as they were; check them and review again. An order you modify must keep a quantity above what has already filled. Cancel it to drop the rest.
+- **Changes while a ticket is open:** A ticket that closes a position, or sells a holding or an auction holding, goes back to its fields with a message if the quantity you hold changes before you send it. A modify ticket does the same if the order's quantity, type or price changes elsewhere, or anything in a GTT you are modifying. Your entries stay as they were; check them and review again. An order you modify must keep a quantity above what has already filled. Cancel it to drop the rest.
 - **Result feedback:** When Kite accepts the order, the TUI displays the new order ID in the message bar. If Kite rejects the request, the TUI displays Kite's rejection reason. When Kite answers that a `regular` order must be an after-market order, the TUI sends it again as AMO and says `order placed as AMO`.
 
 ---
@@ -338,7 +338,8 @@ Press `g` on a Watch or Holdings row to open the Good Till Triggered (GTT) ticke
   - For a **Simple** alert, pressing `Enter` creates or updates the alert on your account immediately without a separate confirmation screen.
   - For an **ATO** alert, pressing `Enter` opens a mandatory review screen first (see [Alert to order (ATO)](#alert-to-order-ato)).
 - The `Level` field initialises to the attribute's current value and tracks live ticks until you edit it; typing a digit replaces the pre-filled number.
-- When creating a new alert, a level that the market already satisfies is refused locally because it would fire immediately. Editing an existing alert skips this local check because the TUI may not have a live tick for the edited instrument.
+- A level that the market already satisfies is refused locally because it would fire immediately. The TUI checks it when you press `Enter`, and again when you send a reviewed ATO. It needs a live price for that, which it may not have for an alert you edit.
+- If an alert changes on Kite while you edit it, for example because it fires, the TUI refuses to save over that. Close the form and edit the alert again.
 - Alerts on indices (such as `NIFTY 50`) are submitted under the `INDICES` exchange as required by Kite.
 
 **Managing alerts:**

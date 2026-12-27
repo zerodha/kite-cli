@@ -4,7 +4,7 @@ use crate::tui::app::{
     allowed_gtt_products, allowed_products, cycle_product, product_label_index, segment_class,
     validity_label, validity_params,
 };
-use crate::tui::data::{CancelOrderTarget, MarginPreview, Order, Position};
+use crate::tui::data::{CancelOrderTarget, Gtt, MarginPreview, Order, Position};
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
 use crate::tui::pane_state::{HoldingKey, PositionKey};
 use crate::util::wire_value;
@@ -71,6 +71,64 @@ impl SeenOrder {
     }
 }
 
+/// The GTT a ticket modifies, as it was when the ticket last looked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GttTarget {
+    pub id: i64,
+    /// Every term a modify overwrites, from [`gtt_terms`].
+    pub seen: String,
+}
+
+#[cfg(test)]
+impl From<i64> for GttTarget {
+    fn from(id: i64) -> Self {
+        Self {
+            id,
+            seen: String::new(),
+        }
+    }
+}
+
+pub fn gtt_terms(gtt: &Gtt) -> String {
+    let triggers = &gtt.condition.trigger_values;
+    let legs: Vec<String> = gtt
+        .orders
+        .iter()
+        .enumerate()
+        .map(|(index, leg)| {
+            let trigger = triggers.get(index).map_or(String::new(), f64::to_string);
+            format!(
+                "{} {} {} {} @ {} trg {trigger}",
+                leg.transaction_type, leg.quantity, leg.product, leg.order_type, leg.price
+            )
+        })
+        .collect();
+    let mut terms = legs.join(" / ");
+    if gtt.trigger_type.starts_with("trailing-") {
+        let points: Vec<String> = gtt
+            .condition
+            .trailing_points
+            .iter()
+            .map(f64::to_string)
+            .collect();
+        let _ = write!(terms, ", trailing by {}", points.join(" / "));
+    }
+    terms
+}
+
+/// What a cover order replaces in a ticket, to bring back when it leaves `co`.
+#[derive(Debug, Clone)]
+pub struct BeforeCover {
+    /// Whether someone picked the order type of the cover order.
+    type_picked: bool,
+    order_type: OrderType,
+    trigger: String,
+    market_protection: bool,
+    product: usize,
+    validity: usize,
+    autoslice: bool,
+}
+
 /// What a ticket closes, with the quantity it had when the ticket last looked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClosingRow {
@@ -83,6 +141,8 @@ pub enum ClosingRow {
     Holding {
         key: HoldingKey,
         free: i64,
+        /// CNC can sell these too, when someone asks for them.
+        pledged: i64,
         mtf: i64,
     },
     Auction {
@@ -113,7 +173,7 @@ pub fn ticket_varieties(exchange: &str) -> &'static [&'static str] {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TicketKind {
     Regular,
-    Gtt { modify: Option<i64> },
+    Gtt { modify: Option<GttTarget> },
     Auction { auction_number: String },
 }
 
@@ -368,6 +428,7 @@ pub struct TicketState {
     pub autoslice: bool,
     pub market_protection: bool,
     pub variety: usize,
+    pub before_cover: Option<BeforeCover>,
     pub iceberg_legs: String,
     /// Where the sent quantity is kept, when it should be.
     pub fno_quantity_key: Option<String>,
@@ -654,6 +715,9 @@ impl TicketState {
         ) else {
             return;
         };
+        if let Some(before) = &mut self.before_cover {
+            before.type_picked = true;
+        }
         self.order_type = ORDER_TYPES[next];
         self.market_protection = self.market_protection_enabled();
         self.clear_issue(TicketField::OrderType);
@@ -681,18 +745,49 @@ impl TicketState {
         let Some(next) = intent.pick(self.variety, varieties.len()) else {
             return;
         };
+        let was_co = self.variety_is_co();
         self.variety = next;
         self.issue = None;
-        if self.variety_is_co() {
-            if !matches!(self.order_type, OrderType::Market | OrderType::Limit) {
-                self.order_type = OrderType::Limit;
-            }
-            self.product = product_label_index("MIS");
-            self.validity = 0;
-            self.autoslice = false;
-        } else if !matches!(self.order_type, OrderType::Sl | OrderType::SlM) {
-            self.trigger.clear();
+        match (was_co, self.variety_is_co()) {
+            (false, true) => self.enter_cover(),
+            (true, false) => self.leave_cover(),
+            _ => {}
         }
+    }
+
+    /// A cover order is an intraday `MARKET` or `LIMIT` order for the day.
+    fn enter_cover(&mut self) {
+        self.before_cover = Some(BeforeCover {
+            type_picked: false,
+            order_type: self.order_type,
+            trigger: self.trigger.clone(),
+            market_protection: self.market_protection,
+            product: self.product,
+            validity: self.validity,
+            autoslice: self.autoslice,
+        });
+        if self.order_type != OrderType::Market {
+            self.order_type = OrderType::Limit;
+        }
+        self.product = product_label_index("MIS");
+        self.validity = 0;
+        self.autoslice = false;
+    }
+
+    /// Brings back what the cover order replaced. An order type picked in the
+    /// cover order stays. Its trigger never does: it is the cover's stop loss.
+    fn leave_cover(&mut self) {
+        let Some(before) = self.before_cover.take() else {
+            return;
+        };
+        if !before.type_picked {
+            self.order_type = before.order_type;
+            self.market_protection = before.market_protection;
+        }
+        self.trigger = before.trigger;
+        self.product = before.product;
+        self.validity = before.validity;
+        self.autoslice = before.autoslice;
     }
 
     fn select_side(&mut self, intent: ControlIntent) {
@@ -1965,7 +2060,7 @@ pub fn build_confirm(
     seq: u64,
 ) -> Result<ConfirmState, TicketIssue> {
     if let TicketKind::Gtt { modify } = &state.kind {
-        return build_gtt_confirm(state, *modify, ltp);
+        return build_gtt_confirm(state, modify.as_ref().map(|target| target.id), ltp);
     }
     if let TicketKind::Auction { auction_number } = &state.kind {
         return build_auction_confirm(state, auction_number);

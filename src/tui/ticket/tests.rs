@@ -45,6 +45,7 @@ fn ticket() -> TicketState {
         autoslice: false,
         market_protection: false,
         variety: 0,
+        before_cover: None,
         iceberg_legs: "2".to_string(),
         fno_quantity_key: None,
         closing: None,
@@ -622,7 +623,7 @@ fn gtt_requires_trigger() {
 fn gtt_modify_targets_trigger_id() {
     let mut state = gtt_ticket();
     state.kind = TicketKind::Gtt {
-        modify: Some(123_456_789),
+        modify: Some(123_456_789.into()),
     };
     let confirm = build_confirm(&state, Some(1523.40), 0).unwrap();
     match confirm.action {
@@ -872,7 +873,9 @@ fn a_gtt_review_states_the_price_and_the_move_that_fires_it() {
     state.side = Side::Sell;
     state.trailing_points = "2.00".to_string();
     for modify in [None, Some(42)] {
-        state.kind = TicketKind::Gtt { modify };
+        state.kind = TicketKind::Gtt {
+            modify: modify.map(i64::into),
+        };
         for (trailing, ltp, rows) in [
             (false, 1523.4, ["LTP 1523.4", "Fires on a fall to 1500"]),
             (false, 1480.0, ["LTP 1480", "Fires on a rise to 1500"]),
@@ -1015,7 +1018,9 @@ fn gtt_fields_track_oco_and_trailing() {
     assert!(!state.visible_fields().contains(&F::Product), "NRML only");
     state.exchange = "BSE".into();
     assert!(state.visible_fields().contains(&F::Product));
-    state.kind = TicketKind::Gtt { modify: Some(1) };
+    state.kind = TicketKind::Gtt {
+        modify: Some(1.into()),
+    };
     assert!(
         !state.visible_fields().contains(&F::Product),
         "an existing GTT keeps its product"

@@ -63,7 +63,7 @@ impl App {
                 status,
                 alert_type,
             } => {
-                self.alert_status_pending.insert(uuid.clone());
+                self.alert_writes.sent(uuid.clone());
                 data::spawn_set_alert_status(client, tx, uuid, label, status, alert_type, true);
             }
             PendingAction::Logout => self.should_logout = true,
@@ -93,7 +93,10 @@ impl App {
                 order_id,
                 parent_order_id,
                 params,
-            } => data::spawn_modify_order(client, tx, variety, order_id, parent_order_id, *params),
+            } => {
+                self.order_writes.sent(order_id.clone());
+                data::spawn_modify_order(client, tx, variety, order_id, parent_order_id, *params);
+            }
             PendingAction::CancelOrders { targets } => {
                 data::spawn_cancel_orders(client, tx, targets);
             }
@@ -105,6 +108,7 @@ impl App {
             }
             PendingAction::PlaceGtt { params } => data::spawn_place_gtt(client, tx, *params),
             PendingAction::ModifyGtt { trigger_id, params } => {
+                self.gtt_writes.sent(trigger_id);
                 data::spawn_modify_gtt(client, tx, trigger_id, *params);
             }
             PendingAction::DeleteAlert { uuid, label } => {

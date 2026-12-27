@@ -6,7 +6,7 @@ use super::products::{
 use crate::tui::data::{AuctionHolding, Order};
 use crate::tui::form::FormViewport;
 use crate::tui::ticket::{
-    Closing, ClosingRow, ModifyTarget, SeenOrder, TicketField, TicketKind, TicketState,
+    Closing, ClosingRow, GttTarget, ModifyTarget, SeenOrder, TicketField, TicketKind, TicketState,
     gtt_default_trigger_percent, gtt_seed_trigger, seed_qty, tick_price,
 };
 use kiteconnect::OrderType;
@@ -20,9 +20,13 @@ pub(super) fn known_order_type(order: &Order) -> OrderType {
 }
 
 impl App {
-    /// Ties the ticket just opened to what it closes.
-    pub(in crate::tui::app) fn set_ticket_closing(&mut self, closing: Closing) {
+    /// Ties the ticket just opened to what it closes. When there is nothing to
+    /// close, the quantity of a new order would sell what the row does not have.
+    pub(in crate::tui::app) fn set_ticket_closing(&mut self, closing: Closing, quantity: i64) {
         if let Some(Modal::Ticket(state)) = self.modals.last_mut() {
+            if closing.side == state.side && quantity == 0 {
+                state.qty.clear();
+            }
             state.closing = Some(closing);
         }
     }
@@ -179,6 +183,7 @@ impl App {
             autoslice: prefs.is_some_and(|p| p.autoslice),
             market_protection: true,
             variety: 0,
+            before_cover: None,
             iceberg_legs: "2".to_string(),
             fno_quantity_key,
             closing: None,
@@ -243,7 +248,11 @@ impl App {
             kind: TicketKind::Auction {
                 auction_number: holding.auction_number,
             },
-            qty: seed_qty(holding.quantity.abs(), lot_size),
+            qty: if holding.quantity == 0 {
+                String::new()
+            } else {
+                seed_qty(holding.quantity.abs(), lot_size)
+            },
             price: if price > 0.0 {
                 tick_price(price, tick_size)
             } else {
@@ -272,6 +281,7 @@ impl App {
             autoslice: false,
             market_protection: false,
             variety: 0,
+            before_cover: None,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
             closing: Some(closing),
@@ -280,6 +290,10 @@ impl App {
 
     pub(in crate::tui::app) fn open_modify_ticket(&mut self, order: &Order) {
         if self.trading_disabled() {
+            return;
+        }
+        if self.order_writes.contains(&order.order_id) {
+            self.toast_still_changing("order");
             return;
         }
         let Some((tick_size, lot_size, freeze_qty, max_order_qty)) =
@@ -348,6 +362,7 @@ impl App {
             autoslice: false,
             market_protection: true,
             variety: 0,
+            before_cover: None,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
             closing: None,
@@ -373,7 +388,7 @@ impl App {
         product: Option<&str>,
         price: Option<f64>,
         trigger: Option<f64>,
-        modify: Option<i64>,
+        modify: Option<GttTarget>,
     ) {
         if self.trading_disabled() {
             return;
@@ -413,6 +428,7 @@ impl App {
         } else {
             price
         };
+        let gtt_price_is_default = modify.is_none() && use_default_price;
         self.modals.push(Modal::Ticket(Box::new(TicketState {
             side,
             exchange,
@@ -423,7 +439,7 @@ impl App {
             qty: seed_qty(qty, lot_size),
             price,
             trigger,
-            gtt_price_is_default: modify.is_none() && use_default_price,
+            gtt_price_is_default,
             gtt_oco: false,
             gtt_single_is_target: false,
             gtt_trailing: false,
@@ -445,6 +461,7 @@ impl App {
             autoslice: false,
             market_protection: false,
             variety: 0,
+            before_cover: None,
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
             closing: None,
@@ -530,7 +547,7 @@ mod tests {
             Some("NRML"),
             Some(83.1475),
             Some(83.1225),
-            Some(5),
+            Some(5.into()),
         );
     }
 

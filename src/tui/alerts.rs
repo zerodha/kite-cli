@@ -1,6 +1,6 @@
 pub use crate::alert_attributes::Attribute;
 use crate::tui::app::AtoItemFocus;
-use crate::tui::data::FetchedBasketItem;
+use crate::tui::data::{Alert, FetchedBasketItem};
 use crate::tui::form::FormIssue;
 use kiteconnect::{
     AlertParams, AlertStatus, BasketCreate, BasketGtt, BasketItemParams, BasketModify,
@@ -103,6 +103,28 @@ pub fn validate_level(
         )),
         _ => Ok(()),
     }
+}
+
+/// Whether nothing an edit sends has changed between two reads of one alert.
+pub fn same_alert(before: &Alert, now: &Alert) -> bool {
+    let condition = |alert: &Alert| {
+        (
+            alert.name.clone(),
+            alert.alert_type,
+            alert.status,
+            alert.lhs_exchange.clone(),
+            alert.lhs_tradingsymbol.clone(),
+            alert.lhs_attribute.clone(),
+            alert.operator.clone(),
+            alert.rhs_type.clone(),
+            alert.rhs_constant,
+        )
+    };
+    let orders = |alert: &Alert| {
+        let basket = alert.basket.as_ref()?;
+        Some(AtoBasketDraft::from_fetched(&basket.items))
+    };
+    condition(before) == condition(now) && orders(before) == orders(now)
 }
 
 pub fn lhs_matches(

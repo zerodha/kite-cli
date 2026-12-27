@@ -405,6 +405,7 @@ pub(in crate::tui::app) fn alert_form(
         tick_size: 0.05,
         issue: None,
         uuid: None,
+        seen: None,
         status: AlertStatus::Enabled,
         ato: false,
         was_ato: false,

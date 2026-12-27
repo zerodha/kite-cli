@@ -3,7 +3,7 @@ use super::super::{App, Modal, PRODUCTS, Side, ToastLevel};
 use crate::cli::StreamMode;
 use crate::tui::data::{self, Gtt};
 use crate::tui::subscriptions::{Demands, Reserve};
-use crate::tui::ticket::{ConfirmState, PendingAction, tick_price};
+use crate::tui::ticket::{ConfirmState, GttTarget, PendingAction, gtt_terms, tick_price};
 use crossterm::event::{KeyCode, KeyEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -64,6 +64,30 @@ pub fn gtts_order(gtts: &[Gtt], mode: GttSort) -> Vec<usize> {
         }
     }
     order
+}
+
+/// Why the ticket cannot edit a GTT, if it would lose part of it.
+pub(in crate::tui::app) fn gtt_edit_refusal(gtt: &Gtt) -> Option<String> {
+    let Some(order) = gtt.orders.first() else {
+        return Some("GTT has no order leg".to_string());
+    };
+
+    // The ticket holds one product for every leg, so it cannot edit a GTT
+    // whose legs differ or use a product it does not know.
+    let product = order.product.as_str();
+    if !PRODUCTS.contains(&product) || gtt.orders.iter().any(|leg| leg.product != product) {
+        return Some(format!(
+            "GTT {} has products the TUI cannot edit; modify it on Kite Web",
+            gtt.id
+        ));
+    }
+
+    // The ticket writes LIMIT legs only, so another type would be lost.
+    let leg = gtt.orders.iter().find(|leg| leg.order_type != "LIMIT")?;
+    Some(format!(
+        "GTT {} places a {} order, which the TUI cannot edit; modify it on Kite Web",
+        gtt.id, leg.order_type
+    ))
 }
 
 impl App {
@@ -207,42 +231,21 @@ impl App {
     }
 
     pub(in crate::tui::app) fn open_gtt_modify(&mut self, gtt: &Gtt) {
-        let Some(order) = gtt.orders.first() else {
-            self.toast(ToastLevel::Error, "GTT has no order leg");
+        if self.gtt_writes.contains(&gtt.id) {
+            self.toast_still_changing("GTT");
             return;
-        };
+        }
+        if let Some(refusal) = gtt_edit_refusal(gtt) {
+            self.toast(ToastLevel::Error, refusal);
+            return;
+        }
+        let order = &gtt.orders[0];
         let side = if order.transaction_type == "SELL" {
             Side::Sell
         } else {
             Side::Buy
         };
         let token = self.resolve_token(&gtt.condition.exchange, &gtt.condition.tradingsymbol);
-
-        // The ticket holds one product for every leg, so it cannot edit a GTT
-        // whose legs differ or use a product it does not know.
-        let product = order.product.as_str();
-        if !PRODUCTS.contains(&product) || gtt.orders.iter().any(|leg| leg.product != product) {
-            self.toast(
-                ToastLevel::Error,
-                format!(
-                    "GTT {} has products the TUI cannot edit; modify it on Kite Web",
-                    gtt.id
-                ),
-            );
-            return;
-        }
-
-        // The ticket writes LIMIT legs only, so another type would be lost.
-        if let Some(leg) = gtt.orders.iter().find(|leg| leg.order_type != "LIMIT") {
-            self.toast(
-                ToastLevel::Error,
-                format!(
-                    "GTT {} places a {} order, which the TUI cannot edit; modify it on Kite Web",
-                    gtt.id, leg.order_type
-                ),
-            );
-            return;
-        }
 
         let is_oco = gtt.orders.len() >= 2 && gtt.condition.trigger_values.len() >= 2;
         let stoploss = if is_oco { side.oco_stoploss_index() } else { 0 };
@@ -258,10 +261,13 @@ impl App {
             gtt.condition.tradingsymbol.clone(),
             token,
             quantity,
-            Some(product),
+            Some(&order.product),
             Some(first.price),
             gtt.condition.trigger_values.get(stoploss).copied(),
-            Some(gtt.id),
+            Some(GttTarget {
+                id: gtt.id,
+                seen: gtt_terms(gtt),
+            }),
         );
         if is_oco && let Some(Modal::Ticket(state)) = self.modals.last_mut() {
             let target = 1 - stoploss;
@@ -374,7 +380,7 @@ mod tests {
     use crate::tui::event::AppEvent;
     use crate::tui::instruments::InstrumentStore;
     use crate::tui::ticket::{PendingAction, TicketField, build_confirm, gtt_wire_form};
-    use crate::tui::workspace::Preset;
+    use crate::tui::workspace::{PaneId, Preset};
     use crossterm::event::{KeyCode, KeyEvent};
     use kiteconnect::ticker::TickerEvent;
     use std::sync::Arc;
@@ -657,7 +663,7 @@ mod tests {
             Some("CNC"),
             Some(1445.0),
             Some(1450.0),
-            modify,
+            modify.map(i64::into),
         );
         app.on_ws(TickerEvent::Ticks(vec![ltp_tick(408_065, 1500.0)]));
         app.press(KeyCode::Enter);
@@ -717,6 +723,169 @@ mod tests {
                 other => panic!("unexpected reply: {other:?}"),
             }
         }
+    }
+
+    fn stop_for(trigger: f64, price: f64) -> Gtt {
+        let mut stop = gtt(42, "2026-12-01 10:00:00", "active", "INFY", "single");
+        stop.condition.exchange = "NSE".into();
+        stop.condition.trigger_values = vec![trigger];
+        stop.orders = oco_with_uneven_legs().orders;
+        stop.orders.truncate(1);
+        stop.orders[0].quantity = 1.0;
+        stop.orders[0].price = price;
+        stop
+    }
+
+    /// A review that changes the quantity of a saved stop loss from 1 to 2.
+    fn reviewed_gtt_modify(saved: &Gtt) -> App {
+        let mut app = test_app();
+        app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
+        app.on_ws(TickerEvent::Connected);
+        app.on_data(DataEvent::Gtts(Ok(vec![saved.clone()])));
+        app.set_pane(PaneId::OrdersGtt);
+        app.on_key(char_key('m'));
+        app.on_ws(TickerEvent::Ticks(vec![ltp_tick(408_065, 1500.0)]));
+        app.press(KeyCode::Up);
+        app.press(KeyCode::Enter);
+        render(&app, W, H);
+        assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
+        app
+    }
+
+    fn gtt_issue(app: &App) -> String {
+        let issue = &open_ticket_state(app).issue;
+        issue.as_ref().expect("the ticket says why").message.clone()
+    }
+
+    #[tokio::test]
+    async fn a_gtt_modify_does_not_undo_a_change_made_elsewhere() {
+        let saved = stop_for(1450.0, 1445.0);
+        let mut app = reviewed_gtt_modify(&saved);
+        let mut same = saved.clone();
+        same.updated_at = "2026-12-02T10:00:00".parse().ok();
+        same.condition.last_price = 1490.0;
+        app.on_data(DataEvent::Gtts(Ok(vec![same])));
+        app.on_key(char_key('y'));
+        assert!(app.pending_action, "nothing it overwrites has changed");
+
+        let mut app = reviewed_gtt_modify(&saved);
+        app.on_data(DataEvent::Gtts(Ok(vec![stop_for(1475.0, 1470.0)])));
+        app.on_key(char_key('y'));
+        assert!(!app.pending_action, "the old trigger was sent");
+        let changed = "the GTT is SELL 1 CNC LIMIT @ 1470 trg 1475 now. \
+                       Check your entries and review again";
+        assert_eq!(gtt_issue(&app), changed);
+        assert_eq!(open_ticket_state(&app).qty, "2", "an edit is kept");
+        app.press(KeyCode::Enter);
+        assert_eq!(gtt_issue(&app), changed, "nobody has seen it yet");
+        for _ in 0..2 {
+            render(&app, W, H);
+            app.press(KeyCode::Enter);
+        }
+        assert!(app.pending_action, "the fresh review can be sent");
+    }
+
+    #[tokio::test]
+    async fn an_older_gtt_refresh_cannot_hide_a_newer_change() {
+        let saved = stop_for(1450.0, 1445.0);
+        let mut app = reviewed_gtt_modify(&saved);
+        let asked_at = std::time::Instant::now();
+        let later = asked_at + std::time::Duration::from_millis(1);
+        for (asked_at, gtt) in [(later, stop_for(1475.0, 1470.0)), (asked_at, saved)] {
+            app.on_data(DataEvent::Refreshed {
+                asked_at,
+                book: Box::new(DataEvent::Gtts(Ok(vec![gtt]))),
+            });
+        }
+        app.on_key(char_key('y'));
+        assert!(!app.pending_action, "the older answer brought 1450 back");
+        assert!(gtt_issue(&app).contains("trg 1475 now"));
+    }
+
+    fn read(asked_at: std::time::Instant, gtts: Result<Vec<Gtt>, String>) -> DataEvent {
+        DataEvent::Refreshed {
+            asked_at,
+            book: Box::new(DataEvent::Gtts(gtts)),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_gtt_refresh_does_not_hide_an_older_answer() {
+        let mut app = reviewed_gtt_modify(&stop_for(1450.0, 1445.0));
+        let asked_at = std::time::Instant::now();
+        let later = asked_at + std::time::Duration::from_millis(1);
+        app.on_data(read(later, Err("503".into())));
+        app.on_data(read(asked_at, Ok(vec![stop_for(1475.0, 1470.0)])));
+        app.on_key(char_key('y'));
+        assert!(!app.pending_action, "the old trigger was sent");
+        assert!(gtt_issue(&app).contains("trg 1475 now"));
+    }
+
+    #[tokio::test]
+    async fn a_gtt_changed_just_now_opens_only_after_a_refresh() {
+        let saved = stop_for(1450.0, 1445.0);
+        for reply in [Ok("42".to_string()), Err("timed out".to_string())] {
+            let mut app = reviewed_gtt_modify(&saved);
+            let before = std::time::Instant::now();
+            app.on_key(char_key('y'));
+            assert!(app.pending_action && app.modals.is_empty());
+            let refused = |app: &mut App| {
+                app.on_key(char_key('m'));
+                assert!(app.modals.is_empty(), "the row is from before the change");
+                assert!(app.visible_toast().unwrap().text.contains("still loading"));
+            };
+            refused(&mut app);
+            app.on_data(DataEvent::GttModified(reply));
+            refused(&mut app);
+            app.on_data(read(before, Ok(vec![saved.clone()])));
+            refused(&mut app);
+            app.on_data(read(std::time::Instant::now(), Err("503".into())));
+            refused(&mut app);
+            let now = std::time::Instant::now();
+            app.on_data(read(now, Ok(vec![stop_for(1475.0, 1470.0)])));
+            app.on_key(char_key('m'));
+            assert_eq!(open_ticket_state(&app).trigger, "1475.00");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_gtt_that_the_ticket_can_no_longer_edit_is_not_modified() {
+        let saved = stop_for(1450.0, 1445.0);
+        let mut fired = saved.clone();
+        fired.status = "triggered".into();
+        let mut market = saved.clone();
+        market.orders[0].order_type = "MARKET".into();
+        let mut moved = saved.clone();
+        moved.condition.exchange = "BSE".into();
+        for (now, reason) in [
+            (vec![moved], "is for BSE:INFY now"),
+            (vec![fired], "triggered now"),
+            (vec![market], "places a MARKET order"),
+            (Vec::new(), "not on your account"),
+        ] {
+            let mut app = reviewed_gtt_modify(&saved);
+            app.on_data(DataEvent::Gtts(Ok(now)));
+            for _ in 0..3 {
+                render(&app, W, H);
+                app.press(KeyCode::Enter);
+                assert!(!app.pending_action, "{reason}");
+                assert!(gtt_issue(&app).contains(reason), "{}", gtt_issue(&app));
+            }
+        }
+    }
+
+    #[test]
+    fn a_gtts_terms_name_everything_a_modify_overwrites() {
+        use crate::tui::ticket::gtt_terms;
+        let mut oco = oco_with_uneven_legs();
+        let base = gtt_terms(&oco);
+        assert_eq!(base.matches(" / ").count(), 1, "{base}");
+        oco.condition.trigger_values[1] += 1.0;
+        let moved = gtt_terms(&oco);
+        assert_ne!(moved, base);
+        oco.trigger_type = "trailing-two-leg".into();
+        oco.condition.trailing_points = vec![2.0];
+        assert_eq!(gtt_terms(&oco), format!("{moved}, trailing by 2"));
     }
 
     #[tokio::test]

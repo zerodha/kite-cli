@@ -223,6 +223,7 @@ mod render_tests {
                 "Enter a level to alert on.",
             )),
             uuid: None,
+            seen: None,
             status: kiteconnect::AlertStatus::Enabled,
             ato: false,
             was_ato: false,

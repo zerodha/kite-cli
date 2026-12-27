@@ -1,12 +1,14 @@
+use super::super::panes::gtt::gtt_edit_refusal;
 use super::super::panes::holdings::{holding_key, holding_sell_quantity};
 use super::super::panes::positions::position_key;
 use super::super::{App, Modal, PRODUCTS};
 use super::ticket_seed::known_order_type;
-use crate::tui::data;
+use crate::tui::data::{self, Holding};
 use crate::tui::form::{ControlIntent, FormIssue};
 use crate::tui::ticket::{
-    ClosingRow, GttSeed, PendingAction, SeenOrder, TicketIssue, TicketState, build_confirm,
-    gtt_default_trigger_percent, refresh_modify_quantity, require_above_fill,
+    ClosingRow, GttSeed, PendingAction, SeenOrder, TicketIssue, TicketKind, TicketState,
+    build_confirm, gtt_default_trigger_percent, gtt_terms, refresh_modify_quantity,
+    require_above_fill,
 };
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -47,6 +49,7 @@ impl App {
 
     fn check_ticket_source(&self, state: &mut TicketState) -> Result<(), TicketIssue> {
         self.check_modified_order(state)?;
+        self.check_modified_gtt(state)?;
         require_above_fill(state)?;
         self.check_closed_row(state)
     }
@@ -85,6 +88,47 @@ impl App {
         )))
     }
 
+    fn check_modified_gtt(&self, state: &mut TicketState) -> Result<(), TicketIssue> {
+        let (
+            TicketKind::Gtt {
+                modify: Some(target),
+            },
+            Some(gtts),
+        ) = (&mut state.kind, &self.gtts)
+        else {
+            return Ok(());
+        };
+        let Some(gtt) = gtts.iter().find(|gtt| gtt.id == target.id) else {
+            return Err(FormIssue::general(
+                "the GTT is not on your account now. Review again after the next refresh",
+            ));
+        };
+        if gtt.condition.exchange != state.exchange
+            || gtt.condition.tradingsymbol != state.tradingsymbol
+        {
+            return Err(FormIssue::general(format!(
+                "the GTT is for {}:{} now. Close this ticket and open it again",
+                gtt.condition.exchange, gtt.condition.tradingsymbol
+            )));
+        }
+        if gtt.status != "active" {
+            return Err(FormIssue::general(format!(
+                "the GTT is {} now, so it cannot be modified",
+                gtt.status
+            )));
+        }
+        if let Some(refusal) = gtt_edit_refusal(gtt) {
+            return Err(FormIssue::general(refusal));
+        }
+        let terms = gtt_terms(gtt);
+        if terms == target.seen {
+            return Ok(());
+        }
+        let issue = format!("the GTT is {terms} now. Check your entries and review again");
+        target.seen = terms;
+        Err(FormIssue::general(issue))
+    }
+
     fn check_closed_row(&self, state: &mut TicketState) -> Result<(), TicketIssue> {
         let side = state.side;
         let product = PRODUCTS[state.product];
@@ -105,13 +149,27 @@ impl App {
                     row.map_or(0, |row| row.quantity)
                 }),
             ),
-            ClosingRow::Holding { key, free, mtf } if matches!(product, "CNC" | "MTF") => {
-                let is_mtf = product == "MTF";
-                let now = self.holdings.as_ref().map(|holdings| {
+            ClosingRow::Holding {
+                key,
+                free,
+                pledged,
+                mtf,
+            } if matches!(product, "CNC" | "MTF") => {
+                let now = |quantity: fn(&Holding) -> i64| {
+                    let holdings = self.holdings.as_ref()?;
                     let row = holdings.iter().find(|row| holding_key(row) == *key);
-                    row.map_or(0, |row| holding_sell_quantity(row, is_mtf))
-                });
-                ("holding", if is_mtf { mtf } else { free }, now)
+                    Some(row.map_or(0, quantity))
+                };
+                let free_now = now(|row| holding_sell_quantity(row, false));
+                let pledged_now = now(|row| row.collateral_quantity);
+                if product == "MTF" {
+                    ("holding", mtf, now(|row| holding_sell_quantity(row, true)))
+                } else if free_now.is_some_and(|now| now != *free) {
+                    *pledged = pledged_now.unwrap_or(*pledged);
+                    ("holding", free, free_now)
+                } else {
+                    ("pledged part of the holding", pledged, pledged_now)
+                }
             }
             ClosingRow::Auction { number, quantity } => (
                 "auction holding",
@@ -720,6 +778,58 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_sell_of_pledged_shares_stops_when_they_are_gone() {
+        let held = |free, pledged| {
+            let mut row = holding("INFY", 1, 100.0, 110.0, 100.0, free);
+            row.collateral_quantity = pledged;
+            DataEvent::Holdings(Ok(vec![row]))
+        };
+        for key in ['s', 'g'] {
+            for (now, reason) in [
+                (held(0, 5), None),
+                (
+                    held(0, 2),
+                    Some("pledged part of the holding went from 5 to 2"),
+                ),
+                (held(5, 0), Some("the holding went from 0 to 5")),
+                (
+                    DataEvent::Holdings(Ok(Vec::new())),
+                    Some("pledged part of the holding went from 5 to 0"),
+                ),
+            ] {
+                let mut app = listed_app();
+                app.list_contracts_for_test(&[("NSE", "INFY", 1)]);
+                app.on_ws(kiteconnect::ticker::TickerEvent::Connected);
+                app.on_data(held(0, 5));
+                app.set_pane(PaneId::PortfolioHoldings);
+                app.on_key(char_key(key));
+                app.on_ws(kiteconnect::ticker::TickerEvent::Ticks(vec![ltp_tick(
+                    1, 110.0,
+                )]));
+                edit_ticket(&mut app, |state| {
+                    state.qty = "5".to_string();
+                    state.price = "100".to_string();
+                    if state.is_gtt() {
+                        state.trigger = "101".to_string();
+                    }
+                });
+                enter(&mut app);
+                assert!(
+                    matches!(app.modals.last(), Some(Modal::Confirm(_))),
+                    "{key}"
+                );
+                app.on_data(now);
+                enter(&mut app);
+                assert_eq!(app.pending_action, reason.is_none(), "{key} {reason:?}");
+                if let Some(reason) = reason {
+                    let issue = ticket_issue(&app).unwrap();
+                    assert!(issue.contains(reason), "{key}: {issue}");
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_modify_cannot_go_to_what_has_already_filled() {
         let order = |filled: f64| {
             let mut order = sample_order("OPEN");
@@ -978,6 +1088,25 @@ mod tests {
         enter(&mut app);
         assert!(!app.pending_action, "the older answer brought 10 back");
         assert!(ticket_issue(&app).unwrap().contains("from 10 to 0"));
+    }
+
+    #[tokio::test]
+    async fn an_order_changed_just_now_opens_only_after_a_refresh() {
+        let (mut app, mut order) = reviewed_modify();
+        enter(&mut app);
+        assert!(app.pending_action && app.modals.is_empty());
+        app.open_modify_ticket(&order);
+        assert!(app.modals.is_empty(), "the change is on its way");
+        app.on_data(DataEvent::OrderModified(Ok(order.order_id.clone())));
+        app.open_modify_ticket(&order);
+        assert!(app.modals.is_empty(), "the row is from before the change");
+        order.price = 101.0;
+        app.on_data(DataEvent::Refreshed {
+            asked_at: std::time::Instant::now(),
+            book: Box::new(DataEvent::Orders(Ok(vec![order.clone()]))),
+        });
+        app.open_modify_ticket(&order);
+        assert!(matches!(app.modals.last(), Some(Modal::Ticket(_))));
     }
 
     #[tokio::test]

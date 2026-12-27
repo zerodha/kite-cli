@@ -1,4 +1,5 @@
 use super::charts::now_epoch;
+use super::recent_writes::RecentWrites;
 use super::{App, InstrumentReload, marketwatch};
 use crate::tui::alerts;
 use crate::tui::bids;
@@ -163,7 +164,9 @@ impl App {
             alerts_gen: 0,
             alert_fetch_requests: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             alerts_applied: data::AlertListSequence::default(),
-            alert_status_pending: HashSet::new(),
+            alert_writes: RecentWrites::default(),
+            gtt_writes: RecentWrites::default(),
+            order_writes: RecentWrites::default(),
             toasts: VecDeque::new(),
             error_toasts: HashMap::new(),
             client,

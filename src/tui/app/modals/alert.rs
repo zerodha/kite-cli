@@ -73,6 +73,9 @@ pub struct AlertFormState {
 
     pub uuid: Option<String>,
 
+    /// The alert an edit started from.
+    pub seen: Option<Box<Alert>>,
+
     pub status: AlertStatus,
 
     pub ato: bool,
@@ -163,8 +166,11 @@ impl AlertFormState {
     pub fn fail(&mut self, issue: FormIssue<AlertFormFocus>) {
         if let Some(field) = issue.field {
             self.focus_field(field);
+            self.viewport.request_reveal();
+        } else {
+            // It is about the whole form, so it follows the last row.
+            self.viewport.scroll_to_end();
         }
-        self.viewport.request_reveal();
         self.issue = Some(issue);
     }
 
@@ -266,6 +272,7 @@ impl App {
             tick_size,
             issue: None,
             uuid: None,
+            seen: None,
             status: AlertStatus::Enabled,
 
             ato: false,
@@ -278,6 +285,9 @@ impl App {
     }
 
     pub(in crate::tui::app) fn open_alert_edit(&mut self, alert: &Alert) {
+        if self.alert_is_changing(alert) {
+            return;
+        }
         if alert.rhs_type != AlertRhsType::Constant.to_string() {
             self.toast(
                 ToastLevel::Info,
@@ -346,6 +356,7 @@ impl App {
             tick_size,
             issue: None,
             uuid: Some(alert.uuid.clone()),
+            seen: Some(Box::new(alert.clone())),
             status: alert.status,
             ato: crate::tui::data::alert_is_ato(alert),
             was_ato: crate::tui::data::alert_is_ato(alert),
@@ -487,6 +498,17 @@ impl App {
         &mut self,
         state: &mut AlertFormState,
     ) -> Result<(), FormIssue<AlertFormFocus>> {
+        let level = self.check_alert(state)?;
+        self.stage_alert_save(state, level)
+    }
+
+    /// The level to save, if the form can be saved as things are now. The price
+    /// and the alert on Kite can both change while the form or its review is open.
+    pub(super) fn check_alert(
+        &self,
+        state: &AlertFormState,
+    ) -> Result<f64, FormIssue<AlertFormFocus>> {
+        self.check_edited_alert(state)?;
         let level = state
             .level
             .trim()
@@ -506,7 +528,28 @@ impl App {
             &state.exchange,
         )
         .map_err(|message| FormIssue::at(AlertFormFocus::Level, message))?;
-        self.stage_alert_save(state, level)
+        Ok(level)
+    }
+
+    /// An edit sends the whole condition and status, and its basket changes
+    /// apply to the orders it started from.
+    fn check_edited_alert(&self, state: &AlertFormState) -> Result<(), FormIssue<AlertFormFocus>> {
+        let (Some(seen), Some(alerts)) = (&state.seen, &self.alerts) else {
+            return Ok(());
+        };
+        let Some(alert) = alerts.iter().find(|alert| alert.uuid == seen.uuid) else {
+            return Err(FormIssue::general(
+                "this alert is no longer on your account",
+            ));
+        };
+        if alerts::same_alert(seen, alert) {
+            return Ok(());
+        }
+        Err(FormIssue::general(format!(
+            "this alert changed on Kite: {}, {}. Close this form and edit it again",
+            crate::tui::data::alert_condition(alert),
+            alert.status
+        )))
     }
 
     pub(in crate::tui::app) fn select_alert(

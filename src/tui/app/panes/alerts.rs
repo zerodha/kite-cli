@@ -146,6 +146,15 @@ impl App {
             .display_row(display, |i| alerts.get(i).map(alert_key))
     }
 
+    /// Says so while the alert on screen is older than the last change to it.
+    pub(in crate::tui::app) fn alert_is_changing(&mut self, alert: &data::Alert) -> bool {
+        let changing = self.alert_writes.contains(&alert.uuid);
+        if changing {
+            self.toast_still_changing("alert");
+        }
+        changing
+    }
+
     /// Enabling an ATO alert arms live orders, so it shows them first.
     fn open_ato_enable_confirm(&mut self, alert: &data::Alert) {
         match ato_enable_confirm(alert) {
@@ -212,8 +221,7 @@ impl App {
                     KeyCode::Enter => self.open_alert_history(&alert),
                     KeyCode::Char('d') => self.open_alert_delete_confirm(&alert),
                     KeyCode::Char('r') => {
-                        if self.alert_status_pending.contains(&alert.uuid) {
-                            self.toast(ToastLevel::Info, "this alert is already being updated");
+                        if self.alert_is_changing(&alert) {
                             return;
                         }
                         let status = if data::alert_is_enabled(&alert) {
@@ -225,7 +233,7 @@ impl App {
                         {
                             self.open_ato_enable_confirm(&alert);
                         } else {
-                            self.alert_status_pending.insert(alert.uuid.clone());
+                            self.alert_writes.sent(alert.uuid.clone());
                             self.begin_write();
                             data::spawn_set_alert_status(
                                 self.client.clone(),
@@ -403,10 +411,10 @@ mod tests {
         app.set_alerts(vec![alert.clone()]);
 
         app.on_key(char_key('y'));
-        assert!(app.alert_status_pending.is_empty(), "sent unseen");
+        assert!(app.alert_writes.is_empty(), "sent unseen");
         assert!(screen(&app, W, H).contains("SELL 10 CNC"));
         app.on_key(char_key('y'));
-        assert!(app.alert_status_pending.contains(&alert.uuid));
+        assert!(app.alert_writes.contains(&alert.uuid));
         assert!(app.modals.is_empty());
     }
 

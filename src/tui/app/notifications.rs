@@ -38,6 +38,15 @@ pub struct Toast {
 }
 
 impl App {
+    /// The row can still show what it was before the user's last change, so
+    /// another change made from it would undo that one.
+    pub(super) fn toast_still_changing(&mut self, what: &str) {
+        self.toast(
+            ToastLevel::Info,
+            format!("your last change to this {what} is still loading; try again in a moment"),
+        );
+    }
+
     pub fn toast(&mut self, level: ToastLevel, text: impl Into<String>) {
         let unix = now_epoch();
         let failed = level == ToastLevel::Error;

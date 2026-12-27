@@ -24,6 +24,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite orders place` checks the exchange and the size of an iceberg order, as the TUI does: at least ₹1 lakh on NSE and BSE, or 5 lots of an F&O contract when you leave out `--iceberg-quantity`.
 - The TUI checks the ₹1 lakh minimum of an equity iceberg order before the first price arrives. It let a smaller order through to the review.
 - Pasting text that is not a valid number into a TUI number field no longer enters a different number. Pasting `10.00` into Quantity entered 1000; now the field stays as it was and a message says why.
+- `Down` on Price and Trigger of an order in a TUI alert's basket stops at `0.00`, as in the order ticket. It went on to `-0.05` and below.
 - Choosing `OCO` in a TUI GTT ticket keeps the trigger, limit and quantity you had, as the target or the stop loss, whichever side of the last price the trigger is on. Only the other leg is suggested, and going back to `single` brings back the leg you started with. A saved target was replaced by a suggested stop loss that kept the target's limit.
 - Going to `co` and back in the Variety field of a TUI ticket brings back the product, order type, trigger, validity and Autoslice you had. A `CNC` stop-loss sell came back as an `MIS` `LIMIT` order.
 - The TUI refuses an OCO whose stop loss and target are both above or both below the last price. It could review one with a saved target as its stop loss, if you chose `OCO` before the first price arrived.
@@ -35,6 +36,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The dry run of `kite alerts enable` shows the condition of an ATO alert and every order that enabling it arms, also with `--json`. It showed only the new status. As in the TUI, the command refuses to enable one with no orders, or with an order whose details Kite left out.
 - The option chain marks an ATM strike only when it has a price for the underlying. It marked the middle strike instead, so an MCX chain could show an ATM far from the price.
 - A candle you select in a TUI chart, with `h`, `l` or a click, stays selected as new candles open and after a reconnect. The selection moved to the next newer candle each time one opened.
+- The circuit limits in the TUI's Depth pane follow changes that the exchange makes during the day. They are read again every 5 minutes, after a reconnect, and with `r` on Depth or the watchlist. They kept the values from when the TUI started.
 - The TUI checks a new ATO alert against the live price again when you send it. If the condition became true during the review, the alert is not sent and its orders stay in the form.
 - The TUI shows the P&L of your mutual funds. Kite sends a P&L of 0 for every fund, so each one, and the total, showed `+0.00`. The TUI now works it out from the units, average and NAV, as `kite mf holdings` does.
 - The day P&L of a TUI holding without a previous close follows the live price. It stayed at the figure from the last refresh, so a holding that had fallen could still show a gain. Its day change percentage, and that of a fund without a previous NAV, now agrees with the total, also in `kite portfolio holdings`.
@@ -43,6 +45,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `kite market quote`, `kite market ohlc` and `kite stream ticks` show no change for an instrument without a previous close. They showed the whole price as a gain.
 - An instrument list download that is stopped with `Ctrl-C`, or by a crash, no longer leaves its partial file of up to 100 MB for good. The next download removes files left more than an hour ago, and `kite market cache clear` removes them all.
 - `kite upgrade` works on Windows and macOS when the binary's name is in another case, such as `Kite.exe`. It said that the installer would not replace it.
+- `kite` reads JSON files that start with a UTF-8 byte order mark, as Windows PowerShell saves them with `-Encoding utf8`. The flags for GTT, margin and `kite request` files called them invalid.
 - `kite portfolio positions` shows a dash for a total when Kite leaves out the P&L of a position in it. It counted that position as zero.
 - Moving the pointer over the TUI no longer redraws the screen when nothing changes. Each cell the pointer crossed drew a full frame; now only moves over a chart do.
 - Large quantities, prices and mutual fund amounts in the TUI no longer lose their minus sign or first digits in Positions, Holdings, MF, Auctions and Overview. A short position of 10,72,125 looked long, and a fund's loss of ₹12 lakh looked like a gain. Quantities and prices are shown in full, and MF amounts that don't fit are shortened, for example `-12.00L`.

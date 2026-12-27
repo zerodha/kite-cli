@@ -82,6 +82,21 @@ pub(in crate::tui::app) fn gtt_edit_refusal(gtt: &Gtt) -> Option<String> {
         ));
     }
 
+    // It holds one side too, and trails SELL triggers only.
+    let side = order.transaction_type.as_str();
+    if gtt.orders.iter().any(|leg| leg.transaction_type != side) {
+        return Some(format!(
+            "GTT {} buys with one leg and sells with the other, which the TUI cannot edit; modify it on Kite Web",
+            gtt.id
+        ));
+    }
+    if gtt.trigger_type.starts_with("trailing-") && side != "SELL" {
+        return Some(format!(
+            "GTT {} is a trailing {side} trigger, which the TUI cannot edit; modify it on Kite Web",
+            gtt.id
+        ));
+    }
+
     // The ticket writes LIMIT legs only, so another type would be lost.
     let leg = gtt.orders.iter().find(|leg| leg.order_type != "LIMIT")?;
     Some(format!(
@@ -281,11 +296,10 @@ impl App {
             && let Some(Modal::Ticket(state)) = self.modals.last_mut()
         {
             state.gtt_trailing = true;
-            state.trailing_points = gtt
-                .condition
-                .trailing_points
-                .first()
-                .map_or_else(|| "2.00".to_string(), |points| format!("{points:.2}"));
+            state.trailing_points = gtt.condition.trailing_points.first().map_or_else(
+                || "2.00".to_string(),
+                |points| tick_price(*points, state.tick_size),
+            );
         }
     }
 
@@ -564,6 +578,50 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn a_gtt_whose_side_the_ticket_cannot_keep_is_not_opened() {
+        for legs in [1, 2] {
+            let mut trailing = sell_gtt("NFO", &vec!["NRML"; legs]);
+            trailing.trigger_type = ["trailing-single", "trailing-two-leg"][legs - 1].into();
+            trailing.condition.trailing_points = vec![2.0];
+            for order in &mut trailing.orders {
+                order.transaction_type = "BUY".into();
+            }
+            let mut cases = vec![(trailing, "trailing BUY")];
+            if legs == 2 {
+                let mut mixed = sell_gtt("NFO", &["NRML"; 2]);
+                mixed.orders[1].transaction_type = "BUY".into();
+                cases.push((mixed, "buys with one leg"));
+            }
+            for (gtt, reason) in cases {
+                let mut app = test_app();
+                app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+                    "NFO", "NFO-FUT", "INFY", 1001,
+                )])));
+                app.open_gtt_modify(&gtt);
+                assert!(app.modals.is_empty(), "{reason}, {legs} legs");
+                let text = &app.toasts().back().unwrap().text;
+                assert!(text.contains(reason) && text.contains("Kite Web"), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_trailing_distance_below_a_paisa_is_kept() {
+        let mut app = test_app();
+        let mut contract = master_inst("CDS", "CDS-FUT", "INFY", 1001);
+        contract.tick_size = 0.0025;
+        app.instruments = Some(Arc::new(InstrumentStore::new(vec![contract])));
+        let mut gtt = sell_gtt("CDS", &["NRML"]);
+        gtt.trigger_type = "trailing-single".into();
+        gtt.condition.trailing_points = vec![0.0125];
+        app.open_gtt_modify(&gtt);
+        let Some(Modal::Ticket(state)) = app.modals.last() else {
+            panic!("expected modify ticket");
+        };
+        assert_eq!(state.trailing_points, "0.0125");
     }
 
     #[test]
@@ -857,10 +915,15 @@ mod tests {
         market.orders[0].order_type = "MARKET".into();
         let mut moved = saved.clone();
         moved.condition.exchange = "BSE".into();
+        let mut trailing = saved.clone();
+        trailing.trigger_type = "trailing-single".into();
+        trailing.condition.trailing_points = vec![2.0];
+        trailing.orders[0].transaction_type = "BUY".into();
         for (now, reason) in [
             (vec![moved], "is for BSE:INFY now"),
             (vec![fired], "triggered now"),
             (vec![market], "places a MARKET order"),
+            (vec![trailing], "trailing BUY"),
             (Vec::new(), "not on your account"),
         ] {
             let mut app = reviewed_gtt_modify(&saved);

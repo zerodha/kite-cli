@@ -364,7 +364,9 @@ mod tests {
     #[test]
     fn an_ato_alert_with_missing_orders_or_details_is_not_enabled() {
         type Edit = fn(&mut serde_json::Map<String, serde_json::Value>);
-        let edits: [Edit; 4] = [
+        let edits: [Edit; 6] = [
+            |order| drop(order.remove("validity")),
+            |order| drop(order.insert("validity".into(), "TTL".into())),
             |order| drop(order.remove("quantity")),
             |order| drop(order.remove("price")),
             |order| order.retain(|key, _| key == "transaction_type"),

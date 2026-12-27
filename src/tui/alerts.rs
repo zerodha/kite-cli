@@ -412,6 +412,7 @@ impl DraftItem {
             BasketItemParams::Authored(params) => {
                 let (price, trigger) = needed_prices(&params.order_type);
                 let complete = params.quantity > 0
+                    && (params.validity != "TTL" || params.validity_ttl > 0)
                     && (!price || params.price > 0.0)
                     && (!trigger || params.trigger_price > 0.0);
                 complete.then(|| self.summary())
@@ -419,8 +420,10 @@ impl DraftItem {
             BasketItemParams::Preserved(params) => {
                 let read = |key: &str| params.get(key).and_then(saved_value);
                 let (price, trigger) = needed_prices(&read("order_type")?);
+                let ttl = read("validity")? == "TTL";
                 let complete = ["transaction_type", "quantity", "product"]
                     .into_iter()
+                    .chain(ttl.then_some("validity_ttl"))
                     .chain(price.then_some("price"))
                     .chain(trigger.then_some("trigger_price"))
                     .all(|key| read(key).is_some());

@@ -1969,10 +1969,19 @@ fn alerts_writes_show_exact_dry_runs_and_send_exact_forms_only_when_confirmed() 
 #[test]
 fn enabling_an_ato_alert_shows_the_orders_it_arms() {
     let all: Value = serde_json::from_str(&fixture("alerts_get.json")).unwrap();
-    let ato = &all["data"][1];
+    let mut ato = all["data"][1].clone();
+    let items = ato["basket"]["items"].as_array_mut().unwrap();
+    let mut second = items[0].clone();
+    second["tradingsymbol"] = json!("SILVERBEES");
+    second["params"]["transaction_type"] = json!("SELL");
+    items.push(second);
+    let ato = &ato;
     let path = format!("/alerts/{ALERT_UUID}");
     let exe = Path::new(env!("CARGO_BIN_EXE_kite"));
-    let order = "NSE:GOLDBEES BUY 10000 CNC LIMIT 72.22 DAY";
+    let orders = [
+        "NSE:GOLDBEES BUY 10000 CNC LIMIT 72.22 DAY",
+        "NSE:SILVERBEES SELL 10000 CNC LIMIT 72.22 DAY",
+    ];
     let mut no_basket = ato.clone();
     no_basket.as_object_mut().unwrap().remove("basket");
     let mut no_quantity = ato.clone();
@@ -1996,13 +2005,19 @@ fn enabling_an_ato_alert_shows_the_orders_it_arms() {
         let dry = run(&["enable", ALERT_UUID], false);
         let text = String::from_utf8_lossy(&dry.stdout).into_owned();
         assert_eq!(dry.status.success(), complete, "{text}");
-        assert_eq!(text.contains(order), complete, "{text}");
+        for order in orders {
+            assert_eq!(text.contains(order), complete, "{text}");
+        }
         assert_eq!(text.contains("Last price <= 71.8"), complete, "{text}");
         let dry = run(&["enable", ALERT_UUID], true);
         assert_eq!(dry.status.success(), complete);
         if complete {
             let value: Value = serde_json::from_slice(&dry.stdout).unwrap();
-            assert_eq!(value["arms"]["orders"], json!([order]));
+            let condition = "NSE:GOLDBEES Last price <= 71.8";
+            assert_eq!(
+                value["arms"],
+                json!({"condition": condition, "orders": orders})
+            );
         }
         write.assert_calls(0);
 

@@ -151,7 +151,8 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
 pub(super) fn funds_title(app: &App) -> String {
     match (&app.funds, app.funds_failed, app.funds_read_at) {
         (Some(_), true, Some(at)) => {
-            format!("Funds | refresh failed, from {}", format::clock_ist(at))
+            // Short, as the badge for hidden panes covers the end of a pane's title.
+            format!("Funds | old, {}", format::clock_ist(at))
         }
         _ => "Funds".to_string(),
     }
@@ -178,6 +179,7 @@ mod render_tests {
     use super::{App, draw_funds};
     use crate::tui::data::DataEvent;
     use crate::tui::event::AppEvent;
+    use crate::tui::workspace::{PaneId, Preset};
 
     #[test]
     fn funds_modal_renders_liquid_and_equity_collateral_components() {
@@ -239,19 +241,18 @@ mod render_tests {
         let shown = text(&app);
         let time = crate::tui::format::clock_ist(1_798_000_000);
         assert!(
-            shown.contains(&format!("refresh failed, from {time}")),
+            shown.contains(&format!("Funds | old, {time}")),
             "{shown}"
         );
         assert!(shown.contains("Net"), "nothing moves down: {shown}");
         app.funds_scroll.set(usize::MAX);
-        for width in [44, 60] {
-            let area = ratatui::layout::Rect::new(0, 0, width, 8);
-            let pane = rendered_text(width, 8, |frame| {
-                super::super::draw_funds_pane(frame, area, &app, true);
-            });
-            assert!(pane.contains(&time), "scrolled down: {pane}");
+        app.set_workspace(Preset::Portfolio);
+        app.focus_pane_for_test(PaneId::PortfolioFunds);
+        for (width, height) in [(40, 20), (44, 30), (160, 50)] {
+            let screen = rendered_text(width, height, |frame| crate::tui::ui::draw(frame, &app));
+            assert!(screen.contains(&time), "{width}: {screen}");
         }
         app.on_event(funds());
-        assert!(!text(&app).contains("refresh failed"));
+        assert!(!text(&app).contains("| old"));
     }
 }

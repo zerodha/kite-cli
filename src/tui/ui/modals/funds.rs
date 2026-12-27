@@ -240,10 +240,7 @@ mod render_tests {
         app.on_event(failed());
         let shown = text(&app);
         let time = crate::tui::format::clock_ist(1_798_000_000);
-        assert!(
-            shown.contains(&format!("Funds | old, {time}")),
-            "{shown}"
-        );
+        assert!(shown.contains(&format!("Funds | old, {time}")), "{shown}");
         assert!(shown.contains("Net"), "nothing moves down: {shown}");
         app.funds_scroll.set(usize::MAX);
         app.set_workspace(Preset::Portfolio);

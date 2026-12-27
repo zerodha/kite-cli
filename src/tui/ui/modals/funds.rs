@@ -66,22 +66,15 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
 
     let mut lines: Vec<Line> = Vec::new();
 
-    let note = match (&app.funds, app.funds_failed) {
-        (Some(_), true) => Some(match app.funds_read_at {
-            Some(at) => format!("refresh failed, figures from {}", format::clock_ist(at)),
-            None => "refresh failed".to_string(),
-        }),
-        (None, true) => Some("funds did not load".to_string()),
-        (None, false) => Some("loading funds…".to_string()),
-        (Some(_), false) => None,
-    };
-    if let Some(note) = note {
-        let style = if app.funds_failed {
-            Style::default().fg(format::warning())
+    if app.funds.is_none() {
+        lines.push(if app.funds_failed {
+            Line::from(Span::styled(
+                "funds did not load",
+                Style::default().fg(format::warning()),
+            ))
         } else {
-            format::dim()
-        };
-        lines.push(Line::from(Span::styled(note, style)));
+            Line::from(Span::styled("loading funds…", format::dim()))
+        });
     }
 
     lines.push(header_row(
@@ -154,6 +147,16 @@ pub(super) fn funds_lines(app: &App) -> Vec<Line<'static>> {
     lines
 }
 
+/// The title says when the figures are old, as rows can scroll out of view.
+pub(super) fn funds_title(app: &App) -> String {
+    match (&app.funds, app.funds_failed, app.funds_read_at) {
+        (Some(_), true, Some(at)) => {
+            format!("Funds | refresh failed, from {}", format::clock_ist(at))
+        }
+        _ => "Funds".to_string(),
+    }
+}
+
 pub(super) fn draw_funds(frame: &mut Frame, app: &App) {
     let lines = funds_lines(app);
     let box_width: u16 = FUNDS_LABEL_W + FUNDS_VAL_W + 2 + FUNDS_VAL_W + 2;
@@ -163,7 +166,7 @@ pub(super) fn draw_funds(frame: &mut Frame, app: &App) {
         frame,
         app,
         area,
-        " Funds ".to_string(),
+        format!(" {} ", funds_title(app)),
         Style::default().fg(format::accent()),
     );
     frame.render_widget(Paragraph::new(lines), inner);
@@ -219,7 +222,7 @@ mod render_tests {
     #[test]
     fn a_failed_refresh_says_how_old_the_funds_are() {
         let mut app = test_app();
-        let text = |app: &App| rendered_text(100, 30, |frame| draw_funds(frame, app));
+        let text = |app: &App| rendered_text(100, 24, |frame| draw_funds(frame, app));
         let failed = || AppEvent::Data(DataEvent::Margins(Err("timed out".into())));
         assert!(text(&app).contains("loading funds"));
         app.on_event(failed());
@@ -236,9 +239,18 @@ mod render_tests {
         let shown = text(&app);
         let time = crate::tui::format::clock_ist(1_798_000_000);
         assert!(
-            shown.contains(&format!("refresh failed, figures from {time}")),
+            shown.contains(&format!("refresh failed, from {time}")),
             "{shown}"
         );
+        assert!(shown.contains("Net"), "nothing moves down: {shown}");
+        app.funds_scroll.set(usize::MAX);
+        for width in [44, 60] {
+            let area = ratatui::layout::Rect::new(0, 0, width, 8);
+            let pane = rendered_text(width, 8, |frame| {
+                super::super::draw_funds_pane(frame, area, &app, true);
+            });
+            assert!(pane.contains(&time), "scrolled down: {pane}");
+        }
         app.on_event(funds());
         assert!(!text(&app).contains("refresh failed"));
     }

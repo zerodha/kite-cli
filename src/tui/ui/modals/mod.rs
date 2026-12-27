@@ -28,7 +28,7 @@ pub(super) use conversion::conversion_footer;
 use conversion::draw_position_convert;
 use events::draw_event_log;
 pub(super) use events::event_log_footer;
-use funds::{draw_funds, funds_lines};
+use funds::{draw_funds, funds_lines, funds_title};
 pub(super) use layout::{modal_block, wrapped_rows};
 pub(super) use note_editor::note_editor_footer;
 use notes::draw_notes;
@@ -84,7 +84,7 @@ const CANCEL: forms::FormAction = forms::FormAction {
 const TOO_SMALL: &str = "Esc closes without sending.";
 
 pub(super) fn draw_funds_pane(frame: &mut Frame, area: Rect, app: &App, focused: bool) {
-    let block = super::focus_panel("Funds", focused);
+    let block = super::focus_panel(&funds_title(app), focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.is_empty() {

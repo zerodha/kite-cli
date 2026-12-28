@@ -51,27 +51,43 @@ fn watchlist_title(watch: marketwatch::Watch<'_, '_>) -> String {
     title
 }
 
-fn watch_unavailable_state<'a>(watch: marketwatch::Watch<'a, '_>) -> Option<WatchState<'a>> {
+/// Why there are no rows to show, or `None` once the watchlist has loaded.
+pub(in crate::tui::ui) fn watch_problem<'a>(
+    watch: marketwatch::Watch<'a, '_>,
+    rows: &[WatchItem],
+) -> Option<WatchState<'a>> {
     use crate::tui::marketwatch::Unavailable;
-    let state = match watch.unavailable()? {
+    let loading = WatchState {
+        tone: ui::MessageTone::Normal,
+        headline: "Loading marketwatch...",
+        detail: None,
+        hint: None,
+    };
+    let failed = |err| WatchState {
+        tone: ui::MessageTone::Error,
+        headline: "Marketwatch unavailable",
+        detail: Some(err),
+        hint: Some("r Retry"),
+    };
+    let Some(unavailable) = watch.unavailable() else {
+        if !rows.is_empty() {
+            return None;
+        }
+        return if watch.detail().is_loading() || watch.is_refreshing() {
+            Some(loading)
+        } else {
+            watch.error().map(failed)
+        };
+    };
+    let state = match unavailable {
         Unavailable::NeedsLogin => WatchState {
             tone: ui::MessageTone::Error,
             headline: "Log in again to load your marketwatch",
             detail: Some("This session predates the marketwatch support."),
             hint: None,
         },
-        Unavailable::Loading => WatchState {
-            tone: ui::MessageTone::Normal,
-            headline: "Loading marketwatch...",
-            detail: None,
-            hint: None,
-        },
-        Unavailable::Failed => WatchState {
-            tone: ui::MessageTone::Error,
-            headline: "Marketwatch unavailable",
-            detail: Some(watch.error().unwrap_or("no response")),
-            hint: Some("r Retry"),
-        },
+        Unavailable::Loading => loading,
+        Unavailable::Failed => failed(watch.error().unwrap_or("no response")),
         Unavailable::Empty => WatchState {
             tone: ui::MessageTone::Normal,
             headline: "No watchlists",
@@ -82,11 +98,11 @@ fn watch_unavailable_state<'a>(watch: marketwatch::Watch<'a, '_>) -> Option<Watc
     Some(state)
 }
 
-struct WatchState<'a> {
-    tone: ui::MessageTone,
-    headline: &'static str,
+pub(in crate::tui::ui) struct WatchState<'a> {
+    pub(in crate::tui::ui) tone: ui::MessageTone,
+    pub(in crate::tui::ui) headline: &'static str,
     detail: Option<&'a str>,
-    hint: Option<&'static str>,
+    pub(in crate::tui::ui) hint: Option<&'static str>,
 }
 
 pub fn draw_watch_pane(
@@ -96,51 +112,30 @@ pub fn draw_watch_pane(
     input: &WatchInput<'_>,
     hits: &PaneHits<'_>,
 ) {
-    if let Some(state) = watch_unavailable_state(input.watch) {
-        state_body(
-            frame,
-            area,
-            ui::focus_panel("Watchlist", input.focused),
-            state.tone,
-            state.headline,
-            state.detail,
-            state.hint,
-        );
-    } else if input.rows.is_empty() {
-        let state = if input.watch.detail().is_loading() || input.watch.is_refreshing() {
-            WatchState {
-                tone: ui::MessageTone::Normal,
-                headline: "Loading marketwatch...",
-                detail: None,
-                hint: None,
-            }
-        } else if let Some(err) = input.watch.error() {
-            WatchState {
-                tone: ui::MessageTone::Error,
-                headline: "Marketwatch unavailable",
-                detail: Some(err),
-                hint: Some("r Retry"),
-            }
-        } else {
-            WatchState {
-                tone: ui::MessageTone::Normal,
-                headline: "Watchlist is empty",
-                detail: None,
-                hint: Some("/ Search and add instruments"),
-            }
-        };
-        state_body(
-            frame,
-            area,
-            ui::focus_panel(watchlist_title(input.watch), input.focused),
-            state.tone,
-            state.headline,
-            state.detail,
-            state.hint,
-        );
-    } else {
+    if !input.rows.is_empty() && input.watch.unavailable().is_none() {
         draw_watch_table(frame, area, app, input, hits);
+        return;
     }
+    let title = if input.watch.unavailable().is_some() {
+        "Watchlist".to_string()
+    } else {
+        watchlist_title(input.watch)
+    };
+    let state = watch_problem(input.watch, input.rows).unwrap_or(WatchState {
+        tone: ui::MessageTone::Normal,
+        headline: "Watchlist is empty",
+        detail: None,
+        hint: Some("/ Search and add instruments"),
+    });
+    state_body(
+        frame,
+        area,
+        ui::focus_panel(title, input.focused),
+        state.tone,
+        state.headline,
+        state.detail,
+        state.hint,
+    );
 }
 
 const WATCH_SYM_MIN: u16 = 12;

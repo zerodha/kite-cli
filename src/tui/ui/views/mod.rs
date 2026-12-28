@@ -44,6 +44,7 @@ use positions::draw_positions_pane;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 pub use watch::draw_watch_list;
+pub(in crate::tui::ui) use watch::watch_problem;
 pub use watch_detail::draw_depth_leaf;
 
 pub fn draw_orders_leaf(frame: &mut Frame, area: Rect, app: &App, pane: PaneId, focused: bool) {

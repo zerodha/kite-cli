@@ -359,10 +359,14 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
         PaneId::OverviewIndices => vec![
             flat_group(vec![
                 b("j / k", "scroll the index levels"),
-                b("r", "refresh"),
+                b("r", "refresh, and read the watchlist again"),
+                b(
+                    "Ctrl-K",
+                    "type the name of an index and press Enter to add it to the watchlist",
+                ),
                 b(
                     "source",
-                    "the index rows are the index instruments of the Watch workspace's open watchlist, not a separate feed, changing Trading's watch list does not change them",
+                    "the index rows are the index instruments of the watchlist open in Trading, not a separate feed; switching that list changes them",
                 ),
             ]),
             seam_group(),

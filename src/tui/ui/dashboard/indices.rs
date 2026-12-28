@@ -5,8 +5,10 @@ use crate::tui::app::App;
 use crate::tui::format;
 use crate::tui::ui;
 use crate::tui::ui::columns::{self, FitCol, col};
+use crate::tui::ui::views::watch_problem;
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -70,14 +72,38 @@ pub(in crate::tui::ui) fn index_lines(app: &App, width: u16) -> Vec<Line<'static
     }
 
     if lines.is_empty() {
-        let hint = if indices.is_empty() {
-            " add an index to your watchlist"
-        } else {
-            " waiting for index quotes…"
-        };
-        lines.push(Line::from(Span::styled(hint, format::dim())));
+        lines = empty_lines(app, indices.is_empty(), width);
     }
     lines
+}
+
+/// The rows come from the Trading watchlist, so this says what keeps an index
+/// from showing there, and how to add one from here.
+fn empty_lines(app: &App, no_index: bool, width: u16) -> Vec<Line<'static>> {
+    let (style, headline, hint) = if !no_index {
+        (format::dim(), "waiting for index quotes…", None)
+    } else if let Some(problem) = watch_problem(app.watch_view(), app.watch_items()) {
+        let style = match problem.tone {
+            ui::MessageTone::Normal => format::dim(),
+            ui::MessageTone::Error => Style::default().fg(format::error()),
+        };
+        (style, problem.headline, problem.hint)
+    } else {
+        (
+            format::dim(),
+            "No index in this watchlist",
+            Some("Ctrl-K, type a name, Enter to add"),
+        )
+    };
+    let text_width = usize::from(width.saturating_sub(1));
+    let row = |text: &str, style| {
+        ui::text::wrap_prose(text, text_width)
+            .into_iter()
+            .map(move |row| Line::from(Span::styled(format!(" {row}"), style)))
+    };
+    row(headline, style)
+        .chain(hint.into_iter().flat_map(|hint| row(hint, format::dim())))
+        .collect()
 }
 
 pub(in crate::tui::ui) fn render_index_panel(
@@ -136,5 +162,65 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn text(app: &crate::tui::app::App, width: u16) -> Vec<String> {
+        super::index_lines(app, width)
+            .iter()
+            .map(|line| {
+                line.spans
+                    .iter()
+                    .map(|span| span.content.as_ref())
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_watchlist_without_an_index_says_how_to_add_one_from_the_overview() {
+        use crate::tui::marketwatch::{State, WatchItem};
+        let mut app = test_app();
+        let hint = [
+            " No index in this watchlist",
+            " Ctrl-K, type a name, Enter to add",
+        ];
+        assert_eq!(text(&app, 40), hint, "an empty watchlist");
+        app.set_watch_for_test(State::test_loaded(vec![WatchItem {
+            exchange: "NSE".into(),
+            tradingsymbol: "INFY".into(),
+            instrument_token: 408_065,
+            segment: "NSE".into(),
+            ..WatchItem::default()
+        }]));
+        assert_eq!(text(&app, 40), hint, "a watchlist of stocks");
+        for width in 10..=40u16 {
+            assert!(
+                text(&app, width)
+                    .iter()
+                    .all(|row| row.chars().count() <= usize::from(width)),
+                "width {width}: {:?}",
+                text(&app, width)
+            );
+        }
+    }
+
+    #[test]
+    fn a_watchlist_that_did_not_load_is_not_one_without_an_index() {
+        use crate::tui::marketwatch::State;
+        let mut app = test_app();
+        let mut watch = State::remote(None, String::new(), None);
+        watch.test_set_reachable();
+        app.set_watch_for_test(watch);
+        assert_eq!(text(&app, 40), [" Loading marketwatch..."]);
+
+        app.watch.set_catalog(Err("offline".to_string()));
+        assert_eq!(text(&app, 40), [" Marketwatch unavailable", " r Retry"]);
+
+        app.watch
+            .set_catalog(Ok(crate::tui::marketwatch::Catalog::default()));
+        assert_eq!(
+            text(&app, 40),
+            [" No watchlists", " : wl <name> Create a watchlist"]
+        );
     }
 }

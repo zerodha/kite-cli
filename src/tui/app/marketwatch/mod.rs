@@ -273,6 +273,29 @@ mod marketwatch_tests {
     }
 
     #[tokio::test]
+    async fn refresh_on_the_indices_panel_reads_the_watchlist_it_shows() {
+        let server = MockServer::start();
+        let catalog = server.mock(|when, then| {
+            when.method(GET).path("/api/marketwatch");
+            then.status(200)
+                .body(json!({"status": "success", "data": catalog_body()}).to_string());
+        });
+        let (mut app, mut events_rx) = watch_app(&server);
+        app.set_pane(PaneId::OverviewIndices);
+        app.on_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE));
+        let reply = settle_until(&mut app, &mut events_rx, |event| {
+            matches!(
+                event,
+                AppEvent::Data(DataEvent::Marketwatch(Event::Catalog { .. }))
+            )
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(5), reply)
+            .await
+            .expect("the watchlist is read again");
+        catalog.assert();
+    }
+
+    #[tokio::test]
     async fn a_failed_first_read_offers_a_retry_instead_of_an_empty_list() {
         let server = MockServer::start();
         let retry = server.mock(|when, then| {

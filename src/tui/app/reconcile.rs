@@ -230,6 +230,18 @@ impl App {
         self.bids_pane.reconcile(&keys);
     }
 
+    fn reload_watchlist(&mut self) {
+        self.reload_catalog();
+        if !self.reload_watch_detail()
+            && let Some(pending) = self.watch.pending()
+        {
+            self.toast(
+                ToastLevel::Info,
+                format!("still {pending}, the rows re-read when it lands"),
+            );
+        }
+    }
+
     pub(in crate::tui::app) fn refresh_active(&mut self) {
         let client = self.client.clone();
         let tx = self.events_tx.clone();
@@ -237,16 +249,7 @@ impl App {
         match self.focused_pane() {
             PaneId::TradingWatch => {
                 self.refresh_circuits();
-                self.reload_catalog();
-
-                if !self.reload_watch_detail()
-                    && let Some(pending) = self.watch.pending()
-                {
-                    self.toast(
-                        ToastLevel::Info,
-                        format!("still {pending}, the rows re-read when it lands"),
-                    );
-                }
+                self.reload_watchlist();
             }
 
             PaneId::OverviewPositions
@@ -258,6 +261,9 @@ impl App {
                 data::spawn_refresh_orders(client.clone(), tx.clone());
 
                 self.refresh_movers();
+                if self.focused_pane() == PaneId::OverviewIndices {
+                    self.reload_watchlist();
+                }
             }
             PaneId::PortfolioPositions => {
                 data::spawn_refresh_positions(client.clone(), tx.clone());

@@ -213,7 +213,6 @@ mod tests {
         let mut app = app_after_a_failed_order();
         app.on_event(AppEvent::Data(DataEvent::OrderPlaced(Ok(OrderReply {
             order_id: "1".into(),
-            switched_to_amo: false,
             slice_problems: None,
         }))));
         assert_eq!(shown(&app), Some("order placed: 1"));

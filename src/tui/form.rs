@@ -2,6 +2,8 @@ use crate::tui::app::{AlertFormFocus, AtoItemFocus};
 use crate::tui::ticket::{ConversionField, TicketField};
 use crossterm::event::KeyEvent;
 use std::cell::Cell;
+use std::time::Duration;
+use tokio::time::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormIssue<F> {
@@ -25,6 +27,15 @@ impl<F> FormIssue<F> {
     }
 }
 
+/// How long a form that opened by itself is on screen before it takes a confirmation.
+const TIME_TO_NOTICE: Duration = Duration::from_secs(1);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CameUp {
+    Undrawn,
+    At(Instant),
+}
+
 #[derive(Debug, Default)]
 pub struct FormViewport {
     scroll: Cell<u16>,
@@ -32,6 +43,8 @@ pub struct FormViewport {
     content: Cell<u16>,
     reveal: Cell<bool>,
     drawn: Cell<bool>,
+    /// For a form that opened by itself: when it was first drawn.
+    came_up: Cell<Option<CameUp>>,
     unread: Cell<bool>,
     confirm: Cell<Option<(KeyEvent, u64)>>,
 }
@@ -41,6 +54,24 @@ impl FormViewport {
         self.drawn.set(drawn);
         if drawn {
             self.unread.set(false);
+            if self.came_up.get() == Some(CameUp::Undrawn) {
+                self.came_up.set(Some(CameUp::At(Instant::now())));
+            }
+        }
+    }
+
+    /// Marks a form that no key or click of the user opened.
+    pub fn opened_by_itself(&self) {
+        self.came_up.set(Some(CameUp::Undrawn));
+    }
+
+    /// Whether the form came up so recently that a press was likely meant for the
+    /// screen before it.
+    pub fn just_came_up(&self) -> bool {
+        match self.came_up.get() {
+            None => false,
+            Some(CameUp::Undrawn) => true,
+            Some(CameUp::At(drawn)) => drawn.elapsed() < TIME_TO_NOTICE,
         }
     }
 

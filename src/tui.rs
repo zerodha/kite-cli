@@ -722,7 +722,6 @@ mod tests {
         for event in [
             DataEvent::OrderPlaced(Ok(OrderReply {
                 order_id: "151220000000000".into(),
-                switched_to_amo: false,
                 slice_problems: None,
             })),
             DataEvent::Orders(Err("offline".into())),

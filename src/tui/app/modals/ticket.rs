@@ -6,8 +6,8 @@ use super::ticket_seed::known_order_type;
 use crate::tui::data::{self, Holding};
 use crate::tui::form::{ControlIntent, FormIssue};
 use crate::tui::ticket::{
-    ClosingRow, GttSeed, PendingAction, SeenOrder, TicketIssue, TicketKind, TicketState,
-    build_confirm, gtt_default_trigger_percent, gtt_terms, refresh_modify_quantity,
+    ClosingRow, GttSeed, PendingAction, SeenOrder, TicketIssue, TicketKind, TicketReview,
+    TicketState, build_confirm_as, gtt_default_trigger_percent, gtt_terms, refresh_modify_quantity,
     require_above_fill,
 };
 use crossterm::event::{KeyCode, KeyEvent};
@@ -211,41 +211,46 @@ impl App {
         }
     }
 
+    /// Opens the review of a ticket on top of it, or says in the ticket why not.
+    pub(in crate::tui::app) fn review_ticket(
+        &mut self,
+        mut state: Box<TicketState>,
+        review: TicketReview,
+    ) {
+        if (state.is_gtt() && self.auth_expired()) || !self.ticket_source_unchanged(&mut state) {
+            self.modals.push(Modal::Ticket(state));
+            return;
+        }
+        let ltp = self.ticket_ltp(&state);
+        self.preview_seq = self.preview_seq.wrapping_add(1);
+        let seq = self.preview_seq;
+        match build_confirm_as(&state, ltp, seq, review) {
+            Ok(confirm) => {
+                state.issue = None;
+                if let Some(request) = confirm.preview_request.clone() {
+                    data::spawn_margin_preview(
+                        self.client.clone(),
+                        self.events_tx.clone(),
+                        seq,
+                        request,
+                    );
+                }
+                self.modals.push(Modal::Ticket(state));
+                self.modals.push(Modal::Confirm(Box::new(confirm)));
+            }
+            Err(issue) => {
+                state.show_issue(issue);
+                self.modals.push(Modal::Ticket(state));
+            }
+        }
+    }
+
     pub(in crate::tui::app) fn key_ticket(&mut self, key: KeyEvent, mut state: Box<TicketState>) {
         match key.code {
             KeyCode::Esc => return,
             _ if state.viewport.unread() => {}
             KeyCode::Enter => {
-                if state.is_gtt() && self.auth_expired() {
-                    self.modals.push(Modal::Ticket(state));
-                    return;
-                }
-                if !self.ticket_source_unchanged(&mut state) {
-                    self.modals.push(Modal::Ticket(state));
-                    return;
-                }
-                let ltp = self.ticket_ltp(&state);
-                self.preview_seq = self.preview_seq.wrapping_add(1);
-                let seq = self.preview_seq;
-                match build_confirm(&state, ltp, seq) {
-                    Ok(confirm) => {
-                        state.issue = None;
-                        if let Some(request) = confirm.preview_request.clone() {
-                            data::spawn_margin_preview(
-                                self.client.clone(),
-                                self.events_tx.clone(),
-                                seq,
-                                request,
-                            );
-                        }
-                        self.modals.push(Modal::Ticket(state));
-                        self.modals.push(Modal::Confirm(Box::new(confirm)));
-                    }
-                    Err(issue) => {
-                        state.show_issue(issue);
-                        self.modals.push(Modal::Ticket(state));
-                    }
-                }
+                self.review_ticket(state, TicketReview::AsSet);
                 return;
             }
 

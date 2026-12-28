@@ -357,6 +357,8 @@ pub struct App {
     toast_source: notifications::ToastSource,
 
     preview_seq: u64,
+    /// The ticket of the new order that Kite has not answered yet.
+    placed_ticket: Option<Box<crate::tui::ticket::TicketState>>,
 
     alert_request_seq: u64,
 

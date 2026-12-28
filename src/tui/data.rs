@@ -6,6 +6,7 @@ use crate::tui::event::AppEvent;
 use crate::tui::instruments::{self, InstrumentStore};
 use crate::tui::marketwatch;
 use crate::tui::settings::PollIntervals;
+use crate::tui::ticket::SWITCH_TO_AMO;
 use kiteconnect::error::api_error_has_hint;
 use kiteconnect::{
     AlertParams, AlertRhsType, AlertStatus, AlertType, GttParams, KiteConnect, OrderParams,
@@ -173,7 +174,6 @@ impl<K: std::fmt::Display> BatchResult<K> {
 pub struct OrderReply {
     pub order_id: String,
     /// Kite was given the order as AMO after it asked for one, not as reviewed.
-    pub switched_to_amo: bool,
     /// Autoslice slices that failed or could not be read, as the CLI words them.
     pub slice_problems: Option<String>,
 }
@@ -236,6 +236,8 @@ pub enum DataEvent {
     Movers(Result<Box<Movers>, String>),
     Instruments(Result<Arc<InstrumentStore>, String>),
     OrderPlaced(Result<OrderReply, String>),
+    /// Kite did not take a regular order, and says that it would take an AMO.
+    AmoNeeded,
     OrderModified(Result<String, String>),
     PositionConverted(Result<(), String>),
     HoldingsAuthorised(Result<String, String>),
@@ -299,6 +301,7 @@ impl DataEvent {
         matches!(
             self,
             Self::OrderPlaced(_)
+                | Self::AmoNeeded
                 | Self::OrderModified(_)
                 | Self::OrdersCancelled(_)
                 | Self::PositionConverted(_)
@@ -871,26 +874,6 @@ where
     })
 }
 
-/// Kite's reply, and whether the order was sent again as AMO.
-async fn place_with_amo_fallback(
-    client: &KiteConnect,
-    variety: Variety,
-    params: OrderParams,
-) -> kiteconnect::Result<(Value, bool)> {
-    match client.place_order(variety, params.clone()).raw().await {
-        Err(err)
-            if variety == Variety::Regular && api_error_has_hint(&err, 400, "switch_to_amo") =>
-        {
-            client
-                .place_order(Variety::Amo, params.tag("switch_to_amo"))
-                .raw()
-                .await
-                .map(|value| (value, true))
-        }
-        result => result.map(|value| (value, false)),
-    }
-}
-
 pub fn spawn_place_order(
     client: KiteConnect,
     tx: mpsc::Sender<AppEvent>,
@@ -898,16 +881,21 @@ pub fn spawn_place_order(
     params: OrderParams,
 ) {
     tokio::spawn(async move {
-        let result = place_with_amo_fallback(&client, variety, params)
-            .await
-            .map_err(api_write_err)
-            .map(|(value, switched_to_amo)| OrderReply {
-                order_id: response_id(&value, "order_id").unwrap_or_else(|| "unknown".to_string()),
-                switched_to_amo,
-                slice_problems: crate::app::render::slice_problems(&value),
-            });
-        send(&tx, DataEvent::OrderPlaced(result)).await;
+        send(&tx, place_order(&client, variety, params).await).await;
     });
+}
+
+async fn place_order(client: &KiteConnect, variety: Variety, params: OrderParams) -> DataEvent {
+    match client.place_order(variety, params).raw().await {
+        Err(err) if variety == Variety::Regular && api_error_has_hint(&err, 400, SWITCH_TO_AMO) => {
+            DataEvent::AmoNeeded
+        }
+        Err(err) => DataEvent::OrderPlaced(Err(api_write_err(err))),
+        Ok(value) => DataEvent::OrderPlaced(Ok(OrderReply {
+            order_id: response_id(&value, "order_id").unwrap_or_else(|| "unknown".to_string()),
+            slice_problems: crate::app::render::slice_problems(&value),
+        })),
+    }
 }
 
 pub fn spawn_modify_order(
@@ -972,8 +960,8 @@ mod tests {
     use super::test_models::{alerts_get_fixture, alerts_history_fixture, gtt_params};
     use super::{
         Alert, AlertTrigger, Arc, AtomicU64, DataEvent, Duration, KiteConnect, MfHolding,
-        PollIntervals, api_err, api_write_err, fund_display_name, mf_totals,
-        place_with_amo_fallback, spawn_pollers,
+        PollIntervals, api_err, api_write_err, fund_display_name, mf_totals, place_order,
+        spawn_pollers,
     };
     use crate::tui::event::AppEvent;
     use httpmock::Method::{DELETE, GET, POST, PUT};
@@ -1894,7 +1882,6 @@ mod tests {
                     reply,
                     super::OrderReply {
                         order_id: expected.to_string(),
-                        switched_to_amo: false,
                         slice_problems: None,
                     },
                     "{data}"
@@ -2078,125 +2065,39 @@ mod tests {
         }
     }
 
-    const SWITCH_TO_AMO: &str = r#"{"status":"error","data":{"hints":["switch_to_amo"]},"error_type":"InputException","message":"convert"}"#;
+    const AMO_ONLY: &str = r#"{"status":"error","data":{"hints":["switch_to_amo"]},"error_type":"InputException","message":"convert"}"#;
 
-    #[tokio::test]
-    async fn regular_order_switches_to_amo_once_and_keeps_its_fields() {
-        let server = MockServer::start();
-        let regular = server.mock(|when, then| {
-            when.method(POST)
-                .path("/orders/regular")
-                .header("authorization", "token key:token")
-                .body_includes("exchange=NSE")
-                .body_includes("quantity=1");
-            then.status(400)
-                .header("content-type", "application/json")
-                .body(SWITCH_TO_AMO);
-        });
-        let amo = server.mock(|when, then| {
-            when.method(POST)
-                .path("/orders/amo")
-                .header("authorization", "token key:token")
-                .body_includes("exchange=NSE")
-                .body_includes("quantity=1")
-                .body_includes("tag=switch_to_amo");
-            then.status(200)
-                .header("content-type", "application/json")
-                .body(r#"{"status":"success","data":{"order_id":"amo-1"}}"#);
-        });
-
-        let (order, switched_to_amo) = place_with_amo_fallback(
-            &connect_client(&server),
-            Variety::Regular,
-            OrderParams::new()
-                .exchange(kiteconnect::Exchange::Nse)
-                .quantity(1),
-        )
-        .await
-        .expect("converted order");
-
-        assert_eq!(order["order_id"], "amo-1");
-        assert!(switched_to_amo);
-        regular.assert_calls(1);
-        amo.assert_calls(1);
-    }
-
-    #[tokio::test]
-    async fn an_amo_retry_reports_failed_autoslice_slices_too() {
-        let server = MockServer::start_async().await;
-        let regular = server.mock(|when, then| {
-            when.method(POST)
-                .path("/orders/regular")
-                .form_urlencoded_tuple("autoslice", "true");
-            then.status(400)
-                .header("content-type", "application/json")
-                .body(SWITCH_TO_AMO);
-        });
-        let amo = server.mock(|when, then| {
-            when.method(POST)
-                .path("/orders/amo")
-                .form_urlencoded_tuple("autoslice", "true")
-                .body_includes("tag=switch_to_amo");
-            then.status(200)
-                .header("content-type", "application/json")
-                .body(include_str!("../../mock_responses/autoslice_response.json"));
-        });
-        let (tx, mut rx) = mpsc::channel(1);
-
-        super::spawn_place_order(
-            connect_client(&server),
-            tx,
-            Variety::Regular,
-            OrderParams::new().autoslice(true),
-        );
-
-        match next_event(&mut rx).await {
-            DataEvent::OrderPlaced(Ok(reply)) => assert_eq!(
-                reply,
-                super::OrderReply {
-                    order_id: "1914227164488687616".to_string(),
-                    switched_to_amo: true,
-                    slice_problems: Some(
-                        "1 of 5 slices failed; Slice 4 failed: Insufficient funds. Required margin is 228365.92 but available margin is 228358.50. (MarginException)"
-                            .to_string()
-                    ),
-                }
-            ),
+    /// What came of an order that did not go through.
+    async fn refusal(client: &KiteConnect, variety: Variety) -> String {
+        match place_order(client, variety, OrderParams::new()).await {
+            DataEvent::OrderPlaced(Err(message)) => message,
             other => panic!("unexpected {other:?}"),
         }
-        regular.assert_calls(1);
-        amo.assert_calls(1);
     }
 
     #[tokio::test]
-    async fn amo_retry_failure_is_returned() {
-        let server = MockServer::start();
+    async fn a_regular_order_is_never_sent_as_amo_by_itself() {
+        let server = MockServer::start_async().await;
         let regular = server.mock(|when, then| {
             when.method(POST).path("/orders/regular");
             then.status(400)
                 .header("content-type", "application/json")
-                .body(SWITCH_TO_AMO);
+                .body(AMO_ONLY);
         });
         let amo = server.mock(|when, then| {
             when.method(POST).path("/orders/amo");
-            then.status(400)
-                .header("content-type", "application/json")
-                .body(
-                    r#"{"status":"error","error_type":"InputException","message":"amo window closed"}"#,
-                );
+            then.status(200);
         });
 
-        let err = place_with_amo_fallback(
+        let event = place_order(
             &connect_client(&server),
             Variety::Regular,
             OrderParams::new(),
         )
-        .await
-        .expect_err("a failed AMO retry must propagate");
-
-        assert!(err.to_string().contains("amo window closed"), "{err}");
+        .await;
+        assert!(matches!(event, DataEvent::AmoNeeded), "{event:?}");
         regular.assert_calls(1);
-        amo.assert_calls(1);
+        amo.assert_calls(0);
     }
 
     #[tokio::test]
@@ -2215,15 +2116,9 @@ mod tests {
                 .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
         });
 
-        let err = place_with_amo_fallback(
-            &connect_client(&server),
-            Variety::Regular,
-            OrderParams::new(),
-        )
-        .await
-        .expect_err("unrelated hint must reject");
+        let err = refusal(&connect_client(&server), Variety::Regular).await;
 
-        assert!(err.to_string().contains("reject me"));
+        assert!(err.contains("reject me"));
         regular.assert_calls(1);
         amo.assert_calls(0);
     }
@@ -2250,15 +2145,9 @@ mod tests {
                 .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
         });
 
-        let err = place_with_amo_fallback(
-            &connect_client(&server),
-            Variety::Regular,
-            OrderParams::new(),
-        )
-        .await
-        .expect_err("a redirect must be an error");
+        let err = refusal(&connect_client(&server), Variety::Regular).await;
 
-        assert!(crate::app::errors::write_outcome_unknown(&err), "{err:?}");
+        assert!(err.starts_with("outcome unknown"), "{err}");
         regular.assert_calls(1);
         followed.assert_calls(0);
         amo.assert_calls(0);
@@ -2283,11 +2172,9 @@ mod tests {
             .build()
             .unwrap();
 
-        let err = place_with_amo_fallback(&client, Variety::Regular, OrderParams::new())
-            .await
-            .expect_err("a timeout must propagate");
+        let err = refusal(&client, Variety::Regular).await;
 
-        assert!(matches!(err, Error::Transport(_)), "{err:?}");
+        assert!(err.starts_with("outcome unknown"), "{err}");
         regular.assert_calls(1);
         amo.assert_calls(0);
     }
@@ -2317,22 +2204,16 @@ mod tests {
                 .body(r#"{"status":"error","data":{"hints":["switch_to_amo"]},"error_type":"InputException","message":"reject amo"}"#);
         });
 
-        let err =
-            place_with_amo_fallback(&connect_client(&server), Variety::Amo, OrderParams::new())
-                .await
-                .expect_err("AMO rejection must propagate");
+        let err = refusal(&connect_client(&server), Variety::Amo).await;
 
-        assert!(err.to_string().contains("reject amo"));
+        assert!(err.contains("reject amo"));
         amo.assert_calls(1);
     }
 
     #[tokio::test]
     async fn amo_switch_requires_http_400_and_the_exact_hint() {
         const EXTRA_HINT: &str = r#"{"status":"error","data":{"hints":["switch_to_amo_extra"]},"error_type":"InputException","message":"convert"}"#;
-        for (status, body, hint) in [
-            (409, SWITCH_TO_AMO, "switch_to_amo"),
-            (400, EXTRA_HINT, "switch_to_amo_extra"),
-        ] {
+        for (status, body) in [(409, AMO_ONLY), (400, EXTRA_HINT)] {
             let server = MockServer::start();
             let regular = server.mock(|when, then| {
                 when.method(POST).path("/orders/regular");
@@ -2347,29 +2228,12 @@ mod tests {
                     .body(r#"{"status":"success","data":{"order_id":"unexpected"}}"#);
             });
 
-            let err = place_with_amo_fallback(
-                &connect_client(&server),
-                Variety::Regular,
-                OrderParams::new(),
-            )
-            .await
-            .expect_err("the original rejection must propagate");
+            let err = refusal(&connect_client(&server), Variety::Regular).await;
 
-            match &err {
-                Error::Api(ApiError {
-                    kind,
-                    message,
-                    status: http_status,
-                    data,
-                    ..
-                }) => {
-                    assert_eq!(kind.as_str(), "InputException");
-                    assert_eq!(message, "convert");
-                    assert_eq!(*http_status, status);
-                    assert_eq!(data, &Some(serde_json::json!({ "hints": [hint] })));
-                }
-                other => panic!("expected the original ApiError for HTTP {status}, got {other:?}"),
-            }
+            assert_eq!(
+                err,
+                format!("kite API error InputException (HTTP {status}): convert")
+            );
             regular.assert_calls(1);
             amo.assert_calls(0);
         }

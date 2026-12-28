@@ -95,7 +95,8 @@ impl App {
     }
 
     /// Whether a key, or a click on its button, confirms the review it was pressed
-    /// on. A held key never does, nor does a double-click.
+    /// on. A held key never does, nor does a double-click, nor a press right after the
+    /// review came up by itself.
     ///
     /// The second press of a key can be its first repeat. It waits for `REPEAT_GAP`,
     /// and counts if the key does not come again by then.
@@ -103,6 +104,7 @@ impl App {
         if key.kind == KeyEventKind::Repeat
             || self.confirm_presses.double_click.is_some()
             || !review.drawn()
+            || review.just_came_up()
         {
             return false;
         }

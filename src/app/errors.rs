@@ -1,5 +1,6 @@
 use kiteconnect::Error;
-use kiteconnect::error::ApiError;
+use kiteconnect::error::{ApiError, ErrorKind};
+use serde_json::Value;
 
 #[derive(Debug)]
 pub struct MissingSession;
@@ -22,6 +23,21 @@ impl std::fmt::Display for SignInRefused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("sign-in refused")
     }
+}
+
+/// The error in the body of an answer. Kite can send one with HTTP 200, also where
+/// it sends a file otherwise, and `Call::response` does not look at the body.
+#[must_use]
+pub fn error_in_body(body: &Value, http_status: u16) -> Option<ApiError> {
+    let text = |key: &str| body.get(key).and_then(Value::as_str);
+    (text("status") == Some("error")).then(|| {
+        ApiError::new(
+            ErrorKind::from(text("error_type").unwrap_or("Unknown")),
+            text("message").unwrap_or_default(),
+            http_status,
+            body.get("data").cloned(),
+        )
+    })
 }
 
 /// Whether signing in would fix this error.

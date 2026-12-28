@@ -1,3 +1,4 @@
+use crate::app::errors::error_in_body;
 use crate::app::output::Output;
 use crate::app::render;
 use crate::app::runtime::Runtime;
@@ -91,13 +92,22 @@ pub async fn handle(rt: &Runtime, command: MfCommands) -> Result<Output> {
 }
 
 async fn mf_instruments_csv(rt: &Runtime) -> Result<RawResponse> {
-    Ok(KiteConnect::builder("unused")
+    let client = KiteConnect::builder("unused")
         .user_agent(crate::app::http::user_agent())
         .header("X-Kite-App-UUID", rt.app_uuid()?)
-        .build()?
-        .mf_instruments()
-        .response()
-        .await?)
+        .build()?;
+    csv_response(&client).await
+}
+
+async fn csv_response(client: &KiteConnect) -> Result<RawResponse> {
+    let response = client.mf_instruments().response().await?;
+    if let Some(error) = serde_json::from_slice(response.body())
+        .ok()
+        .and_then(|body| error_in_body(&body, response.status()))
+    {
+        return Err(kiteconnect::Error::from(error).into());
+    }
+    Ok(response)
 }
 
 async fn instruments(rt: &Runtime, args: MfInstrumentDumpArgs) -> Result<Output> {
@@ -127,6 +137,35 @@ async fn instruments(rt: &Runtime, args: MfInstrumentDumpArgs) -> Result<Output>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use httpmock::prelude::*;
+
+    #[tokio::test]
+    async fn an_error_with_http_200_is_not_a_fund_list() {
+        for (body, message) in [
+            (
+                r#"{"status":"error","message":"Try again.","error_type":"GeneralException"}"#,
+                Some("kite API error GeneralException (HTTP 200): Try again."),
+            ),
+            ("tradingsymbol,name\nMOCK,Mock Fund\n", None),
+        ] {
+            let server = MockServer::start_async().await;
+            server
+                .mock_async(|when, then| {
+                    when.method(GET).path("/mf/instruments");
+                    then.status(200).body(body);
+                })
+                .await;
+            let client = KiteConnect::builder("test-key")
+                .base_url(server.base_url())
+                .build()
+                .unwrap();
+            let result = csv_response(&client).await;
+            assert_eq!(
+                result.err().map(|error| error.to_string()).as_deref(),
+                message
+            );
+        }
+    }
 
     #[test]
     fn instrument_tables_render_csv_with_mf_precision() {

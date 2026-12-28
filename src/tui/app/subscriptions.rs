@@ -18,7 +18,7 @@ impl App {
         }
         if let Some(holdings) = &self.holdings {
             for holding in holdings {
-                demands.want(Reserve::Visible, holding.instrument_token, StreamMode::Ltp);
+                demands.want(Reserve::Holding, holding.instrument_token, StreamMode::Ltp);
             }
         }
         if let Some(auctions) = &self.auctions {
@@ -103,10 +103,11 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::navigation::tests::stocked;
-    use super::super::test_support::test_app;
+    use super::super::test_support::{holding, test_app};
     use crate::tui::candles::SeriesKey;
     use crate::tui::data::ChartInterval;
-    use crate::tui::marketwatch::WatchItem;
+    use crate::tui::marketwatch::{State as WatchState, WatchItem};
+    use crate::tui::subscriptions::TOKEN_BUDGET;
     use crate::tui::workspace::{PaneId, Preset};
     use kiteconnect::ticker::Tick;
     use std::time::Instant;
@@ -183,5 +184,32 @@ mod tests {
             assert!(wanted.contains_key(&738_561), "{preset:?}");
             assert!(wanted.contains_key(&101), "{preset:?}");
         }
+    }
+
+    #[test]
+    fn more_holdings_than_the_budget_leave_room_for_every_other_pane() {
+        let mut app = stocked();
+        app.holdings = Some(
+            (0u32..4_000)
+                .map(|i| holding(&format!("H{i}"), 1_000_000 + i, 100.0, 110.0, 100.0, 1))
+                .collect(),
+        );
+        app.set_watch_for_test(WatchState::test_loaded(vec![WatchItem {
+            exchange: "NSE".into(),
+            tradingsymbol: "NIFTY 50".into(),
+            instrument_token: 256_265,
+            segment: "INDICES".into(),
+            ..WatchItem::default()
+        }]));
+        app.set_workspace(Preset::Overview);
+
+        let wanted = app.desired_subscriptions();
+        assert_eq!(wanted.len(), TOKEN_BUDGET, "holdings fill what is left");
+        assert_eq!(
+            wanted.get(&256_265),
+            Some(&crate::cli::StreamMode::Quote),
+            "the Indices panel needs its quote"
+        );
+        assert!(wanted.contains_key(&101), "positions keep their marks live");
     }
 }

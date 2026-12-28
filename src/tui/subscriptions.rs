@@ -8,10 +8,18 @@ pub enum Reserve {
     Target,
     Visible,
     Wing,
+    /// Last, as an account can hold more instruments than the budget. A holding
+    /// without a tick still shows the price that Kite polls with it.
+    Holding,
 }
 
 impl Reserve {
-    const ALL: [Reserve; 3] = [Reserve::Target, Reserve::Visible, Reserve::Wing];
+    const ALL: [Reserve; 4] = [
+        Reserve::Target,
+        Reserve::Visible,
+        Reserve::Wing,
+        Reserve::Holding,
+    ];
 }
 
 #[derive(Debug, Default, Clone)]

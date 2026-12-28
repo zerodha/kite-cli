@@ -141,6 +141,13 @@ impl App {
         }
     }
 
+    /// Tells the open review that the terminal has taken the latest frame.
+    pub(in crate::tui) fn frame_shown(&self) {
+        if let Some(review) = self.open_review() {
+            review.on_screen();
+        }
+    }
+
     /// Drops a press that waits to confirm, if something came after it that the
     /// press did not know about.
     pub(super) fn drop_waiting_confirm(&self) {

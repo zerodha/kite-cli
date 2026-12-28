@@ -855,7 +855,7 @@ async fn an_amo_is_sent_only_after_a_review_that_had_time_to_be_seen() {
     assert!(form.contains(&("tag".to_string(), "switch_to_amo".to_string())));
 
     // A press meant for the screen before the review.
-    for wait in [0, 100, 800] {
+    for wait in [0, 100, 1_800] {
         render(&app, 100, 30);
         tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
         app.on_key(char_key('y'));
@@ -877,7 +877,7 @@ async fn a_press_that_waits_behind_a_slow_frame_does_not_confirm_an_amo() {
         tokio::time::sleep(Duration::from_secs(3)).await;
         (app, drawn)
     };
-    for (after, sent) in [(50, false), (200, false), (900, false), (1_100, true)] {
+    for (after, sent) in [(50, false), (200, false), (1_900, false), (2_100, true)] {
         let at = |drawn| drawn + Duration::from_millis(after);
         for code in [KeyCode::Enter, KeyCode::Char('y')] {
             let (mut app, drawn) = seen().await;
@@ -902,17 +902,64 @@ async fn a_press_that_waits_behind_a_slow_frame_does_not_confirm_an_amo() {
 async fn an_amo_review_says_so_wherever_it_can_be_confirmed() {
     let app = amo_needed(|_| {});
     let mut confirmable = 0;
-    for width in [40, 60, 80, 120] {
+    for width in 4..=120 {
         for height in 8..=30 {
             let text = screen(&app, width, height);
             if open_review(&app).viewport.drawn() {
                 confirmable += 1;
-                assert!(text.contains("Place AMO"), "{width}x{height}\n{text}");
                 assert!(text.contains("Review AMO"), "{width}x{height}\n{text}");
+                assert!(
+                    width < 40 || text.contains("Place AMO"),
+                    "{width}x{height}\n{text}"
+                );
             }
         }
     }
     assert!(confirmable > 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_repeat_of_the_key_that_sent_the_order_does_not_confirm_the_amo() {
+    use std::time::Duration;
+    for delay in [500, 1_200, 1_900] {
+        let mut app = listed_app();
+        let (events_tx, mut events) = tokio::sync::mpsc::channel(64);
+        app.events_tx = events_tx;
+        open_and_review(&mut app, "NSE", "INFY", 1, |state| {
+            state.qty = "1".to_string();
+            state.price = "1500".to_string();
+        });
+        render(&app, 100, 30);
+        app.on_event(AppEvent::key(char_key('y')));
+        assert!(app.pending_action);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        app.on_event(AppEvent::Data(DataEvent::AmoNeeded));
+        render(&app, 100, 30);
+        tokio::time::sleep(Duration::from_millis(delay - 50)).await;
+        app.on_event(AppEvent::key(char_key('y')));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        while let Ok(event) = events.try_recv() {
+            app.on_event(event);
+        }
+        assert!(!app.pending_action, "sent by a repeat after {delay} ms");
+        assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
+    }
+}
+
+#[tokio::test]
+async fn an_order_refused_under_a_window_says_so_when_it_closes() {
+    let mut app = amo_needed(|app| app.on_key(char_key('?')));
+    assert_eq!(app.modals.len(), 1);
+    assert!(!screen(&app, 80, 24).contains("order not placed"));
+    app.toasts.back_mut().expect("a toast").at -= std::time::Duration::from_secs(6);
+    app.on_event(AppEvent::key(char_key_code(KeyCode::Esc)));
+    assert!(app.modals.is_empty());
+    let text = screen(&app, 80, 24);
+    assert!(text.contains("order not placed"), "{text}");
+
+    app.toasts.back_mut().expect("a toast").at -= std::time::Duration::from_secs(6);
+    app.on_event(AppEvent::key(char_key_code(KeyCode::Down)));
+    assert!(!screen(&app, 80, 24).contains("order not placed"));
 }
 
 #[tokio::test]
@@ -1003,7 +1050,7 @@ async fn kite_gets_the_amo_only_after_the_second_review() {
     amo.assert_calls_async(0).await;
 
     render(&app, 100, 30);
-    tokio::time::sleep(std::time::Duration::from_millis(1_050)).await;
+    tokio::time::sleep(std::time::Duration::from_millis(2_050)).await;
     app.on_key(char_key('y'));
     reply(&mut app).await;
     let toast = app.toasts().back().expect("a toast");

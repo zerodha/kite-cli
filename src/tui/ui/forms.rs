@@ -12,7 +12,8 @@ const MARKER_WIDTH: u16 = 2;
 pub const LABEL_WIDTH: u16 = 12;
 const GAP_WIDTH: u16 = 2;
 pub const CONTROL_COLUMN: u16 = MARKER_WIDTH + LABEL_WIDTH + GAP_WIDTH;
-const MIN_CONTENT_WIDTH: u16 = 4;
+/// Room for the start of a title, which says what a review does.
+const MIN_CONTENT_WIDTH: u16 = 16;
 pub const WELL_WIDTH: u16 = 16;
 const CHROME_ROWS: u16 = 7;
 const NARROW_WIDTH: u16 = 72;
@@ -939,8 +940,8 @@ mod tests {
         assert_eq!((layout.actions.height, layout.content), (1, 0));
         assert!(!layout.full(), "a zero-width body cannot hold the contract");
         assert!(!super::contract_fits(area(6, 24)));
-        assert!(super::contract_fits(area(10, 24)));
-        assert!(!super::contract_fits(area(9, 24)));
+        assert!(super::contract_fits(area(22, 24)));
+        assert!(!super::contract_fits(area(21, 24)));
     }
 
     #[test]

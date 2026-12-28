@@ -350,34 +350,41 @@ where
 {
     loop {
         terminal.draw(|frame| ui::draw(frame, app))?;
+        app.frame_shown();
 
-        let event = loop {
+        let mut event = loop {
             match events.recv().await {
                 Some(AppEvent::Mouse(mouse, _)) if app.is_idle_move(mouse) => {}
                 Some(event) => break event,
                 None => return Ok(SessionExit::Quit),
             }
         };
-        app.on_event(event);
-        while let Ok(event) = events.try_recv() {
+        loop {
             app.on_event(event);
-        }
-
-        if app.should_quit {
-            return Ok(SessionExit::Quit);
-        }
-        if app.should_logout {
-            return Ok(SessionExit::Logout);
-        }
-        if app.ws_fatal.as_deref() == Some(app::SESSION_EXPIRED) {
-            return Ok(SessionExit::Relogin);
-        }
-        match app.session_change {
-            Some(SessionChange::SignedOut) => return Ok(SessionExit::SignedOut),
-            Some(SessionChange::Replaced) => return Ok(SessionExit::Restart),
-            None => {}
+            // Before the next event, which could be a key that sends an order.
+            if let Some(exit) = session_exit(app) {
+                return Ok(exit);
+            }
+            let Ok(next) = events.try_recv() else { break };
+            event = next;
         }
     }
+}
+
+fn session_exit(app: &App) -> Option<SessionExit> {
+    if app.should_quit {
+        return Some(SessionExit::Quit);
+    }
+    if app.should_logout {
+        return Some(SessionExit::Logout);
+    }
+    if app.ws_fatal.as_deref() == Some(app::SESSION_EXPIRED) {
+        return Some(SessionExit::Relogin);
+    }
+    app.session_change.map(|change| match change {
+        SessionChange::SignedOut => SessionExit::SignedOut,
+        SessionChange::Replaced => SessionExit::Restart,
+    })
 }
 
 pub(crate) fn setup_terminal() -> Result<Terminal<ratatui::backend::CrosstermBackend<io::Stdout>>> {
@@ -575,9 +582,10 @@ mod tests {
     async fn a_relogin_teardown_saves_an_open_note_editor() {
         let (mut app, mut terminal, events_tx, mut events_rx, path) = session("relogin");
         type_into_a_new_note(&events_tx, "thesis for the swing");
-        app.ws_fatal = Some("access token expired".to_string());
         events_tx
-            .try_send(AppEvent::Timer)
+            .try_send(AppEvent::Data(data::DataEvent::Orders(Err(
+                "kite API error TokenException (HTTP 403): Invalid session".to_string(),
+            ))))
             .expect("channel has room");
 
         let exit = event_loop(&mut terminal, &mut app, &mut events_rx)
@@ -626,6 +634,69 @@ mod tests {
             .expect("loop ends cleanly");
         assert!(app.pending_action, "y on a drawn review sends it");
         assert!(app.modals.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_key_behind_the_end_of_the_session_sends_nothing() {
+        for (name, end) in [
+            ("quit", AppEvent::Shutdown),
+            ("replaced", AppEvent::Session(SessionChange::Replaced)),
+            ("signed-out", AppEvent::Session(SessionChange::SignedOut)),
+        ] {
+            let (mut app, mut terminal, events_tx, mut events_rx, _) = session(name);
+            app.list_contracts_for_test(&[("NSE", "INFY", 1)]);
+            app.open_ticket(Side::Buy, "NSE".into(), "INFY".into(), 1, 0, None);
+            let Some(Modal::Ticket(ticket)) = app.modals.last_mut() else {
+                panic!("a ticket opens");
+            };
+            ticket.qty = "10".to_string();
+            ticket.price = "100".to_string();
+            ticket.order_type = kiteconnect::OrderType::Limit;
+            app.on_event(AppEvent::key(KeyEvent::new(
+                KeyCode::Enter,
+                KeyModifiers::NONE,
+            )));
+            assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
+            events_tx.try_send(end).expect("channel has room");
+            key(&events_tx, KeyCode::Char('y'), KeyModifiers::NONE);
+
+            drive(&mut terminal, &mut app, &mut events_rx)
+                .await
+                .expect("loop ends cleanly");
+            assert!(!app.pending_action, "{name}: sent");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_amo_review_counts_its_time_from_when_the_terminal_has_the_frame() {
+        let (mut app, mut terminal, events_tx, mut events_rx, _) = session("amo-shown");
+        app.list_contracts_for_test(&[("NSE", "INFY", 1)]);
+        app.open_ticket(Side::Buy, "NSE".into(), "INFY".into(), 1, 0, None);
+        let Some(Modal::Ticket(ticket)) = app.modals.last_mut() else {
+            panic!("a ticket opens");
+        };
+        ticket.qty = "10".to_string();
+        ticket.price = "100".to_string();
+        ticket.order_type = kiteconnect::OrderType::Limit;
+        app.on_event(AppEvent::key(KeyEvent::new(
+            KeyCode::Enter,
+            KeyModifiers::NONE,
+        )));
+        let Some(Modal::Confirm(review)) = app.modals.last() else {
+            panic!("a review opens");
+        };
+        review.viewport.opened_by_itself();
+        // The frame is built, and the terminal takes 3 seconds to accept it.
+        terminal
+            .draw(|frame| ui::draw(frame, &app))
+            .expect("a frame");
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        key(&events_tx, KeyCode::Char('y'), KeyModifiers::NONE);
+        key(&events_tx, KeyCode::Char('c'), KeyModifiers::CONTROL);
+        drive(&mut terminal, &mut app, &mut events_rx)
+            .await
+            .expect("loop ends cleanly");
+        assert!(!app.pending_action);
     }
 
     /// Confirms a cancel of five orders and quits before the next frame. Gives

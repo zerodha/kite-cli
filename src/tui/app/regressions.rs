@@ -866,6 +866,55 @@ async fn an_amo_is_sent_only_after_a_review_that_had_time_to_be_seen() {
     assert!(app.pending_action);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_press_that_waits_behind_a_slow_frame_does_not_confirm_an_amo() {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    use std::time::Duration;
+    let seen = async || {
+        let app = amo_needed(|_| {});
+        render(&app, 100, 30);
+        let drawn = tokio::time::Instant::now();
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        (app, drawn)
+    };
+    for (after, sent) in [(50, false), (200, false), (900, false), (1_100, true)] {
+        let at = |drawn| drawn + Duration::from_millis(after);
+        for code in [KeyCode::Enter, KeyCode::Char('y')] {
+            let (mut app, drawn) = seen().await;
+            app.on_event(AppEvent::Key(char_key_code(code), at(drawn)));
+            assert_eq!(app.pending_action, sent, "{code:?} {after}");
+        }
+        let (mut app, drawn) = seen().await;
+        let yes = super::ui::HitAction::Key(char_key('y'));
+        let button = super::test_support::region_of(&app, |action| action == yes).rect;
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: button.x,
+            row: button.y,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.on_event(AppEvent::Mouse(click, at(drawn)));
+        assert_eq!(app.pending_action, sent, "click {after}");
+    }
+}
+
+#[tokio::test]
+async fn an_amo_review_says_so_wherever_it_can_be_confirmed() {
+    let app = amo_needed(|_| {});
+    let mut confirmable = 0;
+    for width in [40, 60, 80, 120] {
+        for height in 8..=30 {
+            let text = screen(&app, width, height);
+            if open_review(&app).viewport.drawn() {
+                confirmable += 1;
+                assert!(text.contains("Place AMO"), "{width}x{height}\n{text}");
+                assert!(text.contains("Review AMO"), "{width}x{height}\n{text}");
+            }
+        }
+    }
+    assert!(confirmable > 0);
+}
+
 #[tokio::test]
 async fn leaving_the_amo_review_returns_to_the_regular_ticket() {
     let mut app = amo_needed(|_| {});
@@ -887,6 +936,18 @@ async fn an_amo_review_never_comes_up_over_something_else() {
 
     app.on_event(AppEvent::Data(DataEvent::AmoNeeded));
     assert_eq!(app.modals.len(), 1, "the ticket is gone");
+
+    // The same answer to another order within the time that hides repeated errors.
+    let shown = app.toasts().len();
+    app.modals.clear();
+    open_and_review(&mut app, "NSE", "INFY", 1, |state| {
+        state.qty = "1".to_string();
+        state.price = "1500".to_string();
+    });
+    app.on_key(char_key('y'));
+    app.open_notes();
+    app.on_event(AppEvent::Data(DataEvent::AmoNeeded));
+    assert_eq!(app.toasts().len(), shown + 1);
 }
 
 #[tokio::test]

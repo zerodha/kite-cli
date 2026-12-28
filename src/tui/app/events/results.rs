@@ -42,11 +42,15 @@ impl App {
         };
         // A review must not come up under what the user does by now.
         if !self.modals.is_empty() {
-            self.toast_error(format!(
-                "{} order not placed: Kite takes it only as an after-market order (AMO) now. \
-                 Place it again to review it as AMO",
-                ticket.label()
-            ));
+            // Shown for every order, also when the last one got the same answer.
+            self.toast(
+                ToastLevel::Error,
+                format!(
+                    "{} order not placed: Kite takes it only as an after-market order (AMO) now. \
+                     Place it again to review it as AMO",
+                    ticket.label()
+                ),
+            );
             return;
         }
         self.review_ticket(ticket, TicketReview::Amo);

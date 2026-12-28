@@ -23,6 +23,9 @@ pub(super) struct ConfirmPresses {
     enter: Option<Instant>,
     yes: Option<Instant>,
     click: Option<Click>,
+    /// When the key or click being handled came. The app can be busy with a frame
+    /// then, and handle it later.
+    at: Option<Instant>,
     /// How many presses have waited to confirm, to tell the end of each wait apart.
     waits: Cell<u64>,
     /// How long before the key being handled the same key came. `None` for the
@@ -55,8 +58,10 @@ impl App {
         presses.gap = last
             .and_then(|last| last.replace(at))
             .map(|last| at.duration_since(last));
+        presses.at = Some(at);
         self.on_key(key);
         self.confirm_presses.gap = None;
+        self.confirm_presses.at = None;
     }
 
     /// Handles a mouse event that the terminal sent at `at`.
@@ -81,8 +86,10 @@ impl App {
                 surface: presses.double_click.clone().unwrap_or(surface),
             });
         }
+        self.confirm_presses.at = Some(at);
         self.on_mouse(mouse);
         self.confirm_presses.double_click = None;
+        self.confirm_presses.at = None;
     }
 
     /// Whether the click being handled belongs to a double-click that was meant for
@@ -104,7 +111,7 @@ impl App {
         if key.kind == KeyEventKind::Repeat
             || self.confirm_presses.double_click.is_some()
             || !review.drawn()
-            || review.just_came_up()
+            || review.just_came_up(self.confirm_presses.at.unwrap_or_else(Instant::now))
         {
             return false;
         }

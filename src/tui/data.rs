@@ -173,7 +173,6 @@ impl<K: std::fmt::Display> BatchResult<K> {
 #[derive(Debug, PartialEq, Eq)]
 pub struct OrderReply {
     pub order_id: String,
-    /// Kite was given the order as AMO after it asked for one, not as reviewed.
     /// Autoslice slices that failed or could not be read, as the CLI words them.
     pub slice_problems: Option<String>,
 }

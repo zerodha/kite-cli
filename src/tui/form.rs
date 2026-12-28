@@ -65,13 +65,13 @@ impl FormViewport {
         self.came_up.set(Some(CameUp::Undrawn));
     }
 
-    /// Whether the form came up so recently that a press was likely meant for the
-    /// screen before it.
-    pub fn just_came_up(&self) -> bool {
+    /// Whether the form had come up so recently at `press` that the press was likely
+    /// meant for the screen before it.
+    pub fn just_came_up(&self, press: Instant) -> bool {
         match self.came_up.get() {
             None => false,
             Some(CameUp::Undrawn) => true,
-            Some(CameUp::At(drawn)) => drawn.elapsed() < TIME_TO_NOTICE,
+            Some(CameUp::At(drawn)) => press < drawn + TIME_TO_NOTICE,
         }
     }
 

@@ -185,6 +185,7 @@ pub(super) fn render(app: &App, width: u16, height: u16) {
     terminal
         .draw(|frame| ui::draw(frame, app))
         .expect("frame draws");
+    app.frame_shown();
 }
 
 pub(super) fn click(app: &mut App, width: u16, height: u16, column: u16, row: u16) {
@@ -198,6 +199,7 @@ pub(super) fn screen(app: &App, width: u16, height: u16) -> String {
     terminal
         .draw(|frame| ui::draw(frame, app))
         .expect("frame draws");
+    app.frame_shown();
     let buffer = terminal.backend().buffer().clone();
     (0..height)
         .map(|y| {

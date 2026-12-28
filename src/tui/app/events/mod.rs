@@ -389,7 +389,11 @@ impl App {
 
                 self.pump_candles();
             }
-            DataEvent::OrderPlaced(result) => self.on_order_result("placed", result),
+            DataEvent::OrderPlaced(result) => {
+                self.placed_ticket = None;
+                self.on_order_result("placed", result);
+            }
+            DataEvent::AmoNeeded => self.on_amo_needed(),
             DataEvent::OrderModified(result) => {
                 self.order_writes.all_answered();
                 self.book_changed(&DataEvent::Orders(Ok(Vec::new())));
@@ -397,7 +401,6 @@ impl App {
                     "modified",
                     result.map(|order_id| OrderReply {
                         order_id,
-                        switched_to_amo: false,
                         slice_problems: None,
                     }),
                 );

@@ -69,10 +69,16 @@ impl App {
         }
     }
 
-    /// Lets a failed change go on the first input after it has had its full time.
+    /// Lets a failed change go on the first input after it has had its full time. A
+    /// window can cover it, so its time starts when the last one closes.
     pub(super) fn release_seen_failure(&mut self) {
-        for toast in &mut self.toasts {
-            toast.held &= toast.at.elapsed() < TOAST_TTL;
+        let covered = !self.modals.is_empty();
+        for toast in self.toasts.iter_mut().filter(|toast| toast.held) {
+            if covered {
+                toast.at = Instant::now();
+            } else {
+                toast.held = toast.at.elapsed() < TOAST_TTL;
+            }
         }
     }
 
@@ -213,7 +219,6 @@ mod tests {
         let mut app = app_after_a_failed_order();
         app.on_event(AppEvent::Data(DataEvent::OrderPlaced(Ok(OrderReply {
             order_id: "1".into(),
-            switched_to_amo: false,
             slice_problems: None,
         }))));
         assert_eq!(shown(&app), Some("order placed: 1"));

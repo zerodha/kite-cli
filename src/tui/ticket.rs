@@ -2059,10 +2059,32 @@ fn build_modify_confirm(
     ))
 }
 
+/// The hint in Kite's refusal of a regular order that it would take as an AMO. The
+/// AMO that follows carries it as its tag.
+pub const SWITCH_TO_AMO: &str = "switch_to_amo";
+
+/// What the review of a ticket is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TicketReview {
+    AsSet,
+    /// The new order as an AMO. Kite did not take it as a regular one.
+    Amo,
+}
+
+#[cfg(test)]
 pub fn build_confirm(
     state: &TicketState,
     ltp: Option<f64>,
     seq: u64,
+) -> Result<ConfirmState, TicketIssue> {
+    build_confirm_as(state, ltp, seq, TicketReview::AsSet)
+}
+
+pub fn build_confirm_as(
+    state: &TicketState,
+    ltp: Option<f64>,
+    seq: u64,
+    review: TicketReview,
 ) -> Result<ConfirmState, TicketIssue> {
     if let TicketKind::Gtt { modify } = &state.kind {
         return build_gtt_confirm(state, modify.as_ref().map(|target| target.id), ltp);
@@ -2074,7 +2096,10 @@ pub fn build_confirm(
         return build_modify_confirm(state, target);
     }
     let qty = parse_qty(state)?;
-    let variety = wire(state.active_variety())?;
+    let variety = match review {
+        TicketReview::AsSet => wire(state.active_variety())?,
+        TicketReview::Amo => Variety::Amo,
+    };
     let exchange: Exchange = wire(&state.exchange)?;
     let (validity, validity_ttl) = if state.variety_is_co() {
         ("DAY", None)
@@ -2091,6 +2116,7 @@ pub fn build_confirm(
         .validity(wire(validity)?);
     params.validity_ttl = validity_ttl.map(i64::from);
     params.autoslice = state.effective_autoslice().then_some(true);
+    params.tag = (review == TicketReview::Amo).then(|| SWITCH_TO_AMO.to_string());
     orders::check_place(variety, &params).map_err(|issue| ticket_issue(&issue))?;
     require_order_on_tick(state, &params)?;
     params.product = Some(wire(resolve_product(state)?)?);

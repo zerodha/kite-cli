@@ -2,6 +2,8 @@ use crate::tui::app::{AlertFormFocus, AtoItemFocus};
 use crate::tui::ticket::{ConversionField, TicketField};
 use crossterm::event::KeyEvent;
 use std::cell::Cell;
+use std::time::Duration;
+use tokio::time::Instant;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormIssue<F> {
@@ -25,6 +27,17 @@ impl<F> FormIssue<F> {
     }
 }
 
+/// How long a form that opened by itself is on screen before it takes a confirmation.
+/// The key that sent the last form can still be down, and no keyboard waits longer
+/// than this before its first repeat.
+const TIME_TO_NOTICE: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CameUp {
+    Unseen,
+    At(Instant),
+}
+
 #[derive(Debug, Default)]
 pub struct FormViewport {
     scroll: Cell<u16>,
@@ -32,6 +45,8 @@ pub struct FormViewport {
     content: Cell<u16>,
     reveal: Cell<bool>,
     drawn: Cell<bool>,
+    /// For a form that opened by itself: when it was first on screen.
+    came_up: Cell<Option<CameUp>>,
     unread: Cell<bool>,
     confirm: Cell<Option<(KeyEvent, u64)>>,
 }
@@ -41,6 +56,29 @@ impl FormViewport {
         self.drawn.set(drawn);
         if drawn {
             self.unread.set(false);
+        }
+    }
+
+    /// Notes that the terminal has taken the frame that this form was drawn in. That
+    /// can be long after the drawing, over a slow connection.
+    pub fn on_screen(&self) {
+        if self.drawn.get() && self.came_up.get() == Some(CameUp::Unseen) {
+            self.came_up.set(Some(CameUp::At(Instant::now())));
+        }
+    }
+
+    /// Marks a form that no key or click of the user opened.
+    pub fn opened_by_itself(&self) {
+        self.came_up.set(Some(CameUp::Unseen));
+    }
+
+    /// Whether the form had come up so recently at `press` that the press was likely
+    /// meant for the screen before it.
+    pub fn just_came_up(&self, press: Instant) -> bool {
+        match self.came_up.get() {
+            None => false,
+            Some(CameUp::Unseen) => true,
+            Some(CameUp::At(seen)) => press < seen + TIME_TO_NOTICE,
         }
     }
 

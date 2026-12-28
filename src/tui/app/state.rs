@@ -141,6 +141,7 @@ impl App {
             writes_in_flight: 0,
             toast_source: super::notifications::ToastSource::Input,
             preview_seq: 0,
+            placed_ticket: None,
             alert_request_seq: 0,
             order_history_seq: 0,
             last_postback_refresh: None,

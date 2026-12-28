@@ -4,7 +4,7 @@ use crate::tui::format;
 use crate::tui::ticket::{ConfirmState, PendingAction, gtt_trigger_move};
 use crate::tui::ui::forms;
 use crate::tui::ui::{HitAction, HitText, always};
-use kiteconnect::GttParams;
+use kiteconnect::{GttParams, Variety};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -51,6 +51,10 @@ pub(in crate::tui::ui) fn confirm_footer(state: &ConfirmState) -> &'static forms
             "discard changes",
             Destructive
         ),
+        PendingAction::Place {
+            variety: Variety::Amo,
+            ..
+        } => confirm_footer!(DRAFT_HELP, "Place AMO", "place AMO", Primary),
         PendingAction::Place { .. } => {
             confirm_footer!(DRAFT_HELP, "Place order", "place order", Primary)
         }
@@ -161,6 +165,16 @@ fn confirm_copy(state: &ConfirmState) -> ConfirmCopy {
             section: "Draft",
             impact: &["Discards the changes in this alert editor."],
             wide_note: None,
+        },
+        PendingAction::Place {
+            variety: Variety::Amo,
+            ..
+        } => ConfirmCopy {
+            title: review("Review AMO"),
+            subtitle: "Kite takes this only as an after-market order",
+            section: "Order",
+            impact: &["Places this order for the next trading session."],
+            wide_note: REVIEW_NOTE,
         },
         PendingAction::Place { .. } => ConfirmCopy {
             title: review("Review order"),

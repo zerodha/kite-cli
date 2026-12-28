@@ -50,6 +50,7 @@ impl App {
                 }
 
                 let local = state.action.effect() == ConfirmEffect::Local;
+                let places = matches!(state.action, PendingAction::Place { .. });
 
                 if let Err(action) = self.dispatch(state.action) {
                     state.action = action;
@@ -65,6 +66,9 @@ impl App {
                 }
 
                 if !local {
+                    if places && let Some(Modal::Ticket(ticket)) = self.modals.pop() {
+                        self.placed_ticket = Some(ticket);
+                    }
                     self.modals.clear();
                 }
             }

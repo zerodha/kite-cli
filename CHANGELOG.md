@@ -14,6 +14,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A key that arrives just after the TUI's session ends, such as `y` on an open review, no longer sends the order with the old session.
 - The TUI's message about a failed order, GTT, alert, conversion or watchlist change stays until you close the window that covers it. It could go away unseen.
 - `kite mf search` and `kite mf instruments` show the error when Kite answers with one instead of the fund list. `search` said `No results.`, and `instruments --out` saved the error as the CSV file, both with exit code 0.
+- The TUI shows live prices for indices, the watchlist, the option chain and GTTs in an account with more than about 3,000 holdings. The holdings took up every instrument that Kite streams on one connection, so the Indices panel stayed at `waiting for index quotes…`. Holdings that do not fit show the price from the last refresh.
 
 ## [0.3.1] - 2026-12-28
 

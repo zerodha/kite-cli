@@ -1,10 +1,10 @@
+use crate::app::errors::error_in_body;
 use crate::app::output::Output;
 use crate::app::render;
 use crate::app::runtime::Runtime;
 use crate::cli::{RawWriteArgs, RequestCommands};
 use crate::util::{dry_run_request, parse_key_values, raw_body};
 use anyhow::Result;
-use kiteconnect::error::{ApiError, ErrorKind};
 use kiteconnect::{KiteConnect, Request};
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -74,23 +74,9 @@ async fn session_response(api: KiteConnect, request: Request) -> kiteconnect::Re
     let text = String::from_utf8_lossy(response.body());
     let body = serde_json::from_str::<Value>(&text).unwrap_or_else(|_| json!({ "body": text }));
     if matches!(text, std::borrow::Cow::Borrowed(_))
-        && body.get("status").and_then(Value::as_str) == Some("error")
+        && let Some(error) = error_in_body(&body, response.status())
     {
-        let message = body
-            .get("message")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        return Err(ApiError::new(
-            ErrorKind::from(
-                body.get("error_type")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Unknown"),
-            ),
-            message,
-            response.status(),
-            body.get("data").cloned(),
-        )
-        .into());
+        return Err(error.into());
     }
     Ok(
         json!({ "http_status": response.status(), "content_type": response.content_type().unwrap_or(""), "response": body }),

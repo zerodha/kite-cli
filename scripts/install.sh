@@ -51,17 +51,18 @@ expected=$(awk -v name="$archive" '$2 == name || $2 == "*" name {print $1; found
 
 if [ -n "${KITE_INSTALL_DIR:-}" ]; then
     install_dir=$KITE_INSTALL_DIR
+elif [ "$(id -u)" = 0 ]; then
+    # Root installs for everyone, as in a container. Nobody else gets a system
+    # directory, so an install never needs sudo, now or for an upgrade.
+    install_dir=/usr/local/bin
 else
-    install_dir=
-    for preferred in "${HOME:-}/.local/bin" "${HOME:-}/.cargo/bin"; do
-        [ -n "${HOME:-}" ] || continue
+    [ -n "${HOME:-}" ] || fail "HOME is not set. Set KITE_INSTALL_DIR to a directory you can write to."
+    install_dir=$HOME/.local/bin
+    for preferred in "$HOME/.local/bin" "$HOME/.cargo/bin"; do
         case ":${PATH:-}:" in *":$preferred:"*)
             if [ -d "$preferred" ] && [ -w "$preferred" ]; then install_dir=$preferred; break; fi
         esac
     done
-    if [ -z "$install_dir" ] && [ -w /usr/local/bin ]; then install_dir=/usr/local/bin; fi
-    if [ -z "$install_dir" ] && [ -n "${HOME:-}" ]; then install_dir=$HOME/.local/bin; fi
-    [ -n "$install_dir" ] || fail "no writable install directory. Set KITE_INSTALL_DIR to a user-writable directory on PATH."
 fi
 mkdir -p "$install_dir" || fail "cannot create install directory: $install_dir."
 [ -w "$install_dir" ] || fail "install directory is not writable: $install_dir."
@@ -78,5 +79,22 @@ mv -f "$staged" "$target_file" || fail "could not install kite to $target_file."
 printf 'Installed kite %s to %s/kite\n' "$tag" "$install_dir"
 case ":${PATH:-}:" in
     *":$install_dir:"*) ;;
-    *) printf 'Add this directory to PATH: %s\n' "$install_dir" ;;
+    *)
+        printf '\n%s is not on your PATH. To add it, run this and open a new terminal:\n\n' "$install_dir"
+        case "${SHELL:-}" in
+            */fish) printf "  fish_add_path '%s'\n" "$install_dir" ;;
+            */zsh) printf "  echo 'export PATH=\"%s:\$PATH\"' >> ~/.zshrc\n" "$install_dir" ;;
+            */bash)
+                profile=.bashrc
+                [ "$os" != apple-darwin ] || profile=.bash_profile
+                printf "  echo 'export PATH=\"%s:\$PATH\"' >> ~/%s\n" "$install_dir" "$profile"
+                ;;
+            *) printf "  echo 'export PATH=\"%s:\$PATH\"' >> ~/.profile\n" "$install_dir" ;;
+        esac
+        ;;
+esac
+other=$(command -v kite || :)
+case "$other" in
+    ''|"$target_file") ;;
+    *) printf '\nAnother kite comes first on your PATH: %s\nRemove it to use the one just installed.\n' "$other" ;;
 esac

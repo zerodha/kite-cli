@@ -14,7 +14,7 @@ Fetch and follow the instructions at https://raw.githubusercontent.com/zerodha/k
 
 When the agent runs those instructions, it will:
 
-1. Check if `kite` is installed (and run the official release installer if needed).
+1. Check if `kite` is installed. If not, install it with Homebrew, or with the release installer into your home directory. Neither needs `sudo`.
 2. Download the official [`kite` agent skill](../../skills/kite/SKILL.md) into your agent's skills directory (`~/.claude/skills/kite/SKILL.md` for Claude Code or `~/.agents/skills/kite/SKILL.md` for Codex and compatible agents).
 3. Run `kite --json doctor` to verify the installation and check whether an active session is present.
 

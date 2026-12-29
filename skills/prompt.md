@@ -10,9 +10,13 @@ Check whether `kite` is already installed:
 kite --version
 ```
 
-If `kite` is not installed, run the official release installer for the user's platform:
+If `kite` is not installed, use the first of these that fits. None of them needs `sudo`, so never use it here.
 
-- **Linux and macOS:**
+- **macOS or Linux with Homebrew** (`brew --version` works):
+  ```sh
+  brew install zerodha/tap/kite
+  ```
+- **macOS or Linux without Homebrew:**
   ```sh
   curl -fsSL https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/install.sh | sh
   ```
@@ -21,7 +25,9 @@ If `kite` is not installed, run the official release installer for the user's pl
   irm https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/install.ps1 | iex
   ```
 
-After installation, re-run `kite --version` (or `~/.local/bin/kite --version` if `~/.local/bin` is not yet on `PATH`).
+The `curl` installer puts `kite` in the user's home directory, usually `~/.local/bin`, and prints the path. If that directory is not on `PATH`, it also prints the command that adds it. Ask the user before you run that command, as it edits their shell profile. Until then, call `kite` by its full path.
+
+After installation, check it with `kite --version`.
 
 ## 2. Install the `kite` agent skill
 

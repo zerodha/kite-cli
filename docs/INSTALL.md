@@ -38,8 +38,9 @@ The Windows installer verifies the archive checksum, installs to a user-writable
    - `$KITE_INSTALL_DIR` (if explicitly set in your environment)
    - `~/.local/bin` (if writable and already on `PATH`)
    - `~/.cargo/bin` (if writable and already on `PATH`)
-   - `/usr/local/bin` (if writable by your user)
-   - `~/.local/bin` (fallback; prints instructions to add it to your shell's `PATH`)
+   - `~/.local/bin` (fallback; prints the command that adds it to your `PATH`)
+
+The installer never needs `sudo`. Only if you run it as root, as in a container, it installs to `/usr/local/bin`.
 
 For safety, the installer never installs into the current working directory and refuses to replace a `kite` that is a symlink or a directory.
 

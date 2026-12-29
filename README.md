@@ -25,7 +25,7 @@ Install the prebuilt binary on **Linux** and **macOS** (`x86_64` and `aarch64` /
 curl -fsSL https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/install.sh | sh
 ```
 
-The installer detects your platform and verifies the archive's SHA-256 checksum before extracting `kite`.
+The installer detects your platform and verifies the archive's SHA-256 checksum before extracting `kite`. It installs to your home directory, usually `~/.local/bin`, and never needs `sudo`.
 
 Or use [Homebrew](https://brew.sh):
 

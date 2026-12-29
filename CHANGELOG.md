@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Install `kite` on macOS and Linux with Homebrew: `brew install zerodha/tap/kite`.
 
+### Changed
+
+- The Linux and macOS installer puts `kite` in your home directory, `~/.local/bin` unless `~/.cargo/bin` is already on your `PATH`. It no longer picks `/usr/local/bin` when that is writable, except for root. It prints the command that adds the directory to your `PATH`, and says when an older `kite` elsewhere would run instead.
+
 ## [0.3.2] - 2026-12-29
 
 ### Added

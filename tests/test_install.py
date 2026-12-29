@@ -30,6 +30,9 @@ class InstallTests(unittest.TestCase):
         managed_symlink: bool = False,
         directory_target: bool = False,
         use_default_destination: bool = False,
+        on_path: bool = True,
+        shell: str = "/bin/sh",
+        other_kite: bool = False,
     ) -> tuple[subprocess.CompletedProcess[str], Path, tempfile.TemporaryDirectory]:
         class KeepTemp(tempfile.TemporaryDirectory):
             def __exit__(self, exc_type, exc_value, traceback):
@@ -80,18 +83,25 @@ class InstallTests(unittest.TestCase):
                 "#!/bin/sh\ncase \"$1\" in -s) printf '%s\\n' \"$UNAME_SYSTEM\";; -m) printf '%s\\n' \"$UNAME_MACHINE\";; esac\n"
             )
             uname.chmod(0o755)
+            # The tests may run as root, which installs to /usr/local/bin.
+            user_id = commands / "id"
+            user_id.write_text("#!/bin/sh\nprintf '1000\\n'\n")
+            user_id.chmod(0o755)
+            if other_kite:
+                shutil.copy(payload, commands / "kite")
             if managed_symlink:
                 (install_dir / "kite").symlink_to(root / "managed-kite")
             if directory_target:
                 (install_dir / "kite").mkdir()
             env = {
-                "PATH": f"{commands}:{install_dir}:{SYSTEM_PATH}" if use_default_destination else f"{commands}:{SYSTEM_PATH}",
+                "PATH": f"{commands}:{install_dir}:{SYSTEM_PATH}" if use_default_destination and on_path else f"{commands}:{SYSTEM_PATH}",
                 "HOME": str(home),
                 "TMPDIR": str(root),
                 "FIXTURE_RELEASES": str(fixture_releases),
                 "CURL_LOG": str(curl_log),
                 "UNAME_SYSTEM": system,
                 "UNAME_MACHINE": machine,
+                "SHELL": shell,
             }
             if not use_default_destination:
                 env["KITE_INSTALL_DIR"] = str(install_dir)
@@ -131,6 +141,45 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(str(install_dir), result.stdout)
         self.assertTrue((install_dir / "kite").is_file())
+
+    def test_installs_to_the_home_directory_and_prints_how_to_add_it_to_path(self) -> None:
+        for system, shell, profile in (
+            ("Darwin", "/bin/zsh", ">> ~/.zshrc"),
+            ("Darwin", "/bin/bash", ">> ~/.bash_profile"),
+            ("Linux", "/bin/bash", ">> ~/.bashrc"),
+            ("Linux", "/usr/bin/fish", "fish_add_path"),
+            ("Linux", "/bin/ash", ">> ~/.profile"),
+        ):
+            with self.subTest(system=system, shell=shell):
+                result, install_dir, temporary = self.run_installer(
+                    use_default_destination=True, on_path=False, system=system, shell=shell,
+                )
+                self.addCleanup(temporary.cleanup)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((install_dir / "kite").is_file())
+                command = next(line for line in result.stdout.splitlines() if profile in line)
+                self.assertIn(str(install_dir), command)
+                if profile.startswith(">>"):
+                    # The printed command must write a line that really adds the directory.
+                    home = install_dir.parents[1]
+                    subprocess.run(["sh", "-c", command], env={"HOME": str(home)}, check=True)
+                    script = f'. "$HOME/{profile.removeprefix(">> ~/")}"; command -v kite'
+                    found = subprocess.run(
+                        ["sh", "-c", script], env={"HOME": str(home), "PATH": SYSTEM_PATH},
+                        capture_output=True, text=True, check=True,
+                    )
+                    self.assertEqual(found.stdout.strip(), str(install_dir / "kite"))
+
+    def test_names_another_kite_that_comes_first_on_path(self) -> None:
+        for other_kite in (False, True):
+            with self.subTest(other_kite=other_kite):
+                result, _, temporary = self.run_installer(
+                    use_default_destination=True, other_kite=other_kite,
+                )
+                self.addCleanup(temporary.cleanup)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual("commands/kite" in result.stdout, other_kite, result.stdout)
+                self.assertNotIn("not on your PATH", result.stdout)
 
     def test_rejects_checksum_mismatch_before_install(self) -> None:
         result, install_dir, temporary = self.run_installer(bad_checksum=True)

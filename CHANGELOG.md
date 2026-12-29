@@ -7,14 +7,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Reverse the strike order of the TUI option chain with `S`, to put the highest strike on top. The choice is saved in `tui.json`.
 - The TUI shows the name of a watchlist group in the colour you gave it on Kite Web.
 
 ### Changed
 
+- The TUI option chain shows the call and put prices right beside the strike. `CHG%` was between them.
 - The TUI asks again before it places an order as AMO. When Kite takes a regular order only as an after-market order, the review opens once more with the variety `AMO`, and nothing is sent until you confirm it. It sent the AMO at once, though it can fill at a very different price in the next session.
 
 ### Fixed
 
+- The TUI option chain keeps the strike you pick. The next price of the underlying could move the selection to the ATM strike once, just before you pressed `b` or `s`.
 - A key that arrives just after the TUI's session ends, such as `y` on an open review, no longer sends the order with the old session.
 - The TUI's message about a failed order, GTT, alert, conversion or watchlist change stays until you close the window that covers it. It could go away unseen.
 - The Indices panel on the TUI's Overview says how to add an index when the watchlist has none: press `Ctrl-K`, type its name and press `Enter`. It said only to add one, even while the watchlist was loading or had failed to load. `r` on the panel now reloads the watchlist too.

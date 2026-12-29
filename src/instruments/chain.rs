@@ -33,7 +33,8 @@ pub struct OptionChain {
     pub expiries: Vec<String>,
     /// The expiry the `rows` belong to, if any strikes were found.
     pub expiry: Option<String>,
-    /// Strike rows for `expiry`, ascending by strike.
+    /// Strike rows for `expiry`. `InstrumentStore::option_chain` returns them
+    /// ascending by strike; the TUI may reverse them.
     pub rows: Vec<OptionRow>,
 }
 

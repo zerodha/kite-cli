@@ -279,6 +279,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                     b("u", "cycle index underlying"),
                     b("/", "search stock underlying"),
                     b("o", "show open interest in lots / quantity"),
+                    b("S", "reverse the strike order"),
                     b("h / l", "focus the call / put side"),
                     b(
                         "+P / -P",

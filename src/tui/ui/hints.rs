@@ -441,7 +441,7 @@ pub(super) fn hints_for(
                         trade(&["b:buy", "s:sell", "a:alert"]),
                         act(&["c:leg chart"]),
                         nav(&["j/k:strike", "[ ]:expiry", "h/l:side", "u:underlying"]),
-                        show(&["o:lots", "r:refresh", "z:zoom", "=:dividers"]),
+                        show(&["o:lots", "S:reverse", "r:refresh", "z:zoom", "=:dividers"]),
                         app(&["n:notes", "T:theme", "q:quit"]),
                     ]
                 }

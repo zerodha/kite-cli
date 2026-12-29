@@ -221,6 +221,7 @@ Builds a call/put strike ladder for a single underlying and expiry using the cac
 - **Live streaming:** While the Option Chain workspace is visible, the underlying spot and the expiry's call and put contracts stream in `full` mode (providing live LTP, volume, OI, and bid/ask). Subscriptions populate outward from the at-the-money (ATM) strike up to Kite's 3,000-instrument WebSocket limit.
 - **Open positions:** A strike shows `+P` when you are long and `-P` when you are short, to the left of the strike for the call and to the right for the put. Quantities held under several products are added up; if they cancel out while still open, the strike shows a plain `P`. Closed positions are not marked. The marks update whenever positions refresh.
 - **Open interest in lots:** Press `o` to show open interest in lots, with the columns headed `OI LOTS`, and `o` again for quantity. The choice is saved in `tui.json`.
+- **Strike order:** The lowest strike is on top. Press `S` to put the highest on top, and `S` again to go back. The choice is saved in `tui.json`.
 - **ATM centring:** Whenever the ladder is rebuilt (on underlying or expiry change), the selection centres on the ATM strike. Without a price for the underlying, as in MCX chains, no strike is marked ATM and the selection starts in the middle.
 - **Charts:** The upper **Chart** pane plots the underlying spot. The **Leg chart** below it plots the contract at the selected strike and side, and names it in the title. Its candles load at once, except while you move quickly through strikes: then only the first and the one you stop on load. Nothing loads while the leg chart is hidden. Press `c` to go to the leg chart and `c` again to return to the chain. On a small terminal, which shows one pane at a time, or with either pane zoomed, this swaps the two.
 
@@ -552,6 +553,7 @@ Available when a Chart pane is focused or when an inline chart is open on Orders
 | `[` / `]` | Option Chain | Previous / next expiry |
 | `h` / `l` | Option Chain | Focus Call (`CE`) / Put (`PE`) side |
 | `o` | Option Chain | Show open interest in lots / quantity |
+| `S` | Option Chain | Reverse the strike order |
 | `c` | Option Chain | Go to the selected contract's chart; press again to return to the chain |
 | `[` / `]` | Bids | Previous / next section |
 | `a` | Bids (IPO) | Toggle between IPO issues and your applications |
@@ -567,7 +569,7 @@ The TUI reads `~/.config/kite/tui.json` (on macOS, `~/Library/Application Suppor
 > [!WARNING]
 > If `tui.json` contains malformed JSON or a field has the wrong JSON type (for example, `"chart_volume": "invalid"` instead of a boolean), the TUI ignores the entire file and uses built-in defaults for all settings. Only `privacy` is still read when another field has the wrong type. Manual edits take effect on the next launch. Use `Ctrl-K` → **Show settings file path** to check the active path.
 
-The TUI immediately saves changes to `tui.json` for the theme (`T`), chart indicator (`I`), Movers preset and universe, position grouping (`u` on Positions), open interest in lots (`o` on Option Chain), privacy mode (`H`), pane split ratios, active workspace and focused panes, and the open watchlist per user ID. Saving updates only the modified keys while preserving any custom fields you added, formatting the file with sorted object keys. UTF-8 BOMs are accepted, and if duplicate keys exist in a hand-edited file, the last key wins.
+The TUI immediately saves changes to `tui.json` for the theme (`T`), chart indicator (`I`), Movers preset and universe, position grouping (`u` on Positions), open interest in lots (`o` on Option Chain), strike order (`S` on Option Chain), privacy mode (`H`), pane split ratios, active workspace and focused panes, and the open watchlist per user ID. Saving updates only the modified keys while preserving any custom fields you added, formatting the file with sorted object keys. UTF-8 BOMs are accepted, and if duplicate keys exist in a hand-edited file, the last key wins.
 
 ```json
 {
@@ -576,6 +578,7 @@ The TUI immediately saves changes to `tui.json` for the theme (`T`), chart indic
   "chart_interval": "5m",
   "chart_volume": true,
   "option_oi_lots": true,
+  "option_strikes_descending": true,
   "chart_indicator": "ema",
   "movers_preset": "quality_compounders",
   "movers_universe": "nifty500",
@@ -598,6 +601,7 @@ The TUI immediately saves changes to `tui.json` for the theme (`T`), chart indic
 | `default_product` | `CNC`, `MIS`, `NRML`, or `MTF`. Overrides the order ticket's initial product selection until you send an order in that segment. |
 | `remember_fno_quantity` | Boolean (`false` by default when omitted). When `true`, a new `NFO` or `BFO` ticket starts with the quantity you last sent for the same underlying. It is kept until you quit. Tickets opened from an open position or from Holdings neither use nor change it. |
 | `option_oi_lots` | Boolean (`false` by default when omitted). Whether the option chain shows open interest in lots. Updated automatically when you press `o` on the chain. |
+| `option_strikes_descending` | Boolean (`false` by default when omitted). Whether the option chain puts the highest strike on top. Updated automatically when you press `S` on the chain. |
 | `privacy` | Boolean (`false` by default when omitted). Whether the TUI hides account figures. Updated automatically when you press `H`. |
 | `chart_interval` | Initial chart interval at startup: `1m`, `5m`, `15m`, `1h` (also accepts `60m` or `hour`), or `1d`. |
 | `chart_volume` | Boolean (`true` by default when omitted). Controls whether charts open with the volume subplot visible. Pressing `v` toggles volume for the current session only. |

@@ -156,7 +156,11 @@ impl App {
             watch_read_due: None,
             bids_pane: pane_state::BidsPane::default(),
             trading_chart: chart(1, ChartBinding::SelectionOf(PaneId::TradingWatch)),
-            derivatives_chain: pane_state::ChainPane::default(),
+            derivatives_chain: {
+                let mut chain = pane_state::ChainPane::default();
+                chain.set_strike_order(settings.option_strike_order());
+                chain
+            },
             option_oi_lots: settings.option_oi_lots.unwrap_or(false),
             privacy: settings.privacy.unwrap_or(false),
             derivatives_chart: chart(2, ChartBinding::UnderlyingOf(PaneId::DerivativesChain)),

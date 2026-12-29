@@ -479,7 +479,9 @@ pub struct ChainPane {
     strike_order: StrikeOrder,
     spot_token: Option<u32>,
     call_focus: bool,
-    recentered: bool,
+    /// The strike is the user's choice or the ATM, so a spot price no longer
+    /// moves the selection.
+    strike_settled: bool,
     /// The selection is a stand-in until the first spot price or a user move.
     awaits_spot: bool,
     list: ListPane<f64, ()>,
@@ -501,7 +503,7 @@ impl ChainPane {
             strike_order: StrikeOrder::default(),
             spot_token: None,
             call_focus: true,
-            recentered: false,
+            strike_settled: false,
             awaits_spot: false,
             list: ListPane::default(),
         }
@@ -574,11 +576,11 @@ impl ChainPane {
         self.expiry.clone_from(&chain.expiry);
         self.spot_token = spot_token;
         self.chain = Some(chain);
-        self.recentered = false;
         self.list = ListPane::default();
         if let Some(row) = self.atm_row(spot) {
             self.select(row);
         }
+        self.strike_settled = spot.is_some();
         self.awaits_spot = spot_token.is_some() && spot.is_none();
     }
 
@@ -601,13 +603,12 @@ impl ChainPane {
     }
 
     pub fn recenter(&mut self, spot: Option<f64>) -> bool {
-        if self.recentered || spot.is_none() {
+        if self.strike_settled || spot.is_none() {
             return false;
         }
         let Some(row) = self.atm_row(spot) else {
             return false;
         };
-        self.recentered = true;
         self.select(row)
     }
 
@@ -657,6 +658,7 @@ impl ChainPane {
         let changed = self
             .list
             .select(row, &order, |i| rows.get(i).map(|row| row.strike));
+        self.strike_settled = true;
         std::mem::take(&mut self.awaits_spot) || changed
     }
 
@@ -669,6 +671,7 @@ impl ChainPane {
         let changed = self
             .list
             .step(delta, &order, |i| rows.get(i).map(|row| row.strike));
+        self.strike_settled = true;
         std::mem::take(&mut self.awaits_spot) || changed
     }
 
@@ -694,7 +697,13 @@ impl ChainPane {
         let rows = self.rows();
         let center = self.display_row();
         let mut order: Vec<usize> = (0..rows.len()).collect();
-        order.sort_by_key(|&i| i.abs_diff(center));
+        // By strike among equally distant ones, so that reversing the strikes
+        // asks Kite for the same contracts.
+        order.sort_by(|&a, &b| {
+            a.abs_diff(center)
+                .cmp(&b.abs_diff(center))
+                .then(rows[a].strike.total_cmp(&rows[b].strike))
+        });
         for i in order {
             let row = &rows[i];
             for leg in [row.call.as_ref(), row.put.as_ref()].into_iter().flatten() {
@@ -1297,6 +1306,42 @@ mod pane_tests {
             "the guard fires once per build, so a scroll stands"
         );
         assert_eq!(pane.display_row(), 3);
+    }
+
+    #[test]
+    fn a_spot_price_never_moves_a_strike_the_user_picked() {
+        let strikes = [24_800.0, 24_900.0, 25_000.0, 25_100.0];
+        for spot in [None, Some(24_800.0)] {
+            let picks: [fn(&mut ChainPane); 2] =
+                [|pane| _ = pane.select(3), |pane| _ = pane.step(9)];
+            for pick in picks {
+                let mut pane = ChainPane::new("NIFTY");
+                pane.install(ladder("NIFTY", "2026-09-24", &strikes), Some(1), spot);
+                pick(&mut pane);
+                assert!(!pane.recenter(Some(24_800.0)), "{spot:?}");
+                assert_eq!(focused_symbol(&pane), "NIFTY25100CE", "{spot:?}");
+            }
+        }
+
+        // The side alone is no choice of strike.
+        let mut pane = ChainPane::new("NIFTY");
+        pane.install(ladder("NIFTY", "2026-09-24", &strikes), Some(1), None);
+        pane.set_call_focus(false);
+        assert!(pane.recenter(Some(24_800.0)));
+        assert_eq!(focused_symbol(&pane), "NIFTY24800PE");
+    }
+
+    #[test]
+    fn reversing_the_strikes_asks_for_the_same_contracts_first() {
+        let mut pane = ChainPane::new("NIFTY");
+        pane.install(
+            ladder("NIFTY", "2026-09-24", &[24_900.0, 25_000.0, 25_100.0]),
+            Some(1),
+            Some(25_000.0),
+        );
+        let ascending = format!("{:?}", pane.demands());
+        pane.set_strike_order(StrikeOrder::HighestFirst);
+        assert_eq!(format!("{:?}", pane.demands()), ascending);
     }
 
     #[test]

@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The TUI option chain keeps the strike you pick. The next price of the underlying could move the selection to the ATM strike once, just before you pressed `b` or `s`.
 - A key that arrives just after the TUI's session ends, such as `y` on an open review, no longer sends the order with the old session.
 - The TUI's message about a failed order, GTT, alert, conversion or watchlist change stays until you close the window that covers it. It could go away unseen.
 - The Indices panel on the TUI's Overview says how to add an index when the watchlist has none: press `Ctrl-K`, type its name and press `Enter`. It said only to add one, even while the watchlist was loading or had failed to load. `r` on the panel now reloads the watchlist too.

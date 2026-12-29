@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Reverse the strike order of the TUI option chain with `S`, to put the highest strike on top. The choice is saved in `tui.json`.
+- The TUI shows the name of a watchlist group in the colour you gave it on Kite Web.
 
 ### Changed
 

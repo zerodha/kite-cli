@@ -16,7 +16,7 @@ use crate::tui::workspace::PaneId;
 use kiteconnect::ticker::Tick;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Row, Table};
 use std::fmt::Write;
@@ -257,6 +257,24 @@ fn watch_columns(rows: &[WatchItem], ticks: &[Option<&Tick>]) -> [FitCol; 8] {
     cols
 }
 
+/// The colour of a watchlist group on Kite Web. These are the nearest of the
+/// 256 terminal colours, as some terminals cannot show RGB, lightened where
+/// needed so that black text on them stays readable.
+fn group_color(name: &str) -> Option<Color> {
+    let index = match name {
+        "COLOR_1" => 69,  // blue
+        "COLOR_2" => 39,  // light blue
+        "COLOR_3" => 133, // purple
+        "COLOR_4" => 71,  // green
+        "COLOR_5" => 208, // orange
+        "COLOR_6" => 220, // yellow
+        "COLOR_7" => 137, // brown
+        "COLOR_8" => 203, // red
+        _ => return None,
+    };
+    Some(Color::Indexed(index))
+}
+
 fn draw_watch_table(
     frame: &mut Frame,
     area: Rect,
@@ -291,11 +309,20 @@ fn draw_watch_table(
     let mut rows = GroupedRows::default();
     let mut first = 0;
     for members in input.rows.chunk_by(|a, b| a.group == b.group) {
-        let header = input.watch.group_label(&members[0].group).map(|label| {
+        let header = input.watch.group_header(&members[0].group);
+        let header = header.map(|(name, color)| {
             let columns = 0..WATCH_COLS.len();
+            let (label, style) = match group_color(color) {
+                Some(fill) => (
+                    format!(" {name} "),
+                    format::filled_style(fill).add_modifier(Modifier::BOLD),
+                ),
+                None => (name.to_string(), format::bold()),
+            };
             Row::new([header_cell(
                 "",
-                label,
+                &label,
+                style,
                 members.len(),
                 columns,
                 &fit,

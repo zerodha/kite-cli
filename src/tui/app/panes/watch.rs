@@ -262,6 +262,53 @@ mod tests {
     }
 
     #[test]
+    fn a_group_name_has_the_colour_it_has_on_kite_web() {
+        use ratatui::style::Color;
+        let colors = [json!("COLOR_4"), json!("COLOR_99"), json!(null)];
+        let groups: Vec<_> = (0..)
+            .zip(colors)
+            .map(|(i, color)| {
+                json!({"id": format!("GROUP:{i}"), "name": format!("Group{i}"), "color": color,
+                    "items": [{"id": format!("ITEM:{i}"), "tradingsymbol": ROWS[i],
+                        "exchange": "NSE", "instrument_token": i + 1}]})
+            })
+            .collect();
+        let mut state = WatchState::test_loaded(Vec::new());
+        let detail = json!({"name": "Core", "groups": groups});
+        state.test_set_detail(serde_json::from_value(detail).unwrap());
+        let mut app = app(state);
+        app.set_workspace(Preset::Trading);
+        app.on_key(char_key('z'));
+
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal
+            .draw(|frame| crate::tui::ui::draw(frame, &app))
+            .unwrap();
+        let buffer = terminal.backend().buffer();
+        let row_of = |needle: &str| {
+            (0..24)
+                .map(|y| (0..80).map(|x| &buffer[(x, y)]).collect::<Vec<_>>())
+                .find(|row| {
+                    let text: String = row.iter().map(|cell| cell.symbol()).collect();
+                    text.contains(needle)
+                })
+                .unwrap()
+        };
+        let filled = |needle: &str| -> String {
+            row_of(needle)
+                .iter()
+                .filter(|cell| cell.bg == Color::Indexed(71))
+                .map(|cell| cell.symbol())
+                .collect()
+        };
+        assert_eq!(filled("Group0 "), " Group0 ", "only the name is filled");
+        for plain in ["Group1 (1)", "Group2 (1)", "NSE:INFY"] {
+            assert_eq!(filled(plain), "", "{plain}");
+        }
+    }
+
+    #[test]
     fn a_list_with_one_group_has_no_header() {
         let text = lines(&grouped_app(&[(Some("Default"), 5)]), 24).join("\n");
         assert!(text.contains("NSE:INFY"), "{text}");

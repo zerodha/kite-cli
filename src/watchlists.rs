@@ -97,6 +97,9 @@ pub struct Group {
     pub name: String,
     #[serde(default, deserialize_with = "null_default")]
     pub weight: f64,
+    /// `COLOR_1` to `COLOR_8`, or empty without one.
+    #[serde(default, deserialize_with = "null_default")]
+    pub color: String,
     #[serde(default)]
     pub items: Vec<Item>,
 }
@@ -448,6 +451,7 @@ mod tests {
             id: GroupId::from("GROUP:new"),
             name: "New".to_string(),
             weight: 7.0,
+            color: String::new(),
             items: Vec::new(),
         };
         assert_eq!(empty.append_weight().to_bits(), 7.0001_f64.to_bits());

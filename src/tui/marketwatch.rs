@@ -687,19 +687,20 @@ impl<'s> Watch<'s, '_> {
             .unwrap_or_default()
     }
 
-    /// The label of a group, for a watchlist with more than one. A single
-    /// group is the whole list and needs none.
-    pub fn group_label(&self, id: &GroupId) -> Option<&'s str> {
+    /// The name and colour to head a group with, for a watchlist with more than
+    /// one. A single group is the whole list and needs no header.
+    pub fn group_header(&self, id: &GroupId) -> Option<(&'s str, &'s str)> {
         let groups = &self.detail().value()?.groups;
         if groups.len() < 2 {
             return None;
         }
         let group = groups.iter().find(|group| group.id == *id)?;
-        Some(if group.name.is_empty() {
+        let name = if group.name.is_empty() {
             "Unnamed group"
         } else {
             &group.name
-        })
+        };
+        Some((name, &group.color))
     }
 
     pub fn is_static(&self) -> bool {
@@ -820,6 +821,7 @@ impl State {
                             id: GroupId::from("GROUP:default"),
                             name: "Default".to_string(),
                             weight: 1.0,
+                            color: String::new(),
                             items: Vec::new(),
                         }],
                     },

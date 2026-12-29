@@ -33,6 +33,7 @@ class InstallTests(unittest.TestCase):
         on_path: bool = True,
         shell: str = "/bin/sh",
         other_kite: bool = False,
+        rosetta: bool = False,
     ) -> tuple[subprocess.CompletedProcess[str], Path, tempfile.TemporaryDirectory]:
         class KeepTemp(tempfile.TemporaryDirectory):
             def __exit__(self, exc_type, exc_value, traceback):
@@ -52,7 +53,7 @@ class InstallTests(unittest.TestCase):
             payload = root / "kite"
             payload.write_text("#!/bin/sh\nprintf 'kite fixture\\n'\n")
             payload.chmod(0o755)
-            target_arch = {"arm64": "aarch64", "amd64": "x86_64"}.get(machine, machine)
+            target_arch = "aarch64" if rosetta else {"arm64": "aarch64", "amd64": "x86_64"}.get(machine, machine)
             target = f"{target_arch}-{'apple-darwin' if system == 'Darwin' else 'unknown-linux-musl'}"
             archive_name = f"kite-{TAG.removeprefix('v')}-{target}.tar.gz"
             archive_path = fixture_releases / archive_name
@@ -83,6 +84,12 @@ class InstallTests(unittest.TestCase):
                 "#!/bin/sh\ncase \"$1\" in -s) printf '%s\\n' \"$UNAME_SYSTEM\";; -m) printf '%s\\n' \"$UNAME_MACHINE\";; esac\n"
             )
             uname.chmod(0o755)
+            sysctl = commands / "sysctl"
+            sysctl.write_text(
+                "#!/bin/sh\n"
+                + ('[ "$*" = "-n hw.optional.arm64" ] && echo 1\n' if rosetta else "echo 'unknown oid' >&2; exit 1\n")
+            )
+            sysctl.chmod(0o755)
             # The tests may run as root, which installs to /usr/local/bin.
             user_id = commands / "id"
             user_id.write_text("#!/bin/sh\nprintf '1000\\n'\n")
@@ -196,6 +203,12 @@ class InstallTests(unittest.TestCase):
 
     def test_macos_intel_uses_x86_64_target(self) -> None:
         result, install_dir, temporary = self.run_installer(system="Darwin", machine="x86_64")
+        self.addCleanup(temporary.cleanup)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((install_dir / "kite").is_file())
+
+    def test_macos_rosetta_shell_uses_aarch64_target(self) -> None:
+        result, install_dir, temporary = self.run_installer(system="Darwin", machine="x86_64", rosetta=True)
         self.addCleanup(temporary.cleanup)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((install_dir / "kite").is_file())

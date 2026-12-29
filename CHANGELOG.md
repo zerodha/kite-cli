@@ -13,6 +13,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The Linux and macOS installer puts `kite` in your home directory, `~/.local/bin` unless `~/.cargo/bin` is already on your `PATH`. It no longer picks `/usr/local/bin` when that is writable, except for root. It prints the command that adds the directory to your `PATH`, and says when an older `kite` elsewhere would run instead.
 
+### Fixed
+
+- The installer picks the native build on Apple Silicon when the terminal runs under Rosetta. It picked the Intel build, and `kite upgrade` kept it. Run the installer again to switch at once.
+
 ## [0.3.2] - 2026-12-29
 
 ### Added

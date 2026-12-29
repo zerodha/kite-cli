@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-29
+
 ### Added
 
 - Reverse the strike order of the TUI option chain with `S`, to put the highest strike on top. The choice is saved in `tui.json`.

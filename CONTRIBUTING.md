@@ -125,3 +125,5 @@ Keep numeric table cells complete, or hide their column when space is insufficie
 Release automation uses pinned `rlsr` through `.github/workflows/release.yml`.
 It builds target archives and a shared `checksums.txt` file.
 The release tag must match the CLI version and a dated section in `CHANGELOG.md`.
+
+[zerodha/homebrew-tap](https://github.com/zerodha/homebrew-tap) picks up a stable release by itself within about an hour. To update it at once, run `gh workflow run formula.yml --repo zerodha/homebrew-tap`.

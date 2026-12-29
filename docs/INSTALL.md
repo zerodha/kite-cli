@@ -6,6 +6,12 @@ Install the latest release of `kite` on **Linux** and **macOS**:
 curl -fsSL https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/install.sh | sh
 ```
 
+Or install it with [Homebrew](https://brew.sh) from [Zerodha's tap](https://github.com/zerodha/homebrew-tap):
+
+```sh
+brew install zerodha/tap/kite
+```
+
 You can also browse and download release archives directly at [github.com/zerodha/kite-cli/releases](https://github.com/zerodha/kite-cli/releases).
 
 On **Windows x86_64**, run this command in PowerShell:
@@ -53,7 +59,7 @@ kite upgrade --version 0.2.1    # install a specific release, including an older
 
 `kite doctor` also reports when a newer release is available.
 
-`kite upgrade` downloads the installer from the target release's tag and runs it with `KITE_VERSION` and `KITE_INSTALL_DIR` set to the directory of the running `kite`, so it replaces that binary in place. It refuses binaries in the Nix store, installed by winget, or reached through a symlink: upgrade those with your package manager, such as `winget upgrade Zerodha.KiteCLI`. On Windows, a running `kite.exe` cannot be replaced, so `kite upgrade` prints the PowerShell command to run after `kite` exits.
+`kite upgrade` downloads the installer from the target release's tag and runs it with `KITE_VERSION` and `KITE_INSTALL_DIR` set to the directory of the running `kite`, so it replaces that binary in place. It refuses binaries in the Nix store, installed by winget, or reached through a symlink: upgrade those with your package manager, such as `brew upgrade kite` or `winget upgrade Zerodha.KiteCLI`. On Windows, a running `kite.exe` cannot be replaced, so `kite upgrade` prints the PowerShell command to run after `kite` exits.
 
 Re-running the install command also upgrades. Without `KITE_INSTALL_DIR` it picks a directory as described above, which may differ from where your current `kite` lives. If both directories are on `PATH`, whichever comes first wins, and the old binary can shadow the new one. Check with `command -v kite` and `kite --version`.
 

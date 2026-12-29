@@ -27,6 +27,12 @@ curl -fsSL https://raw.githubusercontent.com/zerodha/kite-cli/main/scripts/insta
 
 The installer detects your platform and verifies the archive's SHA-256 checksum before extracting `kite`.
 
+Or use [Homebrew](https://brew.sh):
+
+```sh
+brew install zerodha/tap/kite
+```
+
 Install on **Windows x86_64** with PowerShell:
 
 ```powershell
@@ -42,7 +48,7 @@ kite upgrade --check   # report whether a newer release exists
 kite upgrade           # install it with the official installer
 ```
 
-`kite doctor` also reports when a newer release is available. If you installed `kite` with Nix or another package manager, upgrade it with that package manager. Re-running the install command above also upgrades to the latest release.
+`kite doctor` also reports when a newer release is available. If you installed `kite` with Homebrew, run `brew upgrade kite`. With Nix or another package manager, upgrade it there. Re-running the install command above also upgrades to the latest release.
 
 ## Quickstart
 

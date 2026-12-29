@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The TUI shows the name of a watchlist group in the colour you gave it on Kite Web.
+
 ### Changed
 
 - The TUI asks again before it places an order as AMO. When Kite takes a regular order only as an after-market order, the review opens once more with the variety `AMO`, and nothing is sent until you confirm it. It sent the AMO at once, though it can fill at a very different price in the next session.

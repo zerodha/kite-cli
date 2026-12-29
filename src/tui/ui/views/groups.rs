@@ -5,6 +5,7 @@ use crate::tui::format;
 use crate::tui::ui::columns::{ColumnFit, TableLayout};
 use crate::tui::ui::pane::PaneHits;
 use ratatui::layout::Rect;
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Row};
 use std::cell::Cell as Shared;
@@ -113,6 +114,7 @@ impl GroupedRows {
 pub(super) fn header_cell(
     prefix: &str,
     label: &str,
+    label_style: Style,
     count: usize,
     columns: Range<usize>,
     fit: &ColumnFit,
@@ -134,7 +136,8 @@ pub(super) fn header_cell(
         label.to_string()
     };
     Cell::from(Line::from(vec![
-        Span::styled(format!("{prefix}{label}"), format::bold()),
+        Span::styled(prefix.to_string(), format::bold()),
+        Span::styled(label, label_style),
         Span::styled(count, format::dim()),
     ]))
     .column_span(span)

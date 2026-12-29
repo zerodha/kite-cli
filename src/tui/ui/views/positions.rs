@@ -275,6 +275,7 @@ fn group_row(
     let mut cells = vec![header_cell(
         prefix,
         label,
+        format::bold(),
         members.len(),
         0..POS_PNL,
         fit,

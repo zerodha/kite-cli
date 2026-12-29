@@ -32,7 +32,7 @@ The Windows installer verifies the archive checksum, installs to a user-writable
 
 ## How the installer works
 
-1. **Platform detection** — The shell installer detects `Linux` or `Darwin`; Windows uses `scripts/install.ps1` for the x86_64 MSVC build.
+1. **Platform detection** — The shell installer detects `Linux` or `Darwin`, and picks the native build on Apple Silicon even when the terminal runs under Rosetta; Windows uses `scripts/install.ps1` for the x86_64 MSVC build.
 2. **Checksum verification** — Downloads the release archive alongside `checksums.txt` and verifies the SHA-256 digest before extracting the `kite` binary.
 3. **Install location** — Selects a writable directory in the following order:
    - `$KITE_INSTALL_DIR` (if explicitly set in your environment)

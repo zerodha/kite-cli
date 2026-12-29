@@ -18,6 +18,12 @@ case "$(uname -m)" in
     aarch64|arm64) arch=aarch64 ;;
     *) fail "unsupported CPU architecture: $(uname -m). Releases support x86_64 and aarch64." ;;
 esac
+# Under Rosetta, uname says x86_64 on Apple Silicon, and so it does for every
+# process that a translated `kite upgrade` starts. Intel Macs lack this key.
+if [ "$os-$arch" = apple-darwin-x86_64 ] &&
+    [ "$(PATH="${PATH:-}:/usr/sbin" sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then
+    arch=aarch64
+fi
 target=$arch-$os
 
 command -v curl >/dev/null 2>&1 || fail "curl is required."

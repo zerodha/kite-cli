@@ -164,11 +164,11 @@ fn draw_header(
 
 const CHAIN_COLS: [FitCol; 7] = [
     col(8, 3),  // CALL OI
-    col(11, 1), // CALL LTP
     col(8, 5),  // CALL CHG%
+    col(11, 1), // CALL LTP
     col(13, 0), // STRIKE, with a position mark on each side
-    col(8, 6),  // PUT CHG%
     col(11, 2), // PUT LTP
+    col(8, 6),  // PUT CHG%
     col(8, 4),  // PUT OI
 ];
 
@@ -210,11 +210,11 @@ fn draw_table(
                 &fit,
                 &[
                     &|| right(call_oi),
+                    &|| right("CHG%"),
                     &|| right(call_hdr.to_string()),
-                    &|| right("CHG%"),
                     &|| center_styled("STRIKE".to_string(), format::header_style()),
-                    &|| right("CHG%"),
                     &|| right(put_hdr.to_string()),
+                    &|| right("CHG%"),
                     &|| right(put_oi),
                 ],
             )
@@ -404,14 +404,14 @@ fn chain_rows(
                     &|| right(fmt_oi(call_tick.and_then(|t| t.oi), row.call.as_ref())),
                     &|| {
                         right_styled(
-                            fmt_price(call_tick.and_then(|t| t.last_price)),
-                            call_ltp_style,
+                            fmt_pct(call_tick.and_then(ticks::change_percent)),
+                            call_style,
                         )
                     },
                     &|| {
                         right_styled(
-                            fmt_pct(call_tick.and_then(ticks::change_percent)),
-                            call_style,
+                            fmt_price(call_tick.and_then(|t| t.last_price)),
+                            call_ltp_style,
                         )
                     },
                     &|| {
@@ -422,13 +422,13 @@ fn chain_rows(
                             held(row.put.as_ref()),
                         )
                     },
-                    &|| right_styled(fmt_pct(put_tick.and_then(ticks::change_percent)), put_style),
                     &|| {
                         right_styled(
                             fmt_price(put_tick.and_then(|t| t.last_price)),
                             put_ltp_style,
                         )
                     },
+                    &|| right_styled(fmt_pct(put_tick.and_then(ticks::change_percent)), put_style),
                     &|| right(fmt_oi(put_tick.and_then(|t| t.oi), row.put.as_ref())),
                 ],
             );
@@ -891,6 +891,40 @@ mod tests {
     }
 
     #[test]
+    fn both_prices_sit_beside_the_strike() {
+        let mut app = chain_app();
+        for (token, price) in [(1000, 12.5), (2000, 20.0)] {
+            let mut tick = kiteconnect::ticker::Tick::default();
+            tick.instrument_token = token;
+            tick.last_price = Some(price);
+            tick.close = Some(10.0);
+            tick.oi = Some(500);
+            app.ticks.insert(token, tick);
+        }
+        let text = rows(&app, 80, 20);
+        let words = |needle: &str| {
+            let (y, _) = find_once(&text, needle);
+            text[y]
+                .split_whitespace()
+                .filter(|word| !word.contains(['│', '║', '┃', '>', '▶']))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            words("STRIKE"),
+            [
+                "CALL", "OI", "CHG%", "LTP*", "STRIKE", "LTP", "CHG%", "PUT", "OI"
+            ]
+        );
+        assert_eq!(
+            words("24,000"),
+            [
+                "500", "+25.00%", "12.50", "24,000", "20.00", "+100.00%", "500"
+            ]
+        );
+    }
+
+    #[test]
     fn chain_columns_fit_at_full_width_at_every_terminal_width() {
         for area_width in 10..=200u16 {
             let budget = table_budget(area_width);
@@ -913,7 +947,7 @@ mod tests {
     }
 
     #[test]
-    fn chain_sheds_columns_from_the_outside_in() {
+    fn chain_sheds_the_change_first_and_the_call_price_last() {
         let shown = |area_width: u16| -> Vec<usize> {
             let fit = columns::fit_columns(table_budget(area_width), 1, &CHAIN_COLS);
             (0..CHAIN_COLS.len())
@@ -921,10 +955,10 @@ mod tests {
                 .collect()
         };
         assert_eq!(shown(80), vec![0, 1, 2, 3, 4, 5, 6]);
-        assert_eq!(shown(70), vec![0, 1, 2, 3, 5, 6], "PUT CHG% goes first");
-        assert_eq!(shown(60), vec![0, 1, 3, 5, 6], "then CALL CHG%");
-        assert_eq!(shown(50), vec![0, 1, 3, 5], "then PUT OI");
-        assert_eq!(shown(30), vec![1, 3], "a strike and its call LTP survive");
+        assert_eq!(shown(70), vec![0, 1, 2, 3, 4, 6], "PUT CHG% goes first");
+        assert_eq!(shown(60), vec![0, 2, 3, 4, 6], "then CALL CHG%");
+        assert_eq!(shown(50), vec![0, 2, 3, 4], "then PUT OI");
+        assert_eq!(shown(30), vec![2, 3], "a strike and its call LTP survive");
     }
 
     #[test]

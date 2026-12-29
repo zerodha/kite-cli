@@ -2,6 +2,7 @@ use crate::positions::PositionGrouping;
 use crate::tui::app::PRODUCTS;
 use crate::tui::data::{ChartInterval, MoversUniverse};
 use crate::tui::indicators::ChartIndicator;
+use crate::tui::pane_state::StrikeOrder;
 use crate::tui::split::{Split, SplitRatios};
 use ratatui::style::Color;
 use serde::Deserialize;
@@ -537,6 +538,7 @@ pub struct Settings {
     pub default_product: Option<String>,
     pub remember_fno_quantity: Option<bool>,
     pub option_oi_lots: Option<bool>,
+    pub option_strikes_descending: Option<bool>,
     pub privacy: Option<bool>,
     pub chart_interval: Option<String>,
     pub chart_volume: Option<bool>,
@@ -582,6 +584,14 @@ impl Settings {
                     info: solid(&config.info, default.info),
                 }
             }
+        }
+    }
+
+    pub fn option_strike_order(&self) -> StrikeOrder {
+        if self.option_strikes_descending.unwrap_or(false) {
+            StrikeOrder::HighestFirst
+        } else {
+            StrikeOrder::LowestFirst
         }
     }
 
@@ -861,6 +871,16 @@ pub fn save_option_oi_lots(path: &Path, enabled: bool) -> Result<(), String> {
     save_deep_settings_at(
         path,
         vec![(&["option_oi_lots"], serde_json::json!(enabled))],
+    )
+}
+
+pub fn save_option_strike_order(path: &Path, order: StrikeOrder) -> Result<(), String> {
+    save_deep_settings_at(
+        path,
+        vec![(
+            &["option_strikes_descending"],
+            serde_json::json!(order == StrikeOrder::HighestFirst),
+        )],
     )
 }
 

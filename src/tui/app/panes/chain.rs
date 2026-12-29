@@ -36,6 +36,7 @@ impl App {
             KeyCode::Char(']') => self.cycle_chain_expiry(pane, 1),
             KeyCode::Char('u') => self.cycle_chain_underlying(pane, 1),
             KeyCode::Char('o') => self.toggle_chain_oi_lots(),
+            KeyCode::Char('S') => self.reverse_chain_strikes(pane),
             KeyCode::Char('/') => {
                 self.modals.push(Modal::Search(SearchState {
                     purpose: SearchPurpose::ChainUnderlying,
@@ -69,6 +70,31 @@ impl App {
                 "open interest: lots"
             } else {
                 "open interest: quantity"
+            },
+        );
+    }
+
+    fn reverse_chain_strikes(&mut self, pane: PaneId) {
+        let Some(instance) = self.chain_instance_mut(pane) else {
+            return;
+        };
+        let order = instance.strike_order().reversed();
+        instance.set_strike_order(order);
+        self.hit.borrow_mut().invalidate();
+        if let Some(path) = self.settings_file()
+            && let Err(err) = crate::tui::settings::save_option_strike_order(&path, order)
+        {
+            self.toast(
+                ToastLevel::Error,
+                format!("strike order applied but not saved: {err}"),
+            );
+            return;
+        }
+        self.toast(
+            ToastLevel::Info,
+            match order {
+                pane_state::StrikeOrder::LowestFirst => "strikes: lowest first",
+                pane_state::StrikeOrder::HighestFirst => "strikes: highest first",
             },
         );
     }
@@ -360,6 +386,50 @@ mod tests {
             Some(false)
         );
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn reversed_strikes_are_saved_and_a_click_picks_the_strike_drawn_there() {
+        let mut app = priced_workspace();
+        app.list_contracts_for_test(&[("NFO", "NIFTY24500CE", 1005)]);
+        let path =
+            std::env::temp_dir().join(format!("kite-option-strikes-{}.json", std::process::id()));
+        app.settings_path = Some(path.clone());
+        app.set_pane(PaneId::DerivativesChain);
+        let saved = || {
+            crate::tui::settings::from_json(&std::fs::read_to_string(&path).unwrap())
+                .option_strikes_descending
+        };
+        // The rows of the ladder, not the header line above it.
+        let line_of = |app: &App, strike: &str| {
+            let text = screen(app, 160, 45);
+            let line = text
+                .lines()
+                .position(|line| line.contains(strike) && line.contains("99.99L"))
+                .unwrap_or_else(|| panic!("no {strike} in {text}"));
+            u16::try_from(line).unwrap()
+        };
+        assert!(line_of(&app, "24,000") < line_of(&app, "24,500"));
+
+        app.on_key(char_key('S'));
+        assert_eq!(saved(), Some(true));
+        let top = line_of(&app, "24,500");
+        assert!(top < line_of(&app, "24,000"));
+        let selected = app.derivatives_chain.selected().map(|row| row.strike);
+        assert_eq!(selected, Some(24_000.0), "the selection stays");
+
+        click(&mut app, 160, 45, 5, top);
+        app.on_key(char_key('b'));
+        let Some(Modal::Ticket(ticket)) = app.modals.last() else {
+            panic!("no ticket: {:?}", app.modals.last());
+        };
+        assert_eq!(ticket.instrument_token, 1005, "the 24,500 call");
+        app.modals.clear();
+
+        app.on_key(char_key('S'));
+        assert_eq!(saved(), Some(false));
+        assert!(line_of(&app, "24,000") < line_of(&app, "24,500"));
+        std::fs::remove_file(&path).unwrap();
     }
 
     /// The Option Chain workspace with a spot, prices on every leg and candles

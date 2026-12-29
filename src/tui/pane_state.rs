@@ -453,12 +453,30 @@ fn follow_row(follow: Option<&Follow>, rows: &[WatchItem]) -> Option<usize> {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StrikeOrder {
+    #[default]
+    LowestFirst,
+    HighestFirst,
+}
+
+impl StrikeOrder {
+    pub fn reversed(self) -> Self {
+        match self {
+            Self::LowestFirst => Self::HighestFirst,
+            Self::HighestFirst => Self::LowestFirst,
+        }
+    }
+}
+
 pub struct ChainPane {
     underlying: String,
     /// Set when the user picked a contract; otherwise the chain chooses.
     exchange: Option<String>,
     expiry: Option<String>,
+    /// The rows are in the order shown, `strike_order`.
     chain: Option<OptionChain>,
+    strike_order: StrikeOrder,
     spot_token: Option<u32>,
     call_focus: bool,
     recentered: bool,
@@ -480,6 +498,7 @@ impl ChainPane {
             exchange: None,
             expiry: None,
             chain: None,
+            strike_order: StrikeOrder::default(),
             spot_token: None,
             call_focus: true,
             recentered: false,
@@ -533,7 +552,25 @@ impl ChainPane {
         self.expiry = expiry;
     }
 
-    pub fn install(&mut self, chain: OptionChain, spot_token: Option<u32>, spot: Option<f64>) {
+    pub fn strike_order(&self) -> StrikeOrder {
+        self.strike_order
+    }
+
+    /// The selection stays on its strike.
+    pub fn set_strike_order(&mut self, order: StrikeOrder) {
+        if self.strike_order != order {
+            self.strike_order = order;
+            if let Some(chain) = &mut self.chain {
+                chain.rows.reverse();
+            }
+        }
+    }
+
+    /// Takes a chain with ascending strikes.
+    pub fn install(&mut self, mut chain: OptionChain, spot_token: Option<u32>, spot: Option<f64>) {
+        if self.strike_order == StrikeOrder::HighestFirst {
+            chain.rows.reverse();
+        }
         self.expiry.clone_from(&chain.expiry);
         self.spot_token = spot_token;
         self.chain = Some(chain);
@@ -586,8 +623,10 @@ impl ChainPane {
                 .min_by(|(_, a), (_, b)| {
                     (a.strike - spot)
                         .abs()
-                        .partial_cmp(&(b.strike - spot).abs())
-                        .unwrap_or(std::cmp::Ordering::Equal)
+                        .total_cmp(&(b.strike - spot).abs())
+                        // Halfway between two strikes, the order shown must
+                        // not decide which one is the ATM.
+                        .then(a.strike.total_cmp(&b.strike))
                 })
                 .map(|(idx, _)| idx),
             None => Some(rows.len() / 2),
@@ -1128,7 +1167,7 @@ mod tests {
 
 #[cfg(test)]
 mod pane_tests {
-    use super::{BidsPane, BidsRowId, ChainPane};
+    use super::{BidsPane, BidsRowId, ChainPane, StrikeOrder};
     use crate::instruments::{OptionChain, OptionLeg, OptionRow};
     use crate::tui::bids::Section;
 
@@ -1258,6 +1297,31 @@ mod pane_tests {
             "the guard fires once per build, so a scroll stands"
         );
         assert_eq!(pane.display_row(), 3);
+    }
+
+    #[test]
+    fn reversing_the_strikes_keeps_the_selection_and_the_atm() {
+        let strikes = [24_800.0, 24_900.0, 25_000.0, 25_100.0];
+        let shown = |pane: &ChainPane| pane.rows().iter().map(|row| row.strike).collect::<Vec<_>>();
+        let mut pane = ChainPane::new("NIFTY");
+        pane.install(ladder("NIFTY", "2026-09-24", &strikes), Some(1), None);
+        assert_eq!(focused_symbol(&pane), "NIFTY25000CE");
+
+        pane.set_strike_order(StrikeOrder::HighestFirst);
+        assert_eq!(shown(&pane), [25_100.0, 25_000.0, 24_900.0, 24_800.0]);
+        assert_eq!(focused_symbol(&pane), "NIFTY25000CE");
+        assert_eq!(pane.display_row(), 1);
+        assert!(pane.awaits_spot(), "a new order is not a choice of strike");
+        pane.step(1);
+        assert_eq!(focused_symbol(&pane), "NIFTY24900CE", "down is lower now");
+
+        let halfway = Some(24_950.0);
+        pane.install(ladder("NIFTY", "2026-10-29", &strikes), Some(1), halfway);
+        assert_eq!(shown(&pane)[0], 25_100.0, "a new ladder keeps the order");
+        assert_eq!(focused_symbol(&pane), "NIFTY24900CE");
+        pane.set_strike_order(StrikeOrder::LowestFirst);
+        assert_eq!(shown(&pane), strikes);
+        assert_eq!(pane.atm_row(halfway), Some(1), "24,900 in either order");
     }
 
     fn issues(labels: &[&str]) -> Vec<Option<BidsRowId>> {

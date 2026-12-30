@@ -165,7 +165,7 @@ mod render_tests {
     #[test]
     fn theme_picker_empty_results_render_placeholder() {
         let state = ThemePickerState {
-            input: "zzz".to_string(),
+            input: "zzz".into(),
             selected: 0,
             results: Vec::new(),
             preview_base: None,
@@ -264,7 +264,7 @@ mod render_tests {
         let last = results.len() - 1;
         let name = results[last];
         let state = ThemePickerState {
-            input: String::new(),
+            input: "".into(),
             selected: last,
             results,
             preview_base: settings::preset("kite"),
@@ -285,7 +285,7 @@ mod render_tests {
     fn the_theme_filter_keeps_its_caret_inside_the_well() {
         let app = test_app();
         let state = ThemePickerState {
-            input: "cat".to_string(),
+            input: "cat".into(),
             selected: 0,
             results: vec!["catppuccin"],
             preview_base: settings::preset("kite"),
@@ -294,7 +294,7 @@ mod render_tests {
         assert!(text.contains("Filter  [cat"), "{text}");
         let long = "x".repeat(200);
         let state = ThemePickerState {
-            input: long,
+            input: long.into(),
             selected: 0,
             results: Vec::new(),
             preview_base: settings::preset("kite"),

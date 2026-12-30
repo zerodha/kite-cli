@@ -591,7 +591,7 @@ mod tests {
 
         let previewed = settings::theme();
         press(&mut app, KeyCode::Tab);
-        assert_eq!(state(&app).input, format!("theme {preset}"));
+        assert_eq!(state(&app).input.to_string(), format!("theme {preset}"));
         assert_eq!(settings::theme(), previewed);
 
         press(&mut app, KeyCode::Esc);
@@ -648,7 +648,7 @@ mod tests {
         let before = state(&app).input.to_string();
         let selected = state(&app).selected;
         press(&mut app, KeyCode::BackTab);
-        assert_eq!(state(&app).input, before);
+        assert_eq!(state(&app).input.to_string(), before);
         assert_eq!(state(&app).selected, selected);
         assert_eq!(
             app.workspace(),

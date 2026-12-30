@@ -284,20 +284,16 @@ fn active_creds_field(state: &mut CredsState) -> &mut TextInput {
 }
 
 fn apply_totp_key(state: &mut TotpState, key: KeyEvent) -> Option<String> {
-    match key.code {
-        KeyCode::Enter => {
-            let otp = state.otp.trim().to_string();
-            if otp.is_empty() {
-                state.error = Some(format!("{} is required", state.label()));
-                return None;
-            }
-            Some(otp)
-        }
-        _ => {
-            state.otp.key(key);
-            None
-        }
+    if key.code != KeyCode::Enter {
+        state.otp.key(key);
+        return None;
     }
+    let otp = state.otp.trim().to_string();
+    if otp.is_empty() {
+        state.error = Some(format!("{} is required", state.label()));
+        return None;
+    }
+    Some(otp)
 }
 
 async fn select_next_method(auth: &TrustedAuth, state: &mut TotpState) {

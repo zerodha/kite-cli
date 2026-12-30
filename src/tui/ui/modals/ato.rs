@@ -1,40 +1,40 @@
-use super::{CANCEL, FIELD_HELP};
+use super::{CANCEL, FieldKeys, field_footer};
 use crate::tui::alerts;
 use crate::tui::app::{App, AtoItemFocus, AtoItemFormState, Side};
 use crate::tui::form::ModalField;
 use crate::tui::format;
+use crate::tui::text_input::TextInput;
 use crate::tui::ui::forms;
 use crate::tui::ui::{always, nav};
 use ratatui::Frame;
 
 pub(in crate::tui::ui) fn ato_item_footer(state: &AtoItemFormState) -> &'static forms::FormFooter {
+    let keys = if state.focus.is_choice() {
+        FieldKeys::Choice
+    } else {
+        FieldKeys::Number
+    };
     if state.editing.is_some() {
-        return const {
-            &forms::FormFooter {
-                help: FIELD_HELP,
-                actions: &[
-                    forms::FormAction {
-                        key: "Enter",
-                        label: "Keep changes",
-                        kind: forms::ActionKind::Primary,
-                    },
-                    forms::FormAction {
-                        key: "Esc",
-                        label: "Discard changes",
-                        kind: forms::ActionKind::Secondary,
-                    },
-                ],
-                hints: &[
-                    nav(&["Tab:field", "←→/space:choose", "type/↑↓:value"]),
-                    always(&["Enter:keep changes", "Esc:discard"]),
-                ],
-            }
-        };
-    }
-    const {
-        &forms::FormFooter {
-            help: FIELD_HELP,
-            actions: &[
+        field_footer!(
+            keys,
+            &[
+                forms::FormAction {
+                    key: "Enter",
+                    label: "Keep changes",
+                    kind: forms::ActionKind::Primary,
+                },
+                forms::FormAction {
+                    key: "Esc",
+                    label: "Discard changes",
+                    kind: forms::ActionKind::Secondary,
+                },
+            ],
+            &["Enter:keep changes", "Esc:discard"]
+        )
+    } else {
+        field_footer!(
+            keys,
+            &[
                 forms::FormAction {
                     key: "Enter",
                     label: "Add to basket",
@@ -42,11 +42,8 @@ pub(in crate::tui::ui) fn ato_item_footer(state: &AtoItemFormState) -> &'static 
                 },
                 CANCEL,
             ],
-            hints: &[
-                nav(&["Tab:field", "←→/space:choose", "type/↑↓:value"]),
-                always(&["Enter:add to basket", "Esc:cancel"]),
-            ],
-        }
+            &["Enter:add to basket", "Esc:cancel"]
+        )
     }
 }
 
@@ -54,7 +51,7 @@ fn well(
     state: &AtoItemFormState,
     field: AtoItemFocus,
     label: &'static str,
-    value: &str,
+    value: &TextInput,
 ) -> forms::FormItem {
     forms::FormItem::Row(
         forms::FormRow::well(
@@ -232,7 +229,7 @@ mod render_tests {
 |       TTL mins  [5             ]                                     |
 | Adds to the draft basket. Nothing is sent yet.                       |
 +----------------------------------------------------------------------+
-| Tab/Shift-Tab Field  Up/Down Step  Left/Right Choice                 |
+| Tab/Shift-Tab Field  Up/Down Step  Left/Right/Home/End Cursor        |
 | [Enter Add to basket]  [Esc Cancel]                                  |
 +----------------------------------------------------------------------+
 ",
@@ -257,7 +254,7 @@ mod render_tests {
 | Adds to the draft basket. Nothing is sent yet.                                       |
 | Saving the parent alert is a separate action.                                        |
 +--------------------------------------------------------------------------------------+
-| Tab/Shift-Tab Field  Up/Down Step  Left/Right Choice                                 |
+| Tab/Shift-Tab Field  Up/Down Step  Left/Right/Home/End Cursor                        |
 | [Enter Add to basket]  [Esc Cancel]                                                  |
 +--------------------------------------------------------------------------------------+
 ",

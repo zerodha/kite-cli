@@ -400,7 +400,7 @@ pub(in crate::tui::app) fn alert_form(
         name: "INFY".into(),
         instrument_token: token,
         attribute,
-        level: String::new(),
+        level: "".into(),
         level_edited: false,
         operator,
         focus: AlertFormFocus::Attribute,

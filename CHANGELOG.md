@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The number fields of the TUI order ticket and of the GTT, alert, basket order and position conversion forms have a cursor: `←`, `→`, `Home`, `End` and `Delete` work, and typing goes in at the cursor. Only `Backspace` at the end worked, so a wrong first digit meant typing the whole number again. The hints name what the arrow keys do in the field you are in.
+
 ## [0.3.3] - 2026-12-30
 
 ### Added

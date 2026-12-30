@@ -44,6 +44,18 @@ impl TextInput {
         self.cursor += 1;
     }
 
+    /// Drops this character from the start of the text, up to the cursor. The last
+    /// character of the text stays.
+    pub fn trim_start(&mut self, character: char) {
+        while self.cursor > 0
+            && self.text.starts_with(character)
+            && self.text.len() > character.len_utf8()
+        {
+            self.text.remove(0);
+            self.cursor -= 1;
+        }
+    }
+
     /// The same input with a dot for every character, for a password.
     pub fn masked(&self) -> Self {
         Self {

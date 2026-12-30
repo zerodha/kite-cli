@@ -52,10 +52,10 @@ impl App {
                 if let Some(Modal::Ticket(ticket)) = self.modals.last_mut() {
                     // Set here, not passed above: a caller's own quantity is not remembered.
                     if let Some(qty) = qty {
-                        ticket.qty = qty.to_string();
+                        ticket.qty = qty.to_string().into();
                     }
                     if let Some(price) = price {
-                        ticket.price = format!("{price}");
+                        ticket.price = price.to_string().into();
                         ticket.order_type = OrderType::Limit;
                     }
                 }

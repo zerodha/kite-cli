@@ -215,7 +215,7 @@ impl Segment {
 
 #[derive(Debug, Clone)]
 pub enum Control {
-    Well { value: String, width: u16 },
+    Well { value: TextInput, width: u16 },
     Segments(Vec<Segment>),
     Carousel(String),
     Fixed(String),
@@ -231,12 +231,12 @@ pub struct FormRow {
 }
 
 impl FormRow {
-    pub fn well(field: ModalField, label: &'static str, value: &str, focused: bool) -> Self {
+    pub fn well(field: ModalField, label: &'static str, value: &TextInput, focused: bool) -> Self {
         Self {
             field: Some(field),
             label,
             control: Control::Well {
-                value: value.to_string(),
+                value: value.clone(),
                 width: WELL_WIDTH,
             },
             focused,
@@ -399,18 +399,22 @@ pub fn query_row(label: &str, input: &TextInput, content: u16) -> Line<'static> 
     ];
     let bracket = Style::default().fg(format::accent());
     let room = content.saturating_sub(CONTROL_COLUMN).saturating_sub(2);
-    let value = input.spans(room);
-    let used: usize = value
+    spans.extend(bracketed(input.spans(room), room, bracket));
+    Line::from(spans)
+}
+
+fn bracketed(shown: Vec<Span<'static>>, room: u16, bracket: Style) -> Vec<Span<'static>> {
+    let used: usize = shown
         .iter()
         .map(|span| format::display_width(&span.content))
         .sum();
-    spans.push(Span::styled("[", bracket));
-    spans.extend(value);
+    let mut spans = vec![Span::styled("[", bracket)];
+    spans.extend(shown);
     spans.push(Span::raw(
         " ".repeat(usize::from(room).saturating_sub(used)),
     ));
     spans.push(Span::styled("]", bracket));
-    Line::from(spans)
+    spans
 }
 
 fn plain(text: String, style: Style) -> PlacedRow {
@@ -591,7 +595,7 @@ fn place_list_row(rows: &mut Vec<PlacedRow>, row: &ListRow, content: u16) {
     }
 }
 
-fn well_spans(value: &str, width: u16, focused: bool, failed: bool) -> Vec<Span<'static>> {
+fn well_spans(value: &TextInput, width: u16, focused: bool, failed: bool) -> Vec<Span<'static>> {
     let bracket = if failed {
         Style::default().fg(format::error())
     } else if focused {
@@ -599,18 +603,13 @@ fn well_spans(value: &str, width: u16, focused: bool, failed: bool) -> Vec<Span<
     } else {
         format::border_style()
     };
-    let inner = usize::from(width.saturating_sub(2)).max(1);
-    let reserved = usize::from(focused);
-    let room = inner.saturating_sub(reserved).max(1);
-    let shown = clip_tail(value, room);
-    let pad = inner.saturating_sub(format::display_width(&shown) + reserved);
-    let mut spans = vec![Span::styled("[", bracket), Span::raw(shown)];
-    if focused {
-        spans.push(Span::styled(" ", format::filled_style(format::accent())));
-    }
-    spans.push(Span::raw(" ".repeat(pad)));
-    spans.push(Span::styled("]", bracket));
-    spans
+    let inner = width.saturating_sub(2).max(1);
+    let shown = if focused {
+        value.spans(inner)
+    } else {
+        vec![Span::raw(clip_tail(value, usize::from(inner)))]
+    };
+    bracketed(shown, inner, bracket)
 }
 
 fn clip_tail(text: &str, width: usize) -> String {
@@ -904,7 +903,9 @@ fn place_control(
 #[cfg(test)]
 mod tests {
     use super::{ModalLayout, WELL_WIDTH, preferred_width, segment_spans, well_spans, wrap_cells};
+    use crate::tui::text_input::TextInput;
     use crate::tui::ui::forms::Segment;
+    use crossterm::event::KeyCode;
     use ratatui::layout::Rect;
 
     fn area(width: u16, height: u16) -> Rect {
@@ -971,7 +972,7 @@ mod tests {
     }
 
     fn well_text(value: &str, focused: bool) -> String {
-        well_spans(value, WELL_WIDTH, focused, false)
+        well_spans(&value.into(), WELL_WIDTH, focused, false)
             .iter()
             .map(|span| span.content.as_ref())
             .collect()
@@ -989,6 +990,18 @@ mod tests {
         let text = well_text("123456789012345678", true);
         assert_eq!(text, "[6789012345678 ]");
         assert_eq!(crate::tui::format::display_width(&text), 16);
+    }
+
+    #[test]
+    fn a_focused_well_shows_its_cursor_where_the_next_character_goes() {
+        let mut value = TextInput::from("123456789012345678");
+        let mut press = |code: KeyCode| {
+            value.key(code.into());
+            let spans = well_spans(&value, WELL_WIDTH, true, false);
+            (spans[1].content.to_string(), spans[2].content.to_string())
+        };
+        assert_eq!(press(KeyCode::Left), ("678901234567".into(), "8".into()));
+        assert_eq!(press(KeyCode::Home), (String::new(), "1".into()));
     }
 
     #[test]

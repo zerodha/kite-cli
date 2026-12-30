@@ -23,6 +23,7 @@ impl App {
                 // It replaces what the form suggested or someone typed. Added to
                 // that, 10 after a suggested 1 would be 110.
                 Some(number) => {
+                    self.press(KeyCode::End);
                     for _ in current.chars() {
                         self.press(KeyCode::Backspace);
                     }
@@ -55,14 +56,14 @@ impl App {
 
     /// The text of the focused number field, and how a key changes it.
     fn focused_number(&mut self) -> Option<(String, NumberEdit)> {
-        let (buffer, edit) = match self.modals.last_mut()? {
+        let (input, edit) = match self.modals.last_mut()? {
             Modal::Ticket(state) => state.focused_number(),
             Modal::PositionConvert(state) => state.focused_number(),
             Modal::AtoItem(state) => state.focused_number(),
-            Modal::Alert(state) => return state.focused_number(),
+            Modal::Alert(state) => state.focused_number(),
             _ => None,
         }?;
-        Some((buffer.clone(), edit))
+        Some((input.to_string(), edit))
     }
 
     pub(in crate::tui::app) fn press(&mut self, code: KeyCode) {
@@ -514,7 +515,7 @@ pub(in crate::tui::app) mod tests {
         let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, |state| {
             state.order_type = OrderType::Market;
-            state.qty = "7".to_string();
+            state.qty = "7".into();
         });
         assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
 

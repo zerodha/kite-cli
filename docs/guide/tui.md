@@ -295,7 +295,7 @@ Pressing `b` (buy) or `s` (sell) on an instrument row opens the order ticket mod
 └──────────────────────────────────────────────────────────────┘
 ```
 
-- **Field navigation and stepping:** Press `Tab` and `Shift-Tab` to move between fields. Press `↑` and `↓` to increment or decrement numeric values: quantity steps by the contract's lot size, price and trigger step by the tick size, `TTL mins` steps through Kite's supported minute values, and iceberg legs step by `1`. Press `←`/`→` or `Space` to change a selector row.
+- **Field navigation and stepping:** Press `Tab` and `Shift-Tab` to move between fields. Press `↑` and `↓` to increment or decrement numeric values: quantity steps by the contract's lot size, price and trigger step by the tick size, `TTL mins` steps through Kite's supported minute values, and iceberg legs step by `1`. Press `←`/`→` or `Space` to change a selector row. In a number, `←`/`→` and `Home`/`End` move the cursor, `Backspace` and `Delete` remove a digit there, and typing goes in at the cursor. The same keys edit the numbers of the alert, basket order and position conversion forms.
 - **Contextual fields:** Fields that do not apply to the current selection remain visible for layout stability but are skipped during `Tab` navigation (`Price` for `MARKET` and `SL-M` orders, `Trigger` for `MARKET` and `LIMIT` orders, and `TTL mins` unless validity is `TTL`).
 - **Lot and tick validation:** The subtitle displays the instrument's lot size and tick size. Quantities must be multiples of the lot size and prices must be multiples of the tick size; invalid inputs are flagged before you can proceed to the review screen.
 - **Defaults:** `Price` initialises to the current LTP. `Product` defaults to `CNC` for equities and `NRML` for futures and options (customisable via `default_product` in `tui.json`), offering only products valid for that exchange and segment.
@@ -338,7 +338,7 @@ Press `g` on a Watch or Holdings row to open the Good Till Triggered (GTT) ticke
 - Choose the `Attribute`, `Operator`, and `Level`. Use `↑`/`↓` to step the level by tick size, `Space` or `←`/`→` to change selector values, `Enter` to save, and `Esc` to cancel.
   - For a **Simple** alert, pressing `Enter` creates or updates the alert on your account immediately without a separate confirmation screen.
   - For an **ATO** alert, pressing `Enter` opens a mandatory review screen first (see [Alert to order (ATO)](#alert-to-order-ato)).
-- The `Level` field initialises to the attribute's current value and tracks live ticks until you edit it; typing a digit replaces the pre-filled number.
+- The `Level` field initialises to the attribute's current value and tracks live ticks until you edit it; typing a digit replaces the pre-filled number. Move the cursor first to correct that number instead.
 - A level that the market already satisfies is refused locally because it would fire immediately. The TUI checks it when you press `Enter`, and again when you send a reviewed ATO. It needs a live price for that, which it may not have for an alert you edit.
 - If an alert changes on Kite while you edit it, for example because it fires, the TUI refuses to save over that. Close the form and edit the alert again.
 - Alerts on indices (such as `NIFTY 50`) are submitted under the `INDICES` exchange as required by Kite.

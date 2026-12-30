@@ -81,7 +81,7 @@ impl App {
         }
         target.order_type = known_order_type(order);
         if !target.quantity_editable {
-            state.qty = order.quantity.to_string();
+            state.qty = order.quantity.to_string().into();
         }
         Err(FormIssue::general(format!(
             "the order is {terms} now. Check your entries and review again"
@@ -271,7 +271,7 @@ impl App {
                         let seed = self.gtt_seed(&state);
                         state.select(field, intent, seed);
                     }
-                    _ => state.edit(field, code),
+                    _ => state.edit(field, key),
                 }
             }
         }
@@ -372,8 +372,8 @@ mod tests {
                 .position(|kind| *kind == OrderType::Limit)
                 .unwrap();
             state.select(TicketField::OrderType, ControlIntent::Option(limit), seed);
-            state.price = "1500.00".to_string();
-            state.trigger = "1490.00".to_string();
+            state.price = "1500.00".into();
+            state.trigger = "1490.00".into();
         });
         app.on_key(char_key_code(KeyCode::Enter));
         render(&app, W, H);
@@ -416,8 +416,8 @@ mod tests {
 
     fn send_quantity(app: &mut App, exchange: &str, symbol: &str, token: u32, qty: &str) {
         open_and_review(app, exchange, symbol, token, |state| {
-            state.qty = qty.to_string();
-            state.price = "100.00".to_string();
+            state.qty = qty.to_string().into();
+            state.price = "100.00".into();
         });
         app.on_key(char_key_code(KeyCode::Char('y')));
         app.pending_action = false;
@@ -436,7 +436,7 @@ mod tests {
         let Some(Modal::Ticket(state)) = app.modals.pop() else {
             panic!("expected a ticket modal");
         };
-        state.qty
+        state.qty.to_string()
     }
 
     #[tokio::test]
@@ -469,7 +469,7 @@ mod tests {
             650,
             Some("NRML"),
         );
-        edit_ticket(&mut app, |state| state.price = "100.00".to_string());
+        edit_ticket(&mut app, |state| state.price = "100.00".into());
         app.on_key(char_key_code(KeyCode::Enter));
         render(&app, W, H);
         app.on_key(char_key_code(KeyCode::Char('y')));
@@ -487,8 +487,8 @@ mod tests {
 
         let mut app = fno_app(true);
         open_and_review(&mut app, "NFO", "NIFTY26DECFUT", 1, |state| {
-            state.qty = "195".to_string();
-            state.price = "100.00".to_string();
+            state.qty = "195".into();
+            state.price = "100.00".into();
         });
         app.on_key(char_key_code(KeyCode::Esc));
         app.on_key(char_key_code(KeyCode::Esc));
@@ -628,7 +628,7 @@ mod tests {
             state.tradingsymbol.as_str(),
             PRODUCTS[state.product],
             state.order_type,
-            state.qty.as_str(),
+            &*state.qty,
         )
     }
 
@@ -645,7 +645,7 @@ mod tests {
             open(&mut app, 0);
             send_ticket(&mut app, |state| {
                 mis_market(state);
-                state.qty = "195".to_string();
+                state.qty = "195".into();
             });
             open(&mut app, 1);
             assert_eq!(
@@ -662,7 +662,7 @@ mod tests {
         buy_from_watch(&mut app, 0);
         send_ticket(&mut app, |state| {
             mis_market(state);
-            state.qty = "195".to_string();
+            state.qty = "195".into();
         });
         buy_from_palette(&mut app, 0, Some(130));
         assert_eq!(open_ticket_state(&app).qty, "130");
@@ -747,7 +747,7 @@ mod tests {
         app.set_pane(PaneId::PortfolioPositions);
         app.set_selection(0);
         app.on_key(char_key('x'));
-        edit_ticket(&mut app, |state| state.price = "100".to_string());
+        edit_ticket(&mut app, |state| state.price = "100".into());
         app
     }
 
@@ -820,7 +820,7 @@ mod tests {
         app.on_data(held(7));
         app.set_pane(PaneId::PortfolioHoldings);
         app.on_key(char_key('s'));
-        edit_ticket(&mut app, |state| state.price = "100".to_string());
+        edit_ticket(&mut app, |state| state.price = "100".into());
         enter(&mut app);
         app.on_data(held(2));
         enter(&mut app);
@@ -861,10 +861,10 @@ mod tests {
                     1, 110.0,
                 )]));
                 edit_ticket(&mut app, |state| {
-                    state.qty = "5".to_string();
-                    state.price = "100".to_string();
+                    state.qty = "5".into();
+                    state.price = "100".into();
                     if state.is_gtt() {
-                        state.trigger = "101".to_string();
+                        state.trigger = "101".into();
                     }
                 });
                 enter(&mut app);
@@ -897,7 +897,7 @@ mod tests {
             app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
             app.on_data(DataEvent::Orders(Ok(vec![order(filled)])));
             app.open_modify_ticket(&order(filled));
-            edit_ticket(&mut app, |state| state.qty = quantity.to_string());
+            edit_ticket(&mut app, |state| state.qty = quantity.to_string().into());
             enter(&mut app);
             app
         };
@@ -939,7 +939,7 @@ mod tests {
             app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
             app.on_data(DataEvent::Orders(Ok(vec![order(7.0)])));
             app.open_modify_ticket(&order(7.0));
-            edit_ticket(&mut app, |state| state.qty = "9".to_string());
+            edit_ticket(&mut app, |state| state.qty = "9".into());
             enter(&mut app);
             let Some(Modal::Confirm(review)) = app.modals.last() else {
                 panic!("the change opens a review");
@@ -991,7 +991,7 @@ mod tests {
             app.set_pane(PaneId::PortfolioHoldings);
             app.on_key(char_key('s'));
             edit_ticket(&mut app, |state| {
-                state.price = "100".to_string();
+                state.price = "100".into();
                 state.product = product(select);
             });
             app.on_data(held(free, mtf));
@@ -1066,7 +1066,7 @@ mod tests {
         app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
         app.on_data(DataEvent::Orders(Ok(vec![order.clone()])));
         app.open_modify_ticket(&order);
-        edit_ticket(&mut app, |state| state.price = "101".to_string());
+        edit_ticket(&mut app, |state| state.price = "101".into());
         enter(&mut app);
         assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
         (app, order)
@@ -1217,7 +1217,7 @@ mod tests {
             app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
             app.on_data(DataEvent::Orders(Ok(vec![order.clone()])));
             app.open_modify_ticket(&order);
-            edit_ticket(&mut app, |state| state.price = price.to_string());
+            edit_ticket(&mut app, |state| state.price = price.to_string().into());
             enter(&mut app);
             assert_eq!(review_quantity(&app), "10 (unchanged)", "{variety}");
             order.filled_quantity = 3.0;

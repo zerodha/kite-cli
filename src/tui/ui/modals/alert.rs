@@ -1,5 +1,5 @@
 use super::alert_review::alert_review_lines;
-use super::{CANCEL, FIELD_HELP};
+use super::{CANCEL, FieldKeys, field_footer};
 use crate::tui::alerts;
 use crate::tui::app::{AlertFormFocus, AlertFormStage, AlertFormState, App, Modal};
 use crate::tui::form::ModalField;
@@ -91,29 +91,28 @@ pub(in crate::tui::ui) fn alert_footer(state: &AlertFormState) -> &'static forms
             }
         };
     }
+    let keys = if state.focus == AlertFormFocus::Level {
+        FieldKeys::Number
+    } else {
+        FieldKeys::Choice
+    };
     if state.ato {
-        return const {
-            &forms::FormFooter {
-                help: FIELD_HELP,
-                actions: &[
-                    forms::FormAction {
-                        key: "Enter",
-                        label: "Review save",
-                        kind: forms::ActionKind::Primary,
-                    },
-                    CANCEL,
-                ],
-                hints: &[
-                    nav(&["Tab/Shift-Tab:field", "←→/space:choose", "type/↑↓:value"]),
-                    always(&["Enter:review save", "Esc:cancel"]),
-                ],
-            }
-        };
-    }
-    const {
-        &forms::FormFooter {
-            help: FIELD_HELP,
-            actions: &[
+        field_footer!(
+            keys,
+            &[
+                forms::FormAction {
+                    key: "Enter",
+                    label: "Review save",
+                    kind: forms::ActionKind::Primary,
+                },
+                CANCEL,
+            ],
+            &["Enter:review save", "Esc:cancel"]
+        )
+    } else {
+        field_footer!(
+            keys,
+            &[
                 forms::FormAction {
                     key: "Enter",
                     label: "Save to Kite",
@@ -121,11 +120,8 @@ pub(in crate::tui::ui) fn alert_footer(state: &AlertFormState) -> &'static forms
                 },
                 CANCEL,
             ],
-            hints: &[
-                nav(&["Tab/Shift-Tab:field", "←→/space:choose", "type/↑↓:value"]),
-                always(&["Enter:save to Kite", "Esc:cancel"]),
-            ],
-        }
+            &["Enter:save to Kite", "Esc:cancel"]
+        )
     }
 }
 
@@ -395,7 +391,7 @@ mod render_tests {
 | Notifies when the condition matches.                                 |
 | Kite keeps watching after you close the terminal.                    |
 +----------------------------------------------------------------------+
-| Tab/Shift-Tab Field  Up/Down Step  Left/Right Choice                 |
+| Tab/Shift-Tab Field  Up/Down Step  Left/Right/Home/End Cursor        |
 | [Enter Save to Kite]  [Esc Cancel]                                   |
 +----------------------------------------------------------------------+
 ",
@@ -419,7 +415,7 @@ mod render_tests {
 | Kite keeps watching after you close the terminal.                                    |
 | The Level error stays until Level or its controlling attribute changes.              |
 +--------------------------------------------------------------------------------------+
-| Tab/Shift-Tab Field  Up/Down Step  Left/Right Choice                                 |
+| Tab/Shift-Tab Field  Up/Down Step  Left/Right/Home/End Cursor                        |
 | [Enter Save to Kite]  [Esc Cancel]                                                   |
 +--------------------------------------------------------------------------------------+
 ",

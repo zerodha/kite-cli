@@ -8,6 +8,7 @@ use super::{
 use crate::tui::app::{Side, product_label_index};
 use crate::tui::data::Position;
 use crate::tui::form::{ControlIntent, FormViewport};
+use crate::tui::text_input::TextInput;
 use crossterm::event::KeyCode;
 use kiteconnect::{OrderType, Variety};
 use proptest::prelude::*;
@@ -20,17 +21,17 @@ fn ticket() -> TicketState {
         instrument_token: 408_065,
         modify: None,
         kind: TicketKind::Regular,
-        qty: "10".to_string(),
-        price: "1523.40".to_string(),
-        trigger: String::new(),
+        qty: "10".into(),
+        price: "1523.40".into(),
+        trigger: "".into(),
         gtt_price_is_default: false,
         gtt_oco: false,
         gtt_single_is_target: false,
         gtt_trailing: false,
-        trailing_points: String::new(),
-        trigger2: String::new(),
-        price2: String::new(),
-        qty2: String::new(),
+        trailing_points: "".into(),
+        trigger2: "".into(),
+        price2: "".into(),
+        qty2: "".into(),
         order_type: OrderType::Limit,
         product: 0,  // CNC
         validity: 0, // DAY
@@ -46,7 +47,7 @@ fn ticket() -> TicketState {
         market_protection: false,
         variety: 0,
         before_cover: None,
-        iceberg_legs: "2".to_string(),
+        iceberg_legs: "2".into(),
         fno_quantity_key: None,
         closing: None,
     }
@@ -83,7 +84,7 @@ fn conversion_uses_the_selected_bucket_sign_and_web_payload() {
 
     let mut state = PositionConversionState::new(&position, 1).expect("convertible");
     state.selected = 1;
-    state.qty = "20".to_string();
+    state.qty = "20".into();
     let confirm = build_position_conversion_confirm(&state).expect("valid conversion");
     let PendingAction::ConvertPosition { form } = confirm.action else {
         panic!("expected conversion action");
@@ -116,8 +117,8 @@ fn auction_confirm_is_an_invariant_sell_cnc_limit_day_order() {
     state.kind = TicketKind::Auction {
         auction_number: "AUC-42".to_string(),
     };
-    state.qty = "7".to_string();
-    state.price = "1523.40".to_string();
+    state.qty = "7".into();
+    state.price = "1523.40".into();
     let confirm = build_confirm(&state, None, 0).expect("auction confirmation");
     assert!(matches!(
         confirm.action,
@@ -149,8 +150,8 @@ fn auction_confirm_rejects_quantity_above_instrument_maximum() {
     state.kind = TicketKind::Auction {
         auction_number: "AUC-42".to_string(),
     };
-    state.qty = "7".to_string();
-    state.price = "1523.40".to_string();
+    state.qty = "7".into();
+    state.price = "1523.40".into();
     state.max_order_quantity = Some(6);
 
     assert_eq!(
@@ -195,7 +196,7 @@ fn builds_automatic_amo_regular_and_other_varieties() {
 
     let mut cover = ticket();
     cover.variety = 2;
-    cover.trigger = "1500.00".to_string();
+    cover.trigger = "1500.00".into();
     cover.validity = 2;
     let confirm = build_confirm(&cover, None, 0).unwrap();
     assert!(matches!(
@@ -318,7 +319,7 @@ fn a_review_shows_every_value_the_request_sends_and_nothing_else() {
 #[test]
 fn a_quantity_too_large_to_send_is_refused() {
     let mut state = ticket();
-    state.qty = u64::MAX.to_string();
+    state.qty = u64::MAX.to_string().into();
     assert_eq!(
         build_confirm(&state, None, 0).unwrap_err().message,
         "quantity must be a positive integer"
@@ -432,7 +433,7 @@ fn modify_locks_product_and_keeps_original() {
 #[test]
 fn rejects_limit_without_price() {
     let mut state = ticket();
-    state.price = String::new();
+    state.price = "".into();
     assert!(build_confirm(&state, None, 0).is_err());
 }
 
@@ -440,7 +441,7 @@ fn rejects_limit_without_price() {
 fn market_order_omits_price() {
     let mut state = ticket();
     state.order_type = OrderType::Market;
-    state.price = "999".to_string();
+    state.price = "999".into();
     let confirm = build_confirm(&state, None, 0).unwrap();
     let form = wire_form(&confirm.action);
     assert!(!form.iter().any(|(k, _)| k == "price"));
@@ -473,17 +474,17 @@ fn market_and_sl_m_focus_skip_disabled_price_fields() {
 fn rejects_qty_not_multiple_of_lot() {
     let mut state = ticket();
     state.lot_size = 400;
-    state.qty = "500".to_string();
+    state.qty = "500".into();
     let err = build_confirm(&state, None, 0).unwrap_err().message;
     assert_eq!(err, "quantity must be a multiple of lot size 400");
-    state.qty = "800".to_string();
+    state.qty = "800".into();
     assert!(build_confirm(&state, None, 0).is_ok());
 }
 
 #[test]
 fn rejects_price_off_tick() {
     let mut state = ticket();
-    state.price = "1523.43".to_string(); // not a 0.05 multiple
+    state.price = "1523.43".into(); // not a 0.05 multiple
     let err = build_confirm(&state, None, 0).unwrap_err().message;
     assert_eq!(err, "price must be a multiple of tick size 0.05");
 }
@@ -542,7 +543,7 @@ fn signed_alert_steps_cross_zero_without_clamping() {
 fn gtt_ticket() -> TicketState {
     let mut state = ticket();
     state.kind = TicketKind::Gtt { modify: None };
-    state.trigger = "1500.00".to_string();
+    state.trigger = "1500.00".into();
     state
 }
 
@@ -569,7 +570,7 @@ fn gtt_trailing_single_builds_kite_web_wire_format() {
     let mut state = gtt_ticket();
     state.side = Side::Sell;
     state.gtt_trailing = true;
-    state.trailing_points = "2.00".to_string();
+    state.trailing_points = "2.00".into();
     let confirm = build_confirm(&state, Some(1523.40), 0).unwrap();
     assert!(matches!(confirm.action, PendingAction::PlaceGtt { .. }));
     let (kind, condition, _) = gtt_wire_form(&confirm.action);
@@ -581,10 +582,10 @@ fn gtt_trailing_single_builds_kite_web_wire_format() {
 fn gtt_trailing_rejects_buy_and_missing_points() {
     let mut state = gtt_ticket();
     state.gtt_trailing = true;
-    state.trailing_points = "2.00".to_string();
+    state.trailing_points = "2.00".into();
     assert!(build_confirm(&state, Some(1523.40), 0).is_err());
     state.side = Side::Sell;
-    state.trailing_points.clear();
+    state.trailing_points = TextInput::default();
     assert!(build_confirm(&state, Some(1523.40), 0).is_err());
 }
 
@@ -593,7 +594,7 @@ fn trailing_points_reject_numeric_overflow() {
     let mut state = gtt_ticket();
     state.side = Side::Sell;
     state.gtt_trailing = true;
-    state.trailing_points = "9".repeat(400);
+    state.trailing_points = "9".repeat(400).into();
     let issue = build_confirm(&state, Some(1523.40), 0).unwrap_err();
     assert_eq!(issue.field, Some(TicketField::TrailPoints));
     assert_eq!(issue.message, "trailing points must be a positive number");
@@ -615,7 +616,7 @@ fn gtt_rejects_intraday_product_and_emits_delivery() {
 #[test]
 fn gtt_requires_trigger() {
     let mut state = gtt_ticket();
-    state.trigger = String::new();
+    state.trigger = "".into();
     assert!(build_confirm(&state, None, 0).is_err());
 }
 
@@ -695,7 +696,7 @@ fn a_modify_to_market_or_sl_m_sends_market_protection() {
         (Limit, Sl, None, None),
     ] {
         let mut state = ticket();
-        state.trigger = "1500.00".to_string();
+        state.trigger = "1500.00".into();
         state.order_type = from;
         state.market_protection = true;
         state.modify = Some(ModifyTarget {
@@ -745,7 +746,7 @@ fn only_a_cash_modify_to_market_offers_the_closing_auction() {
         let mut state = ticket();
         state.exchange = exchange.to_string();
         state.product = product;
-        state.trigger = "1500.00".to_string();
+        state.trigger = "1500.00".into();
         state.order_type = to;
         state.market_protection = false;
         state.modify = Some(ModifyTarget {
@@ -779,11 +780,11 @@ fn oco_ticket() -> TicketState {
     state.tradingsymbol = "INFY26DECFUT".to_string();
     state.product = product_label_index("NRML");
     state.gtt_oco = true;
-    state.trigger = "1550.00".to_string();
-    state.price = "1551.00".to_string();
-    state.trigger2 = "1500.00".to_string();
-    state.price2 = "1499.00".to_string();
-    state.qty2 = "5".to_string();
+    state.trigger = "1550.00".into();
+    state.price = "1551.00".into();
+    state.trigger2 = "1500.00".into();
+    state.price2 = "1499.00".into();
+    state.qty2 = "5".into();
     state
 }
 
@@ -852,7 +853,7 @@ fn gtt_trailing_oco_uses_trailing_two_leg_type() {
     let mut state = oco_ticket();
     state.select(TicketField::Side, ControlIntent::Option(1), NO_SEED);
     state.gtt_trailing = true;
-    state.trailing_points = "2.00".to_string();
+    state.trailing_points = "2.00".into();
     let confirm = build_confirm(&state, Some(1523.40), 0).unwrap();
     assert!(matches!(confirm.action, PendingAction::PlaceGtt { .. }));
     let (kind, condition, _) = gtt_wire_form(&confirm.action);
@@ -871,7 +872,7 @@ fn a_gtt_review_states_the_price_and_the_move_that_fires_it() {
     };
     let mut state = gtt_ticket();
     state.side = Side::Sell;
-    state.trailing_points = "2.00".to_string();
+    state.trailing_points = "2.00".into();
     for modify in [None, Some(42)] {
         state.kind = TicketKind::Gtt {
             modify: modify.map(i64::into),
@@ -938,7 +939,7 @@ fn a_gtt_refresh_keeps_both_legs_and_refuses_either_boundary() {
             state.select(TicketField::Side, ControlIntent::Option(1), NO_SEED);
         }
         state.gtt_trailing = trailing;
-        state.trailing_points = "2.00".to_string();
+        state.trailing_points = "2.00".into();
         let mut review = build_confirm(&state, Some(1523.40), 0).unwrap();
         let (kind, mut condition, orders) = gtt_wire_form(&review.action);
         let PendingAction::PlaceGtt { params } = &mut review.action else {
@@ -956,13 +957,13 @@ fn a_gtt_refresh_keeps_both_legs_and_refuses_either_boundary() {
 #[test]
 fn gtt_oco_rejects_equal_or_zero_triggers() {
     let mut state = oco_ticket();
-    state.trigger2 = "1550.00".to_string();
+    state.trigger2 = "1550.00".into();
     let err = build_confirm(&state, Some(1523.40), 0).unwrap_err().message;
     assert!(err.contains("different"), "unexpected error: {err}");
     let mut state = oco_ticket();
-    state.trigger2 = "0".to_string();
+    state.trigger2 = "0".into();
     assert!(build_confirm(&state, Some(1523.40), 0).is_err());
-    state.trigger2 = String::new();
+    state.trigger2 = "".into();
     assert!(build_confirm(&state, Some(1523.40), 0).is_err());
 }
 
@@ -1045,9 +1046,9 @@ fn autoslice_param_only_when_enabled() {
 #[test]
 fn confirmation_lines_include_ttl_and_iceberg() {
     let mut state = ticket();
-    state.qty = "100".to_string();
+    state.qty = "100".into();
     state.order_type = OrderType::Sl;
-    state.trigger = "1520.00".to_string();
+    state.trigger = "1520.00".into();
     state.validity = 2;
     state.validity_ttl = 5;
     state.variety = 1;
@@ -1099,7 +1100,7 @@ fn ttl_validities_emit_supported_minutes() {
 fn ticket_prefs_normalize_sl_and_sl_m_to_limit_but_keep_market() {
     let mut state = ticket();
     state.order_type = OrderType::Sl; // SL
-    state.trigger = "1520.00".to_string();
+    state.trigger = "1520.00".into();
     let confirm = build_confirm(&state, None, 0).unwrap();
     let (_, prefs) = confirm.ticket_prefs.expect("place ticket must store prefs");
     assert_eq!(
@@ -1110,7 +1111,7 @@ fn ticket_prefs_normalize_sl_and_sl_m_to_limit_but_keep_market() {
 
     let mut state = ticket();
     state.order_type = OrderType::SlM; // SL-M
-    state.trigger = "1520.00".to_string();
+    state.trigger = "1520.00".into();
     let confirm = build_confirm(&state, None, 0).unwrap();
     let (_, prefs) = confirm.ticket_prefs.expect("place ticket must store prefs");
     assert_eq!(
@@ -1143,8 +1144,8 @@ fn ticket_prefs_normalize_sl_and_sl_m_to_limit_but_keep_market() {
 fn iceberg_variety_derives_leg_quantity() {
     let mut state = ticket();
     state.variety = 1; // iceberg
-    state.iceberg_legs = "3".to_string();
-    state.qty = "99".to_string();
+    state.iceberg_legs = "3".into();
+    state.qty = "99".into();
     let confirm = build_confirm(&state, None, 0).unwrap();
     assert!(matches!(
         confirm.action,
@@ -1167,8 +1168,8 @@ fn iceberg_variety_derives_leg_quantity() {
 fn iceberg_rounds_uneven_split_up_like_kite_web() {
     let mut state = ticket();
     state.variety = 1;
-    state.iceberg_legs = "3".to_string();
-    state.qty = "100".to_string();
+    state.iceberg_legs = "3".into();
+    state.qty = "100".into();
     let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     let per_leg = form
         .iter()
@@ -1182,12 +1183,12 @@ fn iceberg_splits_are_lot_aligned() {
     let mut state = ticket();
     state.variety = 1;
     state.lot_size = 75;
-    state.iceberg_legs = "2".to_string();
-    state.qty = "150".to_string();
+    state.iceberg_legs = "2".into();
+    state.qty = "150".into();
     let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     let get = |key: &str| form.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
     assert_eq!(get("iceberg_quantity"), Some("75"));
-    state.qty = "225".to_string();
+    state.qty = "225".into();
     let form = wire_form(&build_confirm(&state, None, 0).unwrap().action);
     let per_leg = form
         .iter()
@@ -1203,8 +1204,8 @@ fn commodity_exchanges_reject_iceberg_orders() {
         state.exchange = exchange.to_string();
         state.product = 2; // NRML
         state.variety = 1;
-        state.qty = "10".to_string();
-        state.iceberg_legs = "2".to_string();
+        state.qty = "10".into();
+        state.iceberg_legs = "2".into();
         let err = build_confirm(&state, None, 0).unwrap_err().message;
         assert_eq!(
             err,
@@ -1218,9 +1219,9 @@ fn commodity_exchanges_reject_iceberg_orders() {
 fn iceberg_rejects_bad_legs() {
     let mut state = ticket();
     state.variety = 1;
-    state.qty = "100".to_string();
+    state.qty = "100".into();
     for legs in ["1", "51"] {
-        state.iceberg_legs = legs.to_string();
+        state.iceberg_legs = legs.to_string().into();
         assert_eq!(
             build_confirm(&state, None, 0).unwrap_err().field,
             Some(TicketField::Legs)
@@ -1235,17 +1236,17 @@ fn fno_iceberg_under_five_lots_quotes_kite_webs_message() {
     state.product = 2; // NRML
     state.variety = 1;
     state.lot_size = 65;
-    state.qty = "65".to_string();
-    state.iceberg_legs = "2".to_string();
+    state.qty = "65".into();
+    state.iceberg_legs = "2".into();
     assert_eq!(
         build_confirm(&state, Some(39.95), 0).unwrap_err().message,
         "F&O Iceberg orders require minimum 5 lots (or 325 order qty.)"
     );
-    state.qty = "325".to_string();
+    state.qty = "325".into();
     assert!(build_confirm(&state, Some(39.95), 0).is_ok());
 
     state.lot_size = 1;
-    state.qty = "4".to_string();
+    state.qty = "4".into();
     assert_eq!(
         build_confirm(&state, Some(39.95), 0).unwrap_err().message,
         "F&O Iceberg orders require minimum 5 lots/qty."
@@ -1256,8 +1257,8 @@ fn fno_iceberg_under_five_lots_quotes_kite_webs_message() {
 fn equity_iceberg_requires_a_one_lakh_order_value() {
     let mut state = ticket();
     state.variety = 1;
-    state.qty = "100".to_string();
-    state.price = "500.00".to_string();
+    state.qty = "100".into();
+    state.price = "500.00".into();
     assert_eq!(
         build_confirm(&state, Some(500.0), 0).unwrap_err().message,
         "Equity Iceberg orders require minimum 1,00,000 value, set order qty. to atleast 200 \
@@ -1268,7 +1269,7 @@ fn equity_iceberg_requires_a_one_lakh_order_value() {
         Some(TicketField::Quantity),
         "the limit price sets the value, so no tick is needed"
     );
-    state.qty = "200".to_string();
+    state.qty = "200".into();
     assert!(build_confirm(&state, Some(500.0), 0).is_ok());
     assert!(build_confirm(&state, None, 0).is_ok());
 
@@ -1293,9 +1294,9 @@ fn a_bfo_order_cannot_expire_after_some_minutes() {
 fn iceberg_leg_count_above_quantity_uses_kite_webs_unit() {
     let mut state = ticket();
     state.variety = 1;
-    state.qty = "19".to_string();
-    state.price = "6000.00".to_string();
-    state.iceberg_legs = "20".to_string();
+    state.qty = "19".into();
+    state.price = "6000.00".into();
+    state.iceberg_legs = "20".into();
     assert_eq!(
         build_confirm(&state, Some(6000.0), 0).unwrap_err().message,
         "Order qty. should be greater than Iceberg legs"
@@ -1306,8 +1307,8 @@ fn iceberg_leg_count_above_quantity_uses_kite_webs_unit() {
     fno.product = 2; // NRML
     fno.variety = 1;
     fno.lot_size = 10;
-    fno.qty = "80".to_string(); // 8 lots, clears the 5-lot floor
-    fno.iceberg_legs = "9".to_string();
+    fno.qty = "80".into(); // 8 lots, clears the 5-lot floor
+    fno.iceberg_legs = "9".into();
     assert_eq!(
         build_confirm(&fno, Some(39.95), 0).unwrap_err().message,
         "Order lots should be greater than Iceberg legs"
@@ -1359,24 +1360,24 @@ fn gtt_trigger_below_the_floor_quotes_kites_message() {
     state.kind = TicketKind::Gtt { modify: None };
     state.exchange = "BFO".to_string();
     state.product = 2; // NRML
-    state.price = "0.05".to_string();
-    state.trigger = String::new();
+    state.price = "0.05".into();
+    state.trigger = "".into();
     assert_eq!(
         build_confirm(&state, Some(0.05), 0).unwrap_err().message,
         "trigger price is required"
     );
-    state.trigger = "0".to_string();
+    state.trigger = "0".into();
     assert_eq!(
         build_confirm(&state, Some(0.05), 0).unwrap_err().message,
         "Trigger cannot be created with trigger price less than 0.05"
     );
-    state.trigger = "0.05".to_string();
+    state.trigger = "0.05".into();
     assert!(build_confirm(&state, Some(0.10), 0).is_ok());
 
     state.gtt_oco = true;
     state.qty2 = state.qty.clone();
-    state.price2 = "0.10".to_string();
-    state.trigger2 = String::new();
+    state.price2 = "0.10".into();
+    state.trigger2 = "".into();
     assert_eq!(
         build_confirm(&state, Some(0.05), 0).unwrap_err().message,
         "second trigger price is required"
@@ -1432,14 +1433,14 @@ fn autoslice_param_forced_above_freeze_and_iceberg_skips() {
     let mut state = ticket();
     state.freeze_quantity = Some(100);
     state.autoslice = false;
-    state.qty = "50".to_string();
+    state.qty = "50".into();
     assert!(!state.effective_autoslice());
 
     state.autoslice = true;
     assert!(state.effective_autoslice());
 
     state.autoslice = false;
-    state.qty = "150".to_string();
+    state.qty = "150".into();
     assert!(state.effective_autoslice());
 
     state.variety = 1;
@@ -1467,7 +1468,7 @@ fn sliced_orders_allow_total_quantity_above_exchange_limit() {
     let mut regular = ticket();
     regular.freeze_quantity = Some(100);
     regular.max_order_quantity = Some(100);
-    regular.qty = "200".to_string();
+    regular.qty = "200".into();
     let form = wire_form(&build_confirm(&regular, None, 0).unwrap().action);
     assert_eq!(
         form.iter()
@@ -1480,8 +1481,8 @@ fn sliced_orders_allow_total_quantity_above_exchange_limit() {
     iceberg.variety = 1;
     iceberg.freeze_quantity = Some(100);
     iceberg.max_order_quantity = Some(100);
-    iceberg.qty = "200".to_string();
-    iceberg.iceberg_legs = "2".to_string();
+    iceberg.qty = "200".into();
+    iceberg.iceberg_legs = "2".into();
     let form = wire_form(&build_confirm(&iceberg, None, 0).unwrap().action);
     assert_eq!(
         form.iter()
@@ -1495,22 +1496,22 @@ fn sliced_orders_allow_total_quantity_above_exchange_limit() {
 fn max_order_quantity_rejected_regular_and_gtt() {
     let mut state = ticket();
     state.max_order_quantity = Some(5);
-    state.qty = "10".to_string();
+    state.qty = "10".into();
     let err = build_confirm(&state, None, 0).unwrap_err().message;
     assert!(err.contains("exceeds max order quantity"), "got: {err}");
 
-    state.qty = "5".to_string();
+    state.qty = "5".into();
     assert!(build_confirm(&state, None, 0).is_ok());
 
     let mut gtt = gtt_ticket();
     gtt.max_order_quantity = Some(5);
-    gtt.qty = "10".to_string();
+    gtt.qty = "10".into();
     let err = build_confirm(&gtt, Some(100.0), 0).unwrap_err().message;
     assert!(err.contains("exceeds max order quantity"), "got: {err}");
 
     let mut oco = oco_ticket();
     oco.max_order_quantity = Some(5);
-    oco.qty = "10".to_string();
+    oco.qty = "10".into();
     let err = build_confirm(&oco, Some(100.0), 0).unwrap_err().message;
     assert!(err.contains("exceeds max order quantity"), "got: {err}");
 }
@@ -1519,8 +1520,8 @@ fn max_order_quantity_rejected_regular_and_gtt() {
 fn iceberg_per_leg_rejected_above_freeze() {
     let mut state = ticket();
     state.variety = 1;
-    state.iceberg_legs = "2".to_string();
-    state.qty = "200".to_string();
+    state.iceberg_legs = "2".into();
+    state.qty = "200".into();
     state.freeze_quantity = Some(50); // per-leg qty 100 > 50 freeze
     let err = build_confirm(&state, None, 0).unwrap_err().message;
     assert!(
@@ -1534,22 +1535,22 @@ fn iceberg_per_leg_rejected_above_freeze() {
 
 #[test]
 fn edit_numeric_rejects_second_dot() {
-    let mut buffer = String::new();
+    let mut buffer = TextInput::default();
     for ch in "12.3.4".chars() {
-        edit_numeric(&mut buffer, KeyCode::Char(ch));
+        edit_numeric(&mut buffer, KeyCode::Char(ch).into());
     }
     assert_eq!(buffer, "12.34");
-    edit_numeric(&mut buffer, KeyCode::Backspace);
+    edit_numeric(&mut buffer, KeyCode::Backspace.into());
     assert_eq!(buffer, "12.3");
-    edit_numeric(&mut buffer, KeyCode::Backspace); // "12."
-    edit_numeric(&mut buffer, KeyCode::Backspace); // "12"
-    edit_numeric(&mut buffer, KeyCode::Char('.'));
+    edit_numeric(&mut buffer, KeyCode::Backspace.into()); // "12."
+    edit_numeric(&mut buffer, KeyCode::Backspace.into()); // "12"
+    edit_numeric(&mut buffer, KeyCode::Char('.').into());
     assert_eq!(buffer, "12.");
 }
 
 #[test]
 fn signed_numeric_accepts_only_a_leading_minus() {
-    let mut buffer = String::new();
+    let mut buffer = TextInput::default();
     for code in [
         KeyCode::Char('-'),
         KeyCode::Char('3'),
@@ -1557,73 +1558,128 @@ fn signed_numeric_accepts_only_a_leading_minus() {
         KeyCode::Char('5'),
         KeyCode::Char('-'),
     ] {
-        edit_signed_numeric(&mut buffer, code);
+        edit_signed_numeric(&mut buffer, code.into());
     }
     assert_eq!(buffer, "-3.5");
 }
 
-fn type_str(buffer: &mut String, s: &str) {
+fn type_str(buffer: &mut TextInput, s: &str) {
     for ch in s.chars() {
-        super::edit_quantity(buffer, KeyCode::Char(ch));
+        super::edit_quantity(buffer, KeyCode::Char(ch).into());
     }
 }
 
 #[test]
 fn edit_quantity_rejects_dot() {
-    let mut buffer = String::new();
+    let mut buffer = TextInput::default();
     type_str(&mut buffer, "12");
-    super::edit_quantity(&mut buffer, KeyCode::Char('.'));
+    super::edit_quantity(&mut buffer, KeyCode::Char('.').into());
     assert_eq!(buffer, "12");
 }
 
 #[test]
 fn edit_quantity_collapses_leading_zeros() {
-    let mut buffer = String::new();
+    let mut buffer = TextInput::default();
     type_str(&mut buffer, "007");
     assert_eq!(buffer, "7");
-    let mut buffer = String::new();
+    let mut buffer = TextInput::default();
     type_str(&mut buffer, "0");
     assert_eq!(buffer, "0");
 }
 
 #[test]
 fn edit_quantity_backspace_deletes() {
-    let mut buffer = String::new();
+    let mut buffer = TextInput::default();
     type_str(&mut buffer, "123");
-    super::edit_quantity(&mut buffer, KeyCode::Backspace);
+    super::edit_quantity(&mut buffer, KeyCode::Backspace.into());
     assert_eq!(buffer, "12");
 }
 
 #[test]
 fn edit_quantity_caps_at_ten_digits_and_u32_max() {
-    let mut buffer = String::new();
+    let mut buffer = TextInput::default();
     type_str(&mut buffer, "99999999999999"); // far more than 10 digits typed
     assert!(
         buffer.chars().count() <= 10,
-        "buffer grew past 10 digits: {buffer}"
+        "buffer grew past 10 digits: {buffer:?}"
     );
     assert!(
         buffer.parse::<u32>().is_ok(),
-        "buffer must stay a valid u32: {buffer}"
+        "buffer must stay a valid u32: {buffer:?}"
     );
 
-    let mut buffer = "4294967295".to_string();
-    super::edit_quantity(&mut buffer, KeyCode::Char('1'));
+    let mut buffer = TextInput::from("4294967295");
+    super::edit_quantity(&mut buffer, KeyCode::Char('1').into());
     assert_eq!(buffer, "4294967295");
 }
 
 #[test]
 fn edit_legs_is_digits_only_and_capped_at_two_chars() {
-    let mut buffer = String::new();
-    super::edit_legs(&mut buffer, KeyCode::Char('.'));
+    let mut buffer = TextInput::default();
+    super::edit_legs(&mut buffer, KeyCode::Char('.').into());
     assert_eq!(buffer, "", "a dot must never be accepted");
-    super::edit_legs(&mut buffer, KeyCode::Char('5'));
-    super::edit_legs(&mut buffer, KeyCode::Char('0'));
+    super::edit_legs(&mut buffer, KeyCode::Char('5').into());
+    super::edit_legs(&mut buffer, KeyCode::Char('0').into());
     assert_eq!(buffer, "50");
-    super::edit_legs(&mut buffer, KeyCode::Char('9'));
+    super::edit_legs(&mut buffer, KeyCode::Char('9').into());
     assert_eq!(buffer, "50");
-    super::edit_legs(&mut buffer, KeyCode::Backspace);
+    super::edit_legs(&mut buffer, KeyCode::Backspace.into());
     assert_eq!(buffer, "5");
+}
+
+#[test]
+fn a_number_is_edited_at_the_cursor() {
+    use KeyCode::{Backspace, Char, Delete, End, Home, Left, Right};
+    let quantity: super::NumberEdit = super::edit_quantity;
+    let price: super::NumberEdit = edit_numeric;
+    let level: super::NumberEdit = edit_signed_numeric;
+    let legs: super::NumberEdit = super::edit_legs;
+    for (edit, before, keys, after) in [
+        (quantity, "1050", &[Home, Delete][..], "050"),
+        (quantity, "1050", &[Home, Delete, Char('2')], "2050"),
+        (
+            quantity,
+            "1000",
+            &[Home, Delete, Char('0'), Char('2')],
+            "2000",
+        ),
+        (quantity, "50", &[Home, Char('0'), Char('1')], "150"),
+        (quantity, "150", &[Home, Right, Char('.')], "150"),
+        (quantity, "4294967295", &[Home, Char('1')], "4294967295"),
+        (
+            quantity,
+            "4294967295",
+            &[Home, Delete, Char('1')],
+            "1294967295",
+        ),
+        (quantity, "10", &[Left, Backspace, Backspace], "0"),
+        (price, "1500.00", &[Home, Right, Char('.')], "1500.00"),
+        (
+            price,
+            "1500.00",
+            &[Left, Left, Left, Delete, Char('.')],
+            "1500.00",
+        ),
+        (price, "1500.00", &[Home, End, Left, Char('5')], "1500.050"),
+        (level, "3.5", &[Home, Char('-')], "-3.5"),
+        (level, "3.5", &[Left, Char('-')], "3.5"),
+        (level, "-3.5", &[Home, Char('1')], "-3.5"),
+        (level, "-3.5", &[Home, Char('-')], "-3.5"),
+        (level, "-3.5", &[Home, Delete], "3.5"),
+        (legs, "12", &[Home, Char('3')], "12"),
+        (legs, "12", &[Home, Delete, Char('3')], "32"),
+    ] {
+        let mut input = TextInput::from(before);
+        for key in keys {
+            let text = input.to_string();
+            assert_eq!(
+                edit(&mut input, (*key).into()),
+                *input != *text,
+                "{before} {keys:?}"
+            );
+        }
+        assert_eq!(input, after, "{before} {keys:?}");
+    }
 }
 
 #[test]
@@ -1636,10 +1692,10 @@ fn step_qty_overflowed_buffer_is_clamped_not_reset() {
 proptest! {
     #[test]
     fn edit_quantity_property_never_exceeds_bounds(keys in prop::collection::vec(prop::sample::select(vec!['0','1','2','3','4','5','6','7','8','9','.','\u{8}']), 0..40)) {
-        let mut buffer = String::new();
+        let mut buffer = TextInput::default();
         for ch in keys {
             let code = if ch == '\u{8}' { KeyCode::Backspace } else { KeyCode::Char(ch) };
-            super::edit_quantity(&mut buffer, code);
+            super::edit_quantity(&mut buffer, code.into());
             prop_assert!(buffer.chars().all(|c| c.is_ascii_digit()));
             prop_assert!(buffer.chars().count() <= 10);
             prop_assert!(buffer.is_empty() || buffer.parse::<u32>().is_ok());
@@ -1691,7 +1747,7 @@ fn switching_to_market_or_sl_m_turns_market_protection_on() {
 
     state.select(TicketField::OrderType, ControlIntent::Option(1), NO_SEED);
     assert!(!state.market_protection, "LIMIT carries no protection");
-    state.trigger = "1500.00".to_string();
+    state.trigger = "1500.00".into();
     state.select(TicketField::OrderType, ControlIntent::Option(3), NO_SEED);
     assert_eq!(state.order_type, OrderType::SlM);
     assert!(state.market_protection);
@@ -1747,7 +1803,7 @@ fn closing_auction_is_the_only_market_ticket_without_protection() {
 fn clicking_the_selected_option_changes_nothing() {
     let mut state = ticket();
     state.order_type = OrderType::Limit; // LIMIT
-    state.price = "1523.40".to_string();
+    state.price = "1523.40".into();
     state.select(TicketField::OrderType, ControlIntent::Option(1), NO_SEED);
     assert_eq!(state.order_type, OrderType::Limit);
     assert_eq!(
@@ -1769,7 +1825,7 @@ fn a_new_oco_seeds_the_stop_loss_on_the_side_kite_expects() {
     for (side, stoploss, target) in [(Side::Sell, 900.0, 1100.0), (Side::Buy, 1100.0, 900.0)] {
         let mut state = gtt_ticket();
         state.side = side;
-        state.trigger = String::new();
+        state.trigger = "".into();
         state.gtt_price_is_default = true;
         state.select(TicketField::GttType, ControlIntent::Option(1), seed);
         let parsed = |raw: &str| raw.parse::<f64>().unwrap();
@@ -1787,19 +1843,11 @@ fn switching_an_oco_side_moves_the_legs_with_it() {
     state.select(TicketField::Side, ControlIntent::Option(1), NO_SEED);
     assert_eq!(state.side, Side::Sell);
     assert_eq!(
-        (
-            state.trigger.as_str(),
-            state.price.as_str(),
-            state.qty.as_str()
-        ),
+        (&*state.trigger, &*state.price, &*state.qty),
         ("1500.00", "1499.00", "5")
     );
     assert_eq!(
-        (
-            state.trigger2.as_str(),
-            state.price2.as_str(),
-            state.qty2.as_str()
-        ),
+        (&*state.trigger2, &*state.price2, &*state.qty2),
         ("1550.00", "1551.00", "10")
     );
     let confirm = build_confirm(&state, Some(1523.40), 0).unwrap();
@@ -1816,19 +1864,11 @@ fn switching_an_oco_side_moves_the_legs_with_it() {
     state.select(TicketField::Side, ControlIntent::Option(0), NO_SEED);
     assert_eq!(state.side, Side::Buy);
     assert_eq!(
-        (
-            state.trigger.as_str(),
-            state.price.as_str(),
-            state.qty.as_str()
-        ),
+        (&*state.trigger, &*state.price, &*state.qty),
         ("1550.00", "1551.00", "10")
     );
     assert_eq!(
-        (
-            state.trigger2.as_str(),
-            state.price2.as_str(),
-            state.qty2.as_str()
-        ),
+        (&*state.trigger2, &*state.price2, &*state.qty2),
         ("1500.00", "1499.00", "5")
     );
 }

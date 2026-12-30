@@ -3,6 +3,7 @@ use super::ato::{BasketKey, basket_key};
 use crate::tui::alerts::{self, Attribute, Operator};
 use crate::tui::data::Alert;
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
+use crate::tui::text_input::TextInput;
 use crate::tui::ticket::{NumberEdit, edit_signed_numeric, step_signed_number};
 use crossterm::event::{KeyCode, KeyEvent};
 use kiteconnect::{AlertParams, AlertRhsType, AlertStatus, AlertType, BasketWrite};
@@ -62,8 +63,10 @@ pub struct AlertFormState {
     pub name: String,
     pub instrument_token: u32,
     pub attribute: Attribute,
-    pub level: String,
+    pub level: TextInput,
 
+    /// Whether the level is no longer the suggested one, which follows the attribute
+    /// and gives way to the first key typed.
     pub level_edited: bool,
     pub operator: Operator,
     pub focus: AlertFormFocus,
@@ -91,16 +94,32 @@ pub struct AlertFormState {
 }
 
 impl AlertFormState {
-    /// The first key replaces a suggested level, so it adds to no text.
-    pub fn focused_number(&self) -> Option<(String, NumberEdit)> {
-        (self.stage == AlertFormStage::Edit && self.focus == AlertFormFocus::Level).then(|| {
-            let level = if self.level_edited {
-                self.level.clone()
-            } else {
-                String::new()
-            };
-            (level, edit_signed_numeric as NumberEdit)
-        })
+    pub fn focused_number(&mut self) -> Option<(&mut TextInput, NumberEdit)> {
+        (self.stage == AlertFormStage::Edit && self.focus == AlertFormFocus::Level)
+            .then_some((&mut self.level, edit_signed_numeric as NumberEdit))
+    }
+
+    /// The first character typed replaces a suggested level. A key that moves the
+    /// cursor keeps the level, to edit it.
+    fn edit_level(&mut self, key: KeyEvent) {
+        let mut level = match key.code {
+            KeyCode::Char(_) if !self.level_edited => TextInput::default(),
+            _ => self.level.clone(),
+        };
+        let changed = edit_signed_numeric(&mut level, key);
+        if changed {
+            self.clear_issue(AlertFormFocus::Level);
+        }
+        if changed
+            || matches!(
+                key.code,
+                KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End
+            )
+        {
+            self.level = level;
+            self.level_edited = true;
+        }
+        self.viewport.request_reveal();
     }
 
     fn toggle_kind(&mut self) {
@@ -265,7 +284,7 @@ impl App {
             tradingsymbol: tradingsymbol.to_string(),
             instrument_token: token,
             attribute,
-            level: self.seeded_level(token, attribute, exchange),
+            level: self.seeded_level(token, attribute, exchange).into(),
             level_edited: false,
             operator: Operator::GreaterThanOrEqual,
             focus: AlertFormFocus::Kind,
@@ -348,7 +367,7 @@ impl App {
             },
             instrument_token: token,
             attribute,
-            level: alert.rhs_constant.to_string(),
+            level: alert.rhs_constant.to_string().into(),
 
             level_edited: true,
             operator,
@@ -443,7 +462,8 @@ impl App {
                     .and_then(|tick| state.attribute.current_value(tick))
                     .unwrap_or(0.0);
                 state.level =
-                    step_signed_number(&state.level, state.tick_size, direction, current_value);
+                    step_signed_number(&state.level, state.tick_size, direction, current_value)
+                        .into();
                 state.level_edited = true;
                 state.clear_issue(AlertFormFocus::Level);
                 state.viewport.request_reveal();
@@ -459,18 +479,7 @@ impl App {
                 let focus = state.focus;
                 self.select_alert(&mut state, focus, intent);
             }
-            code if state.focus == AlertFormFocus::Level => {
-                if !state.level_edited && matches!(code, KeyCode::Char(_)) {
-                    state.level.clear();
-                }
-                let before = state.level.clone();
-                edit_signed_numeric(&mut state.level, code);
-                if state.level != before {
-                    state.level_edited = true;
-                    state.clear_issue(AlertFormFocus::Level);
-                    state.viewport.request_reveal();
-                }
-            }
+            _ if state.focus == AlertFormFocus::Level => state.edit_level(key),
             _ => {}
         }
         self.modals.push(Modal::Alert(state));
@@ -581,8 +590,9 @@ impl App {
                 state.attribute = state.attribute.cycle(delta);
 
                 if !state.level_edited {
-                    state.level =
-                        self.seeded_level(state.instrument_token, state.attribute, &state.exchange);
+                    state.level = self
+                        .seeded_level(state.instrument_token, state.attribute, &state.exchange)
+                        .into();
                 }
                 state.clear_issue(AlertFormFocus::Attribute);
             }

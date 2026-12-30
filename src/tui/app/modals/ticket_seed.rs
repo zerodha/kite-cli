@@ -5,6 +5,7 @@ use super::products::{
 };
 use crate::tui::data::{AuctionHolding, Order};
 use crate::tui::form::FormViewport;
+use crate::tui::text_input::TextInput;
 use crate::tui::ticket::{
     Closing, ClosingRow, GttTarget, ModifyTarget, SeenOrder, TicketField, TicketKind, TicketState,
     gtt_default_trigger_percent, gtt_seed_trigger, seed_qty, tick_price,
@@ -25,7 +26,7 @@ impl App {
     pub(in crate::tui::app) fn set_ticket_closing(&mut self, closing: Closing, quantity: i64) {
         if let Some(Modal::Ticket(state)) = self.modals.last_mut() {
             if closing.side == state.side && quantity == 0 {
-                state.qty.clear();
+                state.qty = TextInput::default();
             }
             state.closing = Some(closing);
         }
@@ -163,17 +164,20 @@ impl App {
             instrument_token,
             modify: None,
             kind: TicketKind::Regular,
-            qty: seed_qty(seeded, lot_size),
-            price: ltp.map(|p| tick_price(p, tick_size)).unwrap_or_default(),
-            trigger: String::new(),
+            qty: seed_qty(seeded, lot_size).into(),
+            price: ltp
+                .map(|p| tick_price(p, tick_size))
+                .unwrap_or_default()
+                .into(),
+            trigger: TextInput::default(),
             gtt_price_is_default: false,
             gtt_oco: false,
             gtt_single_is_target: false,
             gtt_trailing: false,
-            trailing_points: String::new(),
-            trigger2: String::new(),
-            price2: String::new(),
-            qty2: String::new(),
+            trailing_points: TextInput::default(),
+            trigger2: TextInput::default(),
+            price2: TextInput::default(),
+            qty2: TextInput::default(),
 
             order_type: prefs.map_or(OrderType::Limit, |p| p.order_type),
             product: product_idx,
@@ -190,7 +194,7 @@ impl App {
             market_protection: true,
             variety: 0,
             before_cover: None,
-            iceberg_legs: "2".to_string(),
+            iceberg_legs: "2".into(),
             fno_quantity_key,
             closing: None,
         });
@@ -255,24 +259,24 @@ impl App {
                 auction_number: holding.auction_number,
             },
             qty: if holding.quantity == 0 {
-                String::new()
+                TextInput::default()
             } else {
-                seed_qty(holding.quantity.abs(), lot_size)
+                seed_qty(holding.quantity.abs(), lot_size).into()
             },
             price: if price > 0.0 {
-                tick_price(price, tick_size)
+                tick_price(price, tick_size).into()
             } else {
-                String::new()
+                TextInput::default()
             },
-            trigger: String::new(),
+            trigger: TextInput::default(),
             gtt_price_is_default: false,
             gtt_oco: false,
             gtt_single_is_target: false,
             gtt_trailing: false,
-            trailing_points: String::new(),
-            trigger2: String::new(),
-            price2: String::new(),
-            qty2: String::new(),
+            trailing_points: TextInput::default(),
+            trigger2: TextInput::default(),
+            price2: TextInput::default(),
+            qty2: TextInput::default(),
             order_type: OrderType::Limit,
             product: 0,
             validity: 0,
@@ -288,7 +292,7 @@ impl App {
             market_protection: false,
             variety: 0,
             before_cover: None,
-            iceberg_legs: "2".to_string(),
+            iceberg_legs: "2".into(),
             fno_quantity_key: None,
             closing: Some(closing),
         });
@@ -335,25 +339,25 @@ impl App {
                 validity: validity_label(&order.validity, order.validity_ttl),
             }),
             kind: TicketKind::Regular,
-            qty: order.quantity.to_string(),
+            qty: order.quantity.to_string().into(),
             price: if order.price > 0.0 {
-                tick_price(order.price, tick_size)
+                tick_price(order.price, tick_size).into()
             } else {
-                String::new()
+                TextInput::default()
             },
             trigger: if order.trigger_price > 0.0 {
-                tick_price(order.trigger_price, tick_size)
+                tick_price(order.trigger_price, tick_size).into()
             } else {
-                String::new()
+                TextInput::default()
             },
             gtt_price_is_default: false,
             gtt_oco: false,
             gtt_single_is_target: false,
             gtt_trailing: false,
-            trailing_points: String::new(),
-            trigger2: String::new(),
-            price2: String::new(),
-            qty2: String::new(),
+            trailing_points: TextInput::default(),
+            trigger2: TextInput::default(),
+            price2: TextInput::default(),
+            qty2: TextInput::default(),
             order_type,
             product: 0,
             validity: 0,
@@ -369,7 +373,7 @@ impl App {
             market_protection: true,
             variety: 0,
             before_cover: None,
-            iceberg_legs: "2".to_string(),
+            iceberg_legs: "2".into(),
             fno_quantity_key: None,
             closing: None,
         });
@@ -442,17 +446,17 @@ impl App {
             instrument_token,
             modify: None,
             kind: TicketKind::Gtt { modify },
-            qty: seed_qty(qty, lot_size),
-            price,
-            trigger,
+            qty: seed_qty(qty, lot_size).into(),
+            price: price.into(),
+            trigger: trigger.into(),
             gtt_price_is_default,
             gtt_oco: false,
             gtt_single_is_target: false,
             gtt_trailing: false,
-            trailing_points: String::new(),
-            trigger2: String::new(),
-            price2: String::new(),
-            qty2: String::new(),
+            trailing_points: TextInput::default(),
+            trigger2: TextInput::default(),
+            price2: TextInput::default(),
+            qty2: TextInput::default(),
             order_type: OrderType::Limit,
             product: product_idx,
             validity: 0,
@@ -468,7 +472,7 @@ impl App {
             market_protection: false,
             variety: 0,
             before_cover: None,
-            iceberg_legs: "2".to_string(),
+            iceberg_legs: "2".into(),
             fno_quantity_key: None,
             closing: None,
         });
@@ -707,7 +711,7 @@ mod tests {
                     state.tick_size,
                     state.lot_size,
                     state.freeze_quantity,
-                    state.qty.as_str()
+                    &*state.qty
                 ),
                 (0.0025, 1000, Some(10_000), "1000")
             );
@@ -748,9 +752,6 @@ mod tests {
         let Some(Modal::Ticket(state)) = app.modals.last() else {
             panic!("GTT modify opens once the tick is known");
         };
-        assert_eq!(
-            (state.price.as_str(), state.trigger.as_str()),
-            ("83.1475", "83.1225")
-        );
+        assert_eq!((&*state.price, &*state.trigger), ("83.1475", "83.1225"));
     }
 }

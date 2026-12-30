@@ -22,7 +22,7 @@ impl App {
             ));
         }
 
-        state.level = format!("{level}");
+        state.level = level.to_string().into();
         state.level_edited = true;
         state.stage = AlertFormStage::Review;
         state.viewport.set_drawn(false);

@@ -379,7 +379,8 @@ pub fn draw_alerts_pane(
         draw_alert_detail(frame, detail_area, alert, lines);
     }
     if let Some(state) = history {
-        draw_alert_history(frame, history_area, state);
+        draw_alert_history(frame, history_area, state, list.focus);
+        hits.push(history_area, ui::HitAction::Text(ui::HitText::AlertHistory));
     }
 }
 

@@ -1213,6 +1213,20 @@ fn tall_views() -> Vec<(&'static str, App, &'static str, &'static str)> {
     indices.set_workspace(Preset::Overview);
     indices.focus_pane_for_test(PaneId::OverviewIndices);
 
+    let mut movers = test_app();
+    let mover = |symbol: String| crate::tui::data::ScreenerRow {
+        tradingsymbol: symbol,
+        last_price: 100.0,
+        change_percent: 1.0,
+        volume: 1_000.0,
+    };
+    movers.movers = Some(crate::tui::data::Movers::Pair {
+        gainers: (0..5).map(|n| mover(format!("GAINER{n}"))).collect(),
+        losers: (0..5).map(|n| mover(format!("LOSER{n}"))).collect(),
+    });
+    movers.set_workspace(Preset::Overview);
+    movers.focus_pane_for_test(PaneId::OverviewMovers);
+
     let mut funds = test_app();
     funds.funds = Some(crate::tui::data::test_models::funds());
     funds.set_workspace(Preset::Portfolio);
@@ -1245,14 +1259,50 @@ fn tall_views() -> Vec<(&'static str, App, &'static str, &'static str)> {
 
     vec![
         ("Indices", indices, "INDEX 10", "INDEX 39"),
+        ("Movers", movers, "GAINER0", "LOSER4"),
         ("Funds pane", funds, "Available", "Net"),
         ("Funds modal", funds_modal, "Available", "Net"),
         ("Order detail", detail, "Symbol", "STEP 8"),
     ]
 }
 
+/// The reviews that are taller than a terminal of 20 rows, as in `tall_views`.
+fn tall_reviews() -> Vec<(&'static str, App, &'static str, &'static str)> {
+    let mut confirm = test_app();
+    confirm
+        .modals
+        .push(Modal::Confirm(super::modals::confirm::tests::long_review()));
+
+    let mut ato = test_app();
+    let mut alert = ato_alert();
+    alert.basket.as_mut().expect("a basket").items = (0..15)
+        .map(|n| super::test_support::basket_item(n, &format!("ORDER{n}"), n))
+        .collect();
+    ato.open_alert_edit(&alert);
+    if let Some(Modal::Alert(form)) = ato.modals.last_mut() {
+        form.stage = super::AlertFormStage::Review;
+    }
+
+    vec![
+        ("Confirm", confirm, "Row 0", "Deletes this note"),
+        ("ATO review", ato, "Orders armed", "while the terminal"),
+    ]
+}
+
 #[test]
-fn a_view_taller_than_the_terminal_scrolls_to_its_last_row() {
+fn a_tall_review_names_the_keys_that_scroll_it() {
+    for (name, app, ..) in tall_reviews() {
+        let shown = screen(&app, 80, 20);
+        assert!(shown.contains("j/k Scroll"), "{name}: {shown}");
+    }
+    let mut app = test_app();
+    app.modals
+        .push(Modal::Confirm(super::modals::confirm::tests::long_review()));
+    let shown = screen(&app, 80, 60);
+    assert!(!shown.contains("Scroll"), "nothing to scroll: {shown}");
+}
+
+fn assert_keys_scroll(views: Vec<(&'static str, App, &'static str, &'static str)>) {
     use KeyCode::{Char, Down, End, Home, PageDown, PageUp, Up};
     // Only a modal reads PgUp, PgDn, Home and End.
     let pane_keys: [(&[KeyCode], &[KeyCode]); 4] = [
@@ -1263,7 +1313,7 @@ fn a_view_taller_than_the_terminal_scrolls_to_its_last_row() {
     ];
     let modal_keys: [(&[KeyCode], &[KeyCode]); 2] =
         [(&[PageDown; 4], &[PageUp; 4]), (&[End], &[Home])];
-    for (name, mut app, first, last) in tall_views() {
+    for (name, mut app, first, last) in views {
         let modal = !app.modals.is_empty();
         let top = screen(&app, 80, 20);
         assert!(top.contains(first), "{name}: {top}");
@@ -1285,8 +1335,19 @@ fn a_view_taller_than_the_terminal_scrolls_to_its_last_row() {
                 app.on_key(char_key_code(*key));
             }
             assert_eq!(screen(&app, 80, 20), top, "{name} {:?}", up[0]);
+            assert!(!app.pending_action, "{name} {:?} sent a request", up[0]);
         }
     }
+}
+
+#[test]
+fn a_view_taller_than_the_terminal_scrolls_to_its_last_row() {
+    assert_keys_scroll(tall_views());
+}
+
+#[test]
+fn a_tall_review_scrolls_to_its_last_row_and_sends_nothing() {
+    assert_keys_scroll(tall_reviews());
 }
 
 #[test]
@@ -1322,7 +1383,7 @@ fn order_detail_shows_the_first_step_of_a_long_history() {
 
 #[test]
 fn the_wheel_scrolls_a_view_taller_than_the_terminal() {
-    for (name, mut app, first, last) in tall_views() {
+    for (name, mut app, first, last) in tall_views().into_iter().chain(tall_reviews()) {
         let top = screen(&app, 80, 20);
         let (row, line) = top
             .lines()
@@ -1337,4 +1398,188 @@ fn the_wheel_scrolls_a_view_taller_than_the_terminal() {
         let end = screen(&app, 80, 20);
         assert!(end.contains(last), "{name}: {end}");
     }
+}
+
+#[test]
+fn the_movers_keep_their_header_while_they_scroll() {
+    let (_, mut app, ..) = tall_views().swap_remove(1);
+    app.on_key(char_key('G'));
+    let end = screen(&app, 80, 20);
+    assert!(end.contains("LOSER4") && end.contains("CHG%"), "{end}");
+}
+
+/// The event log and the notes list, each with four rows whose text ends in `END`.
+fn lists_with_a_long_text() -> [(&'static str, App); 2] {
+    let text = |row: u64| format!("row {row} {}END{row}", "word ".repeat(60));
+    let mut events = test_app();
+    let mut notes = test_app();
+    for row in 0..4 {
+        events.toast(ToastLevel::Info, text(3 - row));
+        notes.notes.upsert(None, &text(3 - row), None, 1_000 + row);
+    }
+    events.toggle_event_log();
+    notes.open_notes();
+    [("Event log", events), ("Notes", notes)]
+}
+
+fn selected_row(app: &App) -> usize {
+    match app.modals.last() {
+        Some(Modal::EventLog(state)) => state.selected,
+        Some(Modal::Notes(state)) => state.selected,
+        other => panic!("expected a list, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_list_jumps_to_its_ends_and_scrolls_the_text_of_its_row() {
+    use KeyCode::{Char, Down, End, Home, PageDown, PageUp};
+    for (name, mut app) in lists_with_a_long_text() {
+        let top = screen(&app, 80, 24);
+        assert!(!top.contains("END0"), "{name}: {top}");
+        for (key, row) in [(End, 3), (Home, 0), (Char('G'), 3), (Char('g'), 0)] {
+            app.on_key(char_key_code(key));
+            assert_eq!(selected_row(&app), row, "{name} {key:?}");
+        }
+
+        for _ in 0..10 {
+            app.on_key(char_key_code(PageDown));
+        }
+        let end = screen(&app, 80, 24);
+        assert!(end.contains("END0"), "{name}: {end}");
+        assert_eq!(selected_row(&app), 0, "{name}: PgDn moved the selection");
+        for _ in 0..10 {
+            app.on_key(char_key_code(PageUp));
+        }
+        assert_eq!(screen(&app, 80, 24), top, "{name}");
+
+        app.on_key(char_key_code(PageDown));
+        app.on_key(char_key_code(Down));
+        app.on_key(char_key_code(Home));
+        assert_eq!(
+            screen(&app, 80, 24),
+            top,
+            "{name}: a new row starts at its top"
+        );
+
+        let line = top.lines().position(|line| line.contains("Selected "));
+        let line = u16::try_from(line.expect("a detail")).unwrap() + 1;
+        for _ in 0..10 {
+            super::test_support::scroll(&mut app, 80, 24, 20, line, true);
+        }
+        let end = screen(&app, 80, 24);
+        assert!(end.contains("END0"), "{name}, the wheel: {end}");
+        assert_eq!(
+            selected_row(&app),
+            0,
+            "{name}: the wheel moved the selection"
+        );
+    }
+}
+
+#[test]
+fn another_note_in_the_selected_row_starts_at_its_top() {
+    let (_, mut app) = lists_with_a_long_text().into_iter().next_back().unwrap();
+    render(&app, 80, 24);
+    app.on_key(char_key_code(KeyCode::PageDown));
+    app.on_key(char_key('d'));
+    render(&app, 80, 24);
+    app.on_key(char_key('y'));
+    let shown = screen(&app, 80, 24);
+    assert_eq!(shown.matches("row 1 word").count(), 2, "{shown}");
+
+    app.on_key(char_key_code(KeyCode::PageDown));
+    app.on_key(char_key('N'));
+    app.on_event(AppEvent::Paste(format!("fresh {}", "word ".repeat(60))));
+    app.on_key(char_key_code(KeyCode::Esc));
+    let shown = screen(&app, 80, 24);
+    assert_eq!(shown.matches("fresh word").count(), 2, "{shown}");
+}
+
+fn alert_with_six_triggers(zoomed: bool) -> App {
+    let mut app = test_app();
+    let alerts: Vec<_> = (0..3)
+        .map(|n| server_alert(&format!("ALERT{n}"), "NSE", ">=", 100.0))
+        .collect();
+    let triggers = (0..6)
+        .map(|n| {
+            let mut row = crate::tui::data::test_models::history();
+            row.condition = format!("CONDITION {n}");
+            row
+        })
+        .collect();
+    app.alert_history = Some(super::AlertHistoryState {
+        uuid: alerts[0].uuid.clone(),
+        request: crate::tui::data::AlertRequestId(1),
+        label: "ALERT0".into(),
+        triggers: Some(Ok(triggers)),
+        basket_len: None,
+        view: crate::tui::form::FormViewport::default(),
+    });
+    app.set_alerts(alerts);
+    if zoomed {
+        app.set_pane(PaneId::OrdersAlerts);
+    } else {
+        app.set_workspace(Preset::Orders);
+        app.focus_pane_for_test(PaneId::OrdersAlerts);
+    }
+    app
+}
+
+#[test]
+fn the_trigger_history_scrolls_to_its_last_trigger() {
+    use KeyCode::{PageDown, PageUp};
+    for zoomed in [false, true] {
+        let mut app = alert_with_six_triggers(zoomed);
+        let top = screen(&app, 80, 24);
+        assert!(top.contains("CONDITION 0"), "{top}");
+        assert!(!top.contains("CONDITION 5"), "{top}");
+        assert!(top.contains("PgUp/PgDn scroll"), "{top}");
+
+        let mut seen = top.clone();
+        for _ in 0..20 {
+            app.on_key(char_key_code(PageDown));
+            seen += &screen(&app, 80, 24);
+        }
+        for n in 0..6 {
+            assert!(seen.contains(&format!("CONDITION {n}")), "{n}: {seen}");
+        }
+        assert_eq!(app.pane_row(PaneId::OrdersAlerts), 0, "the selection stays");
+        for _ in 0..20 {
+            app.on_key(char_key_code(PageUp));
+        }
+        assert_eq!(screen(&app, 80, 24), top);
+
+        app.on_key(char_key('j'));
+        assert_eq!(app.pane_row(PaneId::OrdersAlerts), 1, "j moves the alerts");
+        app.on_key(char_key_code(KeyCode::Esc));
+        assert!(!screen(&app, 80, 24).contains("PgUp/PgDn"));
+    }
+}
+
+#[test]
+fn the_wheel_and_a_click_reach_the_trigger_history() {
+    let mut app = alert_with_six_triggers(false);
+    let row = |app: &App| {
+        let shown = screen(app, 160, 60);
+        let at = shown.lines().position(|line| line.contains("CONDITION 0"));
+        let line = shown.lines().nth(at.expect("a trigger")).unwrap();
+        let column = line[..line.find("CONDITION 0").unwrap()].chars().count();
+        (
+            u16::try_from(column).unwrap(),
+            u16::try_from(at.unwrap()).unwrap(),
+        )
+    };
+    app.focus_pane_for_test(PaneId::OrdersBook);
+    let (column, line) = row(&app);
+    super::test_support::click(&mut app, 160, 60, column, line);
+    assert_eq!(app.focused_pane(), PaneId::OrdersAlerts);
+
+    app.focus_pane_for_test(PaneId::OrdersBook);
+    for _ in 0..20 {
+        super::test_support::scroll(&mut app, 160, 60, column, line, true);
+    }
+    let end = screen(&app, 160, 60);
+    assert!(end.contains("CONDITION 5"), "{end}");
+    assert_eq!(app.focused_pane(), PaneId::OrdersAlerts);
+    assert_eq!(app.pane_row(PaneId::OrdersAlerts), 0, "the selection stays");
 }

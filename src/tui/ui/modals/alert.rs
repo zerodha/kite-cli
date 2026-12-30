@@ -41,7 +41,7 @@ pub(in crate::tui::ui) fn alert_footer(state: &AlertFormState) -> &'static forms
         AlertFormStage::Review => {
             return const {
                 &forms::FormFooter {
-                    help: &["Review all armed and removed orders.", "PgUp/PgDn Scroll"],
+                    help: &["Review all armed and removed orders.", "j/k Scroll"],
                     actions: &[
                         forms::FormAction {
                             key: "y/Enter",

@@ -169,6 +169,7 @@ impl App {
             derivatives_leg: chart(3, ChartBinding::SelectionOf(PaneId::DerivativesChain)),
             funds_view: FormViewport::default(),
             indices_view: FormViewport::default(),
+            movers_view: FormViewport::default(),
             positions_gen: 0,
             orders_gen: 0,
             holdings_gen: 0,

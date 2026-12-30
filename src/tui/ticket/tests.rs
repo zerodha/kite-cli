@@ -1908,49 +1908,44 @@ fn a_pasted_number_goes_in_whole_or_not_at_all() {
     let price: NumberEdit = edit_numeric;
     let level: NumberEdit = edit_signed_numeric;
     let legs: NumberEdit = edit_legs;
-    for (edit, current, text, number) in [
-        (quantity, "", "1,000", "1000"),
-        (quantity, "", " 1,00,000\r\n", "100000"),
-        (quantity, "", "007", "007"),
-        (quantity, "0", "10", "10"),
-        (price, "", "₹1,234.50", "1234.50"),
-        (price, "", "Rs. 1,234.50", "1234.50"),
-        (price, "", "Rs.50", "50"),
-        (price, "", "Rs 0.50", "0.50"),
-        (quantity, "", "+10", "10"),
-        (price, "", ".5", ".5"),
-        (price, "15", "20.5", "20.5"),
-        (level, "", "-1,250.5", "-1250.5"),
-        (legs, "", "10", "10"),
+    for (edit, text, number) in [
+        (quantity, "1,000", "1000"),
+        (quantity, " 1,00,000\r\n", "100000"),
+        (quantity, "007", "007"),
+        (price, "₹1,234.50", "1234.50"),
+        (price, "Rs. 1,234.50", "1234.50"),
+        (price, "Rs.50", "50"),
+        (price, "Rs 0.50", "0.50"),
+        (quantity, "+10", "10"),
+        (price, ".5", ".5"),
+        (level, "-1,250.5", "-1250.5"),
+        (legs, "10", "10"),
     ] {
         assert_eq!(
-            pasted_number(current, edit, text).as_deref(),
+            pasted_number(edit, text).as_deref(),
             Some(number),
             "{text:?}"
         );
     }
-    for (edit, current, text) in [
-        (quantity, "", "10.00"),
-        (quantity, "", "10.5"),
-        (quantity, "", "10 @ 1520.50"),
-        (quantity, "", "10\t20"),
-        (quantity, "", "10\n20"),
-        (quantity, "", "-10"),
-        (quantity, "", "99999999999"),
-        (quantity, "999999999", "99"),
-        (quantity, "", ""),
-        (price, "", "100-105"),
-        (price, "", "1e3"),
-        (price, "", "1.234,50"),
-        (price, "", "1,5"),
-        (price, "", "1,23,45"),
-        (price, "", "."),
-        (price, "", "1.2.3"),
-        (price, "", "-5"),
-        (price, "10.5", "1.5"),
-        (level, "5", "-3"),
-        (legs, "", "100"),
+    for (edit, text) in [
+        (quantity, "10.00"),
+        (quantity, "10.5"),
+        (quantity, "10 @ 1520.50"),
+        (quantity, "10\t20"),
+        (quantity, "10\n20"),
+        (quantity, "-10"),
+        (quantity, "99999999999"),
+        (quantity, ""),
+        (price, "100-105"),
+        (price, "1e3"),
+        (price, "1.234,50"),
+        (price, "1,5"),
+        (price, "1,23,45"),
+        (price, "."),
+        (price, "1.2.3"),
+        (price, "-5"),
+        (legs, "100"),
     ] {
-        assert_eq!(pasted_number(current, edit, text), None, "{text:?}");
+        assert_eq!(pasted_number(edit, text), None, "{text:?}");
     }
 }

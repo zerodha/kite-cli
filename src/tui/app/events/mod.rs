@@ -472,6 +472,7 @@ mod tests {
         use super::super::test_support::ltp_tick;
         const WEDNESDAY_0930: u64 = 1_791_345_600;
         const EVENING: u64 = WEDNESDAY_0930 + 9 * 3600;
+        const SATURDAY_0930: u64 = WEDNESDAY_0930 + 3 * 86_400;
         let mut app = test_app();
         app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
             "NSE", "NSE", "INFY", 408_065,
@@ -498,6 +499,14 @@ mod tests {
 
         app.sample_prices(EVENING);
         assert_eq!(newest(&app), None, "NSE is closed");
+
+        app.sample_prices(SATURDAY_0930);
+        assert_eq!(newest(&app), None, "nothing says that NSE trades today");
+        let mut trade = ltp_tick(408_065, 1522.0);
+        trade.last_trade_time = Some(u32::try_from(SATURDAY_0930).unwrap());
+        app.on_event(AppEvent::Ws(TickerEvent::Ticks(vec![trade])));
+        app.sample_prices(SATURDAY_0930 + 60);
+        assert_eq!(newest(&app), Some(1522.0), "NSE trades this Saturday");
     }
 
     #[test]

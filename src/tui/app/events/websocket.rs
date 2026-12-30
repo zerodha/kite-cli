@@ -1,4 +1,4 @@
-use super::super::charts::{candle_bucket, candle_tick_epoch, now_epoch};
+use super::super::charts::{candle_bucket, now_epoch, tick_event_epoch, tick_in_session};
 use super::super::{App, FLASH_TTL, ToastLevel};
 use crate::tui::data::{self, DataEvent, Order};
 use crate::tui::event::WsState;
@@ -175,7 +175,8 @@ impl App {
             self.stale_ltps.remove(&token);
         }
         let wall_epoch = now_epoch();
-        let tick_epoch = candle_tick_epoch(&tick, wall_epoch);
+        let event_epoch = tick_event_epoch(&tick);
+        let tick_epoch = event_epoch.unwrap_or(wall_epoch);
         let vol_cum = tick.volume;
         let cached = match self.ticks.entry(token) {
             Entry::Occupied(mut entry) => {
@@ -210,7 +211,7 @@ impl App {
 
         if let Some(price) = last_price
             && let Some(exchange) = exchange
-            && format::exchange_session_open(exchange, tick_epoch)
+            && tick_in_session(exchange, event_epoch, wall_epoch)
         {
             self.candles
                 .fold_tick(token, price, vol_cum, |interval, last_epoch| {
@@ -228,7 +229,16 @@ impl App {
                     .as_ref()
                     .and_then(|store| store.by_token(token))
                     .is_some_and(|instrument| {
+                        let traded_today = self
+                            .ticks
+                            .get(&token)
+                            .and_then(tick_event_epoch)
+                            .is_some_and(|event| {
+                                format::date_ist(event) == format::date_ist(epoch)
+                            });
                         format::exchange_session_open(&instrument.exchange, epoch)
+                            || traded_today
+                                && format::exchange_hours_contain(&instrument.exchange, epoch)
                     })
         });
     }

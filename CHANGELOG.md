@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - The installer picks the native build on Apple Silicon when the terminal runs under Rosetta. It picked the Intel build, and `kite upgrade` kept it. Run the installer again to switch at once.
+- TUI charts and price trails follow a trading session held on a Saturday or a Sunday, such as the Budget day session of 1 February 2026.
 
 ## [0.3.2] - 2026-12-29
 

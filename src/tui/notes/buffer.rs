@@ -75,13 +75,13 @@ impl Default for NoteBuffer {
     }
 }
 
-fn byte_of(line: &str, col: usize) -> usize {
+pub fn byte_of(line: &str, col: usize) -> usize {
     line.char_indices()
         .nth(col)
         .map_or(line.len(), |(idx, _)| idx)
 }
 
-fn previous_grapheme_column(line: &str, column: usize) -> usize {
+pub fn previous_grapheme_column(line: &str, column: usize) -> usize {
     let mut position = 0;
     for grapheme in Span::raw(line).styled_graphemes(Style::default()) {
         let next = position + grapheme.symbol.chars().count();
@@ -93,7 +93,7 @@ fn previous_grapheme_column(line: &str, column: usize) -> usize {
     position
 }
 
-fn next_grapheme_column(line: &str, column: usize) -> usize {
+pub fn next_grapheme_column(line: &str, column: usize) -> usize {
     let mut position = 0;
     for grapheme in Span::raw(line).styled_graphemes(Style::default()) {
         position += grapheme.symbol.chars().count();
@@ -181,6 +181,14 @@ impl NoteBuffer {
         self.desired = self.col;
     }
 
+    pub fn delete(&mut self) {
+        let before = self.cursor();
+        self.right();
+        if self.cursor() != before {
+            self.backspace();
+        }
+    }
+
     pub fn left(&mut self) {
         if self.col > 0 {
             self.col = previous_grapheme_column(&self.lines[self.line], self.col);
@@ -261,6 +269,20 @@ fn col_at_cell(text: &str, cell: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{NoteBuffer, WrapRow, cursor_row, scroll_for, wrap};
+
+    #[test]
+    fn delete_removes_the_character_after_the_cursor() {
+        let mut buffer = NoteBuffer::from_text("ab\ncd");
+        buffer.delete();
+        assert_eq!(buffer.text(), "ab\ncd", "there is nothing after the end");
+        buffer.left();
+        buffer.delete();
+        assert_eq!(buffer.text(), "ab\nc");
+        buffer.up();
+        buffer.end();
+        buffer.delete();
+        assert_eq!((buffer.text().as_str(), buffer.cursor()), ("abc", (0, 2)));
+    }
 
     #[test]
     fn wrap_of_an_empty_buffer_is_one_empty_row() {

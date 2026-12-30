@@ -1,10 +1,11 @@
 use super::super::{App, Modal};
 use crate::tui::settings::{self, Theme};
+use crate::tui::text_input::TextInput;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[derive(Debug, Default)]
 pub struct ThemePickerState {
-    pub input: String,
+    pub input: TextInput,
     pub selected: usize,
 
     pub results: Vec<&'static str>,
@@ -22,7 +23,7 @@ impl App {
             .position(|name| settings::preset(name) == Some(active))
             .unwrap_or(0);
         let mut state = ThemePickerState {
-            input: String::new(),
+            input: TextInput::default(),
             selected,
             results,
             preview_base: None,
@@ -60,15 +61,13 @@ impl App {
                 state.selected = (state.selected + 1).min(state.results.len().saturating_sub(1));
             }
             KeyCode::Char('p') if ctrl => state.selected = state.selected.saturating_sub(1),
-            KeyCode::Backspace => {
-                state.input.pop();
+            code if state.input.key(key) => {
                 state.results = theme_filter(&state.input);
-                state.selected = state.selected.min(state.results.len().saturating_sub(1));
-            }
-            KeyCode::Char(c) if crate::tui::event::is_text_key(key) => {
-                state.input.push(c);
-                state.results = theme_filter(&state.input);
-                state.selected = 0;
+                state.selected = if code == KeyCode::Backspace {
+                    state.selected.min(state.results.len().saturating_sub(1))
+                } else {
+                    0
+                };
             }
             _ => {}
         }

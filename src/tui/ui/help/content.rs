@@ -114,6 +114,10 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 "Inside a form or a modal",
                 vec![
                     b("Tab / Shift-Tab", "next / previous field in a form"),
+                    b(
+                        "← / →",
+                        "in a text field: move the cursor; Delete removes the character under it",
+                    ),
                     b("Home / End", "in a text field: start / end of the line"),
                     b(
                         "PgUp / PgDn",

@@ -2,6 +2,7 @@ use super::super::{MenuAction, Side};
 use crate::tui::instruments::Instrument;
 use crate::tui::palette::{CompletionEdit, Draft, Jump, PaneCmd, WatchlistCmd, WorkspaceCmd};
 use crate::tui::settings::Theme;
+use crate::tui::text_input::TextInput;
 use crate::tui::workspace::PaneId;
 
 #[derive(Debug, Clone)]
@@ -123,7 +124,7 @@ pub(in crate::tui) enum PaletteMode {
 #[derive(Debug)]
 pub struct PaletteState {
     pub(in crate::tui) mode: PaletteMode,
-    pub input: String,
+    pub input: TextInput,
 
     pub origin: PaneId,
 
@@ -205,7 +206,7 @@ impl PaletteState {
     pub(in crate::tui::app) fn from_pane(origin: PaneId) -> Self {
         Self {
             mode: PaletteMode::Commands,
-            input: String::new(),
+            input: TextInput::default(),
             origin,
             selected: None,
             results: Vec::new(),

@@ -38,12 +38,9 @@ pub(super) fn draw_palette(frame: &mut Frame, state: &PaletteState, app: &App) {
     ])
     .areas(inner);
 
-    let input_line = Line::from(vec![
-        Span::styled("❯ ", Style::default().fg(format::accent())),
-        Span::raw(state.input.clone()),
-        Span::styled("▏", Style::default().fg(format::accent())),
-    ]);
-    frame.render_widget(Paragraph::new(input_line), input_area);
+    let mut input = vec![Span::styled("❯ ", Style::default().fg(format::accent()))];
+    input.extend(state.input.spans(input_area.width.saturating_sub(2)));
+    frame.render_widget(Paragraph::new(Line::from(input)), input_area);
     frame.render_widget(
         Paragraph::new(Span::styled(app.palette_context(state), format::dim())),
         context_area,
@@ -386,7 +383,7 @@ mod render_tests {
 
     fn palette_state(app: &App, input: &str) -> PaletteState {
         let mut state = PaletteState {
-            input: input.to_string(),
+            input: input.into(),
             ..PaletteState::for_test()
         };
         app.rebuild_palette_for_test(&mut state);

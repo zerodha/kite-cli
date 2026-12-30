@@ -135,6 +135,7 @@ impl App {
             KeyCode::Enter => editor.buffer.newline(),
             KeyCode::Tab => editor.buffer.insert('\t'),
             KeyCode::Backspace => editor.buffer.backspace(),
+            KeyCode::Delete => editor.buffer.delete(),
             KeyCode::Left => editor.buffer.left(),
             KeyCode::Right => editor.buffer.right(),
             KeyCode::Up => editor.buffer.up(),

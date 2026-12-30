@@ -1,6 +1,7 @@
 use super::{AlertHistoryState, App, ToastLevel, alert_key};
 use crate::tui::alerts;
 use crate::tui::data::{self, Alert, AlertTrigger};
+use crate::tui::form::FormViewport;
 
 impl App {
     pub(in crate::tui::app) fn on_alert_result(
@@ -156,6 +157,7 @@ impl App {
             label,
             triggers: None,
             basket_len: data::alert_basket_len(alert),
+            view: FormViewport::default(),
         });
     }
 

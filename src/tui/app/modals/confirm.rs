@@ -74,13 +74,10 @@ impl App {
             }
             KeyCode::Char('n') | KeyCode::Esc => {}
 
-            KeyCode::PageUp | KeyCode::PageDown => {
-                state
-                    .viewport
-                    .page(if key.code == KeyCode::PageUp { -1 } else { 1 });
+            code => {
+                state.viewport.scroll_key(code);
                 self.modals.push(Modal::Confirm(state));
             }
-            _ => self.modals.push(Modal::Confirm(state)),
         }
     }
 }

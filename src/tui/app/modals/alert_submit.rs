@@ -26,6 +26,8 @@ impl App {
         state.level_edited = true;
         state.stage = AlertFormStage::Review;
         state.viewport.set_drawn(false);
+        // The form and an earlier review share the viewport.
+        state.viewport.scroll_to_top();
         Ok(())
     }
 
@@ -310,6 +312,19 @@ mod tests {
         );
         app.on_key(char_key_code(KeyCode::Enter));
         assert!(matches!(stage(&app), AlertFormStage::Submitting(_)));
+    }
+
+    #[test]
+    fn a_reopened_ato_review_starts_at_its_first_row() {
+        let mut app = edited_ato();
+        app.on_key(char_key_code(KeyCode::Enter));
+        let first = crate::tui::app::test_support::screen(&app, 80, 14);
+        app.on_key(char_key('G'));
+        assert_ne!(crate::tui::app::test_support::screen(&app, 80, 14), first);
+        app.on_key(char_key_code(KeyCode::Esc));
+        assert_eq!(stage(&app), AlertFormStage::Edit);
+        app.on_key(char_key_code(KeyCode::Enter));
+        assert_eq!(crate::tui::app::test_support::screen(&app, 80, 14), first);
     }
 
     #[tokio::test]

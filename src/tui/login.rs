@@ -318,7 +318,7 @@ async fn request_sms_code(auth: &TrustedAuth, state: &mut TotpState) {
     }
 }
 
-/// The error, and where the API key was set when Kite refused the sign-in for it.
+/// The error, and on a second line where the API key was set, when Kite refused it.
 fn describe_refusal(err: &anyhow::Error, api_key_set_in: Option<ApiKeyPlace>) -> String {
     let message = describe_error(err);
     match api_key_set_in {
@@ -327,7 +327,7 @@ fn describe_refusal(err: &anyhow::Error, api_key_set_in: Option<ApiKeyPlace>) ->
                 ApiKeyPlace::Environment => "KITE_API_KEY",
                 ApiKeyPlace::Config => "the config file",
             };
-            format!("{message} (set in {place})")
+            format!("{message}\nThe key is set in {place}")
         }
         _ => message,
     }
@@ -396,12 +396,12 @@ fn draw_credentials(frame: &mut Frame, state: &CredsState, reason: LoginReason) 
     };
 
     lines.push(Line::default());
-    lines.push(status_line(
-        state.busy,
-        "authenticating…",
-        state.error.as_deref(),
-    ));
-    lines.push(Line::default());
+    let (error, more) = match state.error.as_deref().map(|error| error.split_once('\n')) {
+        Some(Some((error, more))) => (Some(error), Some(more)),
+        _ => (state.error.as_deref(), None),
+    };
+    lines.push(status_line(state.busy, "authenticating…", error));
+    lines.push(status_line(false, "", more));
     lines.push(Line::from(Span::styled(hint, format::dim())));
 
     frame.render_widget(Paragraph::new(lines), inner);
@@ -556,26 +556,31 @@ mod tests {
         };
         let key = "`api_key` is not trusted";
         for (place, shown) in [
-            (None, key.to_string()),
+            (None, None),
             (
                 Some(ApiKeyPlace::Environment),
-                format!("{key} (set in KITE_API_KEY)"),
+                Some("The key is set in KITE_API_KEY"),
             ),
             (
                 Some(ApiKeyPlace::Config),
-                format!("{key} (set in the config file)"),
+                Some("The key is set in the config file"),
             ),
         ] {
             assert_eq!(refusal("Invalid password", place), "Invalid password");
             let mut state = CredsState::new(None);
             state.error = Some(refusal(key, place));
-            let mut terminal =
-                ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
-            terminal
-                .draw(|frame| draw_credentials(frame, &state, LoginReason::FirstRun))
-                .unwrap();
-            let screen = terminal.backend().to_string();
-            assert!(screen.contains(&shown), "{screen}");
+            for width in [80, 40] {
+                let backend = ratatui::backend::TestBackend::new(width, 24);
+                let mut terminal = ratatui::Terminal::new(backend).unwrap();
+                terminal
+                    .draw(|frame| draw_credentials(frame, &state, LoginReason::FirstRun))
+                    .unwrap();
+                let screen = terminal.backend().to_string();
+                assert!(screen.contains(key), "{screen}");
+                assert!(screen.contains("Enter next/confirm"), "{screen}");
+                assert_eq!(screen.contains("The key is set in"), shown.is_some());
+                assert!(screen.contains(shown.unwrap_or_default()), "{screen}");
+            }
         }
     }
 

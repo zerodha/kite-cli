@@ -886,7 +886,7 @@ pub(crate) fn error(error: &anyhow::Error, doc: &mut Doc) {
     }
     if let Some(key) = error.downcast_ref::<RefusedApiKey>() {
         // A build without a key of its own needs one to be set.
-        let fix = if DEFAULT_API_KEY.is_some() {
+        let fix = if DEFAULT_API_KEY.is_some_and(|key| !key.trim().is_empty()) {
             "remove it and sign in again"
         } else {
             "check that it is the right one"

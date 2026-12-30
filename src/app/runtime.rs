@@ -277,13 +277,16 @@ impl Runtime {
             set.is_some_and(|key| !key.trim().is_empty())
                 .then_some(ApiKeyPlace::Config)
         };
+        let api_key = resolve_config_value("KITE_API_KEY", config.api_key, DEFAULT_API_KEY);
+        // A copy of the built-in key is not a key of the user's own.
+        let api_key_set_in = api_key_set_in.filter(|_| api_key.as_deref() != DEFAULT_API_KEY);
         Ok(ResolvedCredentials {
             path,
             config_exists,
             api_root: resolve_config_value("KITE_API_ROOT", config.api_root, API_ROOT),
             ticker_url: resolve_config_value("KITE_TICKER_URL", config.ticker_url, TICKER_URL),
             app_uuid: config.app_uuid,
-            api_key: resolve_config_value("KITE_API_KEY", config.api_key, DEFAULT_API_KEY),
+            api_key,
             api_key_set_in,
             user_id: resolve_config_value("KITE_USER_ID", config.user_id, None),
             access_token: resolve_config_value("KITE_ACCESS_TOKEN", config.access_token, None),

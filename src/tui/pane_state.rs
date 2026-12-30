@@ -26,6 +26,13 @@ pub struct HoldingKey {
     pub symbol: String,
 }
 
+/// Kite has one row for each folio of a scheme.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MfKey {
+    pub folio: Option<String>,
+    pub symbol: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cursor<K> {
     Unset,
@@ -188,7 +195,7 @@ fn position_of<K: PartialEq>(
 
 pub type PositionsPane = ListPane<PositionKey, PositionsSort>;
 pub type HoldingsPane = ListPane<HoldingKey, HoldingsSort>;
-pub type MfPane = ListPane<String, MfSort>;
+pub type MfPane = ListPane<MfKey, MfSort>;
 pub type GttPane = ListPane<i64, GttSort>;
 pub type AlertsPane = ListPane<String, AlertsSort>;
 
@@ -982,9 +989,21 @@ impl ChartPane {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BidsRowId {
-    Instrument(String),
-    Application { symbol: String, created_at: String },
-    Auction(String),
+    Instrument {
+        label: String,
+        /// A company can have two corporate actions open, such as a buyback
+        /// and an offer for sale.
+        kind: String,
+    },
+    Application {
+        symbol: String,
+        investor_type: String,
+        created_at: String,
+    },
+    Auction {
+        exchange: String,
+        number: String,
+    },
 }
 
 #[derive(Default)]
@@ -1369,11 +1388,15 @@ mod pane_tests {
         assert_eq!(pane.atm_row(halfway), Some(1), "24,900 in either order");
     }
 
+    fn issue(label: &str) -> BidsRowId {
+        BidsRowId::Instrument {
+            label: label.to_string(),
+            kind: String::new(),
+        }
+    }
+
     fn issues(labels: &[&str]) -> Vec<Option<BidsRowId>> {
-        labels
-            .iter()
-            .map(|label| Some(BidsRowId::Instrument(label.to_string())))
-            .collect()
+        labels.iter().map(|label| Some(issue(label))).collect()
     }
 
     fn applications(symbols: &[&str]) -> Vec<Option<BidsRowId>> {
@@ -1382,6 +1405,7 @@ mod pane_tests {
             .map(|symbol| {
                 Some(BidsRowId::Application {
                     symbol: symbol.to_string(),
+                    investor_type: String::new(),
                     created_at: "2026-09-10".to_string(),
                 })
             })
@@ -1441,11 +1465,7 @@ mod pane_tests {
     #[test]
     fn an_unnamed_bids_row_highlights_without_resolving_a_record() {
         let mut pane = BidsPane::default();
-        let rows = vec![
-            Some(BidsRowId::Instrument("ALPHA".to_string())),
-            None,
-            Some(BidsRowId::Instrument("GAMMA".to_string())),
-        ];
+        let rows = vec![Some(issue("ALPHA")), None, Some(issue("GAMMA"))];
         pane.select(1, &rows);
         assert_eq!(pane.display_row(&rows), 1, "the highlight is on the row");
         assert_eq!(pane.target(&rows), None, "and it names no record");

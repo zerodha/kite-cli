@@ -85,7 +85,7 @@ pub struct InlineChartInput<'a> {
 }
 
 pub struct PlainList<'a> {
-    pub selected: usize,
+    pub selected: Option<usize>,
     pub focused: bool,
     pub viewport: Option<&'a Cell<usize>>,
 }

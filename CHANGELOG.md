@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Notes saved in one TUI window stay when another window saves, and the second window then shows them too. A note changed in both is kept in both versions. The last window to save wrote its own list over the file, so new notes were lost and deleted ones came back.
+- Each folio of a mutual fund can be selected in the TUI. With two folios of one scheme, the cursor went back to the first. The same goes for two corporate actions of one company in Bids.
+- On IPO & Bids in the TUI, the applications table has a highlighted row only when it has the focus. It followed the cursor of the IPO table above it, so two rows looked selected.
 - `kite` uses the last saved instrument list, up to a week old, when today's cannot be downloaded, and says so. Search, alerts, streams and the option chain failed, though a usable list was on disk. The TUI uses it too until the download works.
 - `kite alerts create` and `kite alerts modify` accept `INDICES:NIFTY 50`, the name `kite alerts list` shows. So do `kite watchlist add` and `kite stream ticks`.
 - `kite stream ticks` says what ends the stream. With `--limit 0` it said "runs until interrupted" and stopped after 30 seconds.

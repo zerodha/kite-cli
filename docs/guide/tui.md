@@ -412,6 +412,7 @@ Press `n` from anywhere to open the local scratchpad and trading journal—usefu
 - **Editor controls:** Inside the note editor, all printable keys insert text—**`Esc` is the only key that exits the editor**. `Enter` inserts a newline, arrow keys and `Home`/`End` move by full Unicode graphemes, `Delete` removes the character under the cursor, `Tab` inserts four spaces, and multi-line bracketed paste preserves line breaks.
 - **Automatic saving:** Pressing `Esc` saves the note immediately (empty notes are discarded with a notice). Open edits are also flushed to disk automatically if you quit, log out, your session expires, or the process receives `SIGTERM` or `SIGHUP`. If a late save fails on exit, the error is printed after the terminal screen is restored.
 - **File safety:** An empty or whitespace-only `notes.json` initialises an empty pad, and UTF-8 BOMs are accepted. If `notes.json` contains malformed JSON or cannot be read, the TUI refuses to overwrite it and warns you in the notes pad title.
+- **Several windows:** A save keeps what other `kite tui` windows saved, and shows it in this window. If two windows change the same note, both versions are kept as separate notes.
 
 ---
 

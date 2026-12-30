@@ -126,11 +126,18 @@ impl App {
                 let (id, body, instrument) =
                     (editor.id, editor.buffer.text(), editor.instrument.clone());
                 state.editor = None;
-                self.notes.upsert(id, &body, instrument, now_epoch());
+                let saved = self.notes.upsert(id, &body, instrument, now_epoch());
+                let saved = saved.and_then(|id| self.notes.get(id)).cloned();
                 if body.trim().is_empty() {
                     self.toast(ToastLevel::Info, "empty note discarded");
                 }
                 self.persist_notes();
+                // Another window's notes can have moved the row, or taken its id.
+                let row = saved.and_then(|saved| {
+                    let shown = self.notes.newest_first();
+                    shown.iter().position(|note| note.says_the_same(&saved))
+                });
+                state.selected = row.unwrap_or(state.selected);
             }
             KeyCode::Enter => editor.buffer.newline(),
             KeyCode::Tab => editor.buffer.insert('\t'),
@@ -196,6 +203,10 @@ impl App {
         let outcome = self.notes.persist(&path);
         let problem = match outcome {
             Persist::Skipped | Persist::Written => return None,
+            Persist::Merged(notice) => {
+                self.toast(ToastLevel::Info, notice);
+                return None;
+            }
             Persist::Blocked => {
                 "notes.json could not be read, leaving it untouched; notes are not being saved"
                     .to_string()
@@ -733,6 +744,50 @@ pub(in crate::tui::app) mod tests {
             .iter()
             .map(|note| note.body.clone())
             .collect()
+    }
+
+    #[test]
+    fn a_save_shows_what_another_window_saved_and_keeps_the_edited_row() {
+        let (mut one, path) = saving_notes_app("two-windows");
+        one.notes.upsert(None, "shared", None, 1_000);
+        one.persist_notes();
+        let mut other = test_app();
+        other.ephemeral = false;
+        other.notes_path = Some(path.clone());
+        other.notes = crate::tui::notes::load_from(&path);
+
+        one.on_key(char_key('n'));
+        one.on_key(char_key('n'));
+        type_note(&mut one, "from one");
+        one.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+
+        other.on_key(char_key('n'));
+        other.on_key(char_key('e'));
+        type_note(&mut other, ", edited");
+        other.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+
+        assert_eq!(saved_bodies(&path), ["from one", "shared, edited"]);
+        let shown = other.notes.newest_first();
+        assert_eq!(shown.len(), 2, "the window shows the other one's note");
+        let Some(Modal::Notes(state)) = other.modals.last() else {
+            panic!("the notes list is open");
+        };
+        assert_eq!(shown[state.selected].body, "shared, edited");
+
+        // Both windows change the same note: each stays on its own text.
+        let other_row = state.selected;
+        let id = shown[other_row].id;
+        one.notes.upsert(Some(id), "one's text", None, 2_000);
+        one.persist_notes();
+        other.on_key(char_key('e'));
+        type_note(&mut other, " again");
+        other.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        let shown = other.notes.newest_first();
+        assert_eq!(shown.len(), 3);
+        let Some(Modal::Notes(state)) = other.modals.last() else {
+            panic!("the notes list is open");
+        };
+        assert_eq!(shown[state.selected].body, "shared, edited again");
     }
 
     #[test]

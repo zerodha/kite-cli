@@ -76,7 +76,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-pub use modals::alert::{AlertFormFocus, AlertFormStage, AlertFormState, LevelFrom};
+#[cfg(test)]
+pub use modals::alert::LevelFrom;
+pub use modals::alert::{AlertFormFocus, AlertFormStage, AlertFormState};
 pub use modals::ato::{AtoItemFocus, AtoItemFormState};
 pub use modals::events::EventLogState;
 pub use modals::order_detail::OrderDetailState;
@@ -313,6 +315,9 @@ pub struct App {
     /// Whether the last read of `profile` failed, so none is in flight.
     profile_failed: bool,
     pub instruments: Option<Arc<InstrumentStore>>,
+    /// Whether `instruments` is a saved list that stands in for today's. Its lot
+    /// and tick sizes can be out of date, so no order is made from them.
+    instruments_stand_in: bool,
     pub instruments_error: Option<String>,
 
     instrument_reload: InstrumentReload,

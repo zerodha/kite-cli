@@ -271,8 +271,7 @@ impl App {
                     return;
                 }
                 let lot_size = self
-                    .instruments
-                    .as_ref()
+                    .order_instruments()
                     .and_then(|store| store.by_token(position.instrument_token))
                     .map(|instrument| instrument.lot_size)
                     .filter(|lot_size| *lot_size > 0);

@@ -2089,6 +2089,27 @@ fn form_basket(value: &Value) -> Value {
 }
 
 #[test]
+fn an_alert_takes_an_index_by_the_name_kite_lists_it_under() {
+    let setup = Setup::new();
+    cache_alert_instruments(&setup);
+    let named = |index: &'static str| {
+        let mut args = ALERT_CREATE.to_vec();
+        args[5] = index;
+        dry_run(&setup, &args)["body"]["form"].clone()
+    };
+    let form = named("INDICES:NIFTY 50");
+    assert_eq!(form["lhs_exchange"], "INDICES");
+    assert_eq!(form["lhs_tradingsymbol"], "NIFTY 50");
+    assert_eq!(form, named("NSE:NIFTY 50"));
+
+    // Only an index has that name.
+    let mut args = ALERT_CREATE.to_vec();
+    args[5] = "INDICES:INFY";
+    let stock = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, true);
+    assert!(!stock.status.success());
+}
+
+#[test]
 fn an_alert_with_orders_shows_them_and_is_sent_only_when_it_would_wait() {
     let exe = Path::new(env!("CARGO_BIN_EXE_kite"));
     let order = "NSE:INFY BUY 2 CNC LIMIT 1395.05 DAY";
@@ -3823,6 +3844,125 @@ fn option_chain_selects_atm_and_checks_expiry() {
         String::from_utf8_lossy(&human.stdout).contains("* 100"),
         "{human:?}"
     );
+}
+
+#[test]
+fn a_strike_with_one_contract_still_counts_in_the_pcr() {
+    let setup = Setup::new();
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let cache = setup.cache_path();
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    let leg = |token, kind: &str, strike| {
+        json!({
+            "instrument_token": token, "tradingsymbol": format!("NIFTY{strike}{kind}"),
+            "name": "NIFTY", "exchange": "NFO", "segment": "NFO-OPT",
+            "instrument_type": kind, "strike": strike, "expiry_date": "2099-01-01",
+            "lot_size": 50, "tick_size": 0.05
+        })
+    };
+    let calls_only = json!([leg(1, "CE", 100), leg(3, "CE", 110)]).to_string();
+    fs::write(
+        &cache,
+        json!([leg(1, "CE", 100), leg(2, "PE", 100), leg(3, "CE", 110)]).to_string(),
+    )
+    .unwrap();
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/quote");
+        then.status(200)
+            .json_body(json!({"status": "success", "data": {
+                "NSE:NIFTY 50": {"last_price": 102},
+                "NFO:NIFTY100CE": {"oi": 20, "last_price": 5},
+                "NFO:NIFTY100PE": {"oi": 30, "last_price": 3},
+                "NFO:NIFTY110CE": {"oi": 40, "last_price": 1}
+            }}));
+    });
+    let pcr = || {
+        let out = setup.run(kite, &["options", "chain", "NIFTY"], true);
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()["window_pcr"].clone()
+    };
+    assert_eq!(pcr(), 0.5);
+    fs::write(&cache, calls_only).unwrap();
+    assert!(pcr().is_null(), "no puts are listed");
+}
+
+#[test]
+fn an_older_instrument_list_stands_in_when_the_download_fails() {
+    let setup = Setup::new();
+    let cache = setup.cache_path();
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    fs::write(
+        &cache,
+        json!([{
+            "instrument_token": 408_065, "tradingsymbol": "INFY", "name": "INFOSYS",
+            "exchange": "NSE", "segment": "NSE", "instrument_type": "EQ",
+            "lot_size": 1, "tick_size": 0.05
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    let saved_days_ago = |days: u64| {
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
+        fs::File::options()
+            .write(true)
+            .open(&cache)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(then))
+            .unwrap();
+    };
+    let run = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_kite"));
+        setup
+            .configure_command(&mut command)
+            // Nothing listens here, so the download fails at once.
+            .env("HTTPS_PROXY", "http://127.0.0.1:9")
+            .arg("--config")
+            .arg(&setup.config)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    saved_days_ago(2);
+    let out = run(&["market", "resolve", "NSE:INFY"]);
+    assert!(out.status.success(), "{out:?}");
+    let value: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(value["matches"][0]["instrument_token"], 408_065);
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.starts_with("warning: today's instrument list did not load (")
+            && stderr.contains("using the one saved on "),
+        "{stderr}"
+    );
+    assert!(!run(&["market", "cache", "refresh"]).status.success());
+    // A leg quantity needs today's lot size.
+    let iceberg = run(&[
+        "orders",
+        "place",
+        "--variety",
+        "iceberg",
+        "--exchange",
+        "NSE",
+        "--tradingsymbol",
+        "INFY",
+        "--transaction-type",
+        "BUY",
+        "--order-type",
+        "LIMIT",
+        "--price",
+        "1500",
+        "--quantity",
+        "1000",
+        "--product",
+        "CNC",
+        "--iceberg-legs",
+        "2",
+    ]);
+    assert!(!iceberg.status.success());
+
+    saved_days_ago(8);
+    assert!(!run(&["market", "resolve", "NSE:INFY"]).status.success());
 }
 
 #[test]

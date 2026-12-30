@@ -5,6 +5,7 @@ use super::products::{
 };
 use crate::tui::data::{AuctionHolding, Order};
 use crate::tui::form::FormViewport;
+use crate::tui::instruments::InstrumentStore;
 use crate::tui::text_input::TextInput;
 use crate::tui::ticket::{
     Closing, ClosingRow, GttTarget, ModifyTarget, SeenOrder, TicketField, TicketKind, TicketState,
@@ -92,13 +93,22 @@ impl App {
         }
     }
 
+    /// The list to make orders from: today's, not a saved one in its place.
+    pub(in crate::tui::app) fn order_instruments(&self) -> Option<&InstrumentStore> {
+        self.instruments
+            .as_deref()
+            .filter(|_| !self.instruments_stand_in)
+    }
+
     /// The contract's exact tick, lot and quantity limits. Without them it says why, and
     /// no order form may open.
     pub(in crate::tui::app) fn order_specs(
         &mut self,
         token: u32,
     ) -> Option<(f64, u32, Option<u32>, Option<u32>)> {
-        let specs = self.known_contract_specs(token);
+        let specs = self
+            .order_instruments()
+            .and_then(|_| self.known_contract_specs(token));
         if specs.is_none() {
             self.toast(
                 ToastLevel::Info,
@@ -206,8 +216,7 @@ impl App {
         }
         let holding = auction;
         let specs = self
-            .instruments
-            .as_ref()
+            .order_instruments()
             .and_then(|store| {
                 store.by_token(holding.instrument_token).or_else(|| {
                     store

@@ -63,9 +63,7 @@ async fn chain(
 ) -> Result<Output> {
     let name = underlying.trim().to_ascii_uppercase();
     let today = today_ist();
-    let store = instruments::load(&rt.app_uuid()?)
-        .await
-        .map_err(anyhow::Error::msg)?;
+    let store = super::instrument_list(rt).await?;
     let exact = (!expiry.eq_ignore_ascii_case("nearest")).then_some(expiry);
     let chain = store.option_chain(&name, None, exact, &today);
     let selected = chain
@@ -231,10 +229,12 @@ async fn snapshot(
             })
         })
         .collect();
+    // A strike can list only a call or only a put. A listed contract with no OI
+    // still leaves the total unknown.
     let sum = |side: &str| {
-        rows.iter()
-            .map(|r| r[side]["oi"].as_f64())
-            .sum::<Option<f64>>()
+        let legs = || rows.iter().map(|r| &r[side]).filter(|leg| !leg.is_null());
+        legs().next()?;
+        legs().map(|leg| leg["oi"].as_f64()).sum::<Option<f64>>()
     };
     let pcr = sum("call")
         .filter(|c| *c > 0.0)

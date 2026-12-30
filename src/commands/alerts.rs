@@ -171,7 +171,12 @@ async fn prepare(
     };
     if has_orders {
         while draft.remove(0).is_some() {}
-        let store = instruments(rt, &mut store).await?;
+        // An order needs today's lot and tick sizes, not those of a saved list.
+        let store = store.insert(
+            crate::instruments::load(&rt.app_uuid()?)
+                .await
+                .map_err(anyhow::Error::msg)?,
+        );
         alert_orders::add(&mut draft, &args.order, args.orders_file.as_deref(), store)?;
     }
     let removes = draft
@@ -355,11 +360,7 @@ async fn instruments<'a>(
     store: &'a mut Option<InstrumentStore>,
 ) -> Result<&'a InstrumentStore> {
     if store.is_none() {
-        *store = Some(
-            crate::instruments::load(&rt.app_uuid()?)
-                .await
-                .map_err(anyhow::Error::msg)?,
-        );
+        *store = Some(super::instrument_list(rt).await?);
     }
     store.as_ref().context("instruments are not loaded")
 }

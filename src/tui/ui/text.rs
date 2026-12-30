@@ -1,3 +1,4 @@
+use crate::tui::form::FormViewport;
 use crate::tui::format;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -66,6 +67,17 @@ pub fn state_message(
         height: u16::try_from(lines.len()).unwrap_or(u16::MAX),
     };
     frame.render_widget(Paragraph::new(lines), area);
+}
+
+pub(super) fn draw_scrolled(
+    frame: &mut Frame,
+    area: Rect,
+    lines: Vec<Line<'static>>,
+    view: &FormViewport,
+) {
+    let rows = u16::try_from(lines.len()).unwrap_or(u16::MAX);
+    let scroll = view.resolve(rows, area.height, None);
+    frame.render_widget(Paragraph::new(lines).scroll((scroll, 0)), area);
 }
 
 pub(super) fn wrap_prose(text: &str, width: usize) -> Vec<String> {

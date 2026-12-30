@@ -243,11 +243,13 @@ pub(super) fn hints_for(
         Some(Modal::Ticket(state)) => modals::ticket_footer(state).hints,
         Some(Modal::PositionConvert(_)) => modals::conversion_footer().hints,
         Some(Modal::Confirm(state)) => modals::confirm_footer(state).hints,
-        Some(Modal::OrderDetail(_)) => const { &[always(&["Enter/Esc:close"])] },
+        Some(Modal::OrderDetail(_)) => {
+            const { &[nav(&["j/k:scroll"]), always(&["Enter/Esc:close"])] }
+        }
         Some(Modal::Alert(state)) => modals::alert_footer(state).hints,
         Some(Modal::AtoItem(state)) => modals::ato_item_footer(state).hints,
         Some(Modal::EventLog(_)) => modals::event_log_footer().hints,
-        Some(Modal::Funds) => const { &[always(&["Esc:close"])] },
+        Some(Modal::Funds(_)) => const { &[nav(&["j/k:scroll"]), always(&["Esc:close"])] },
         Some(Modal::Notes(state)) => {
             if state.editor.is_some() {
                 modals::note_editor_footer(notes_blocked).hints
@@ -990,7 +992,11 @@ mod tests {
             Vec::new(),
             PendingAction::Logout,
         )));
-        for modal in [Modal::Funds, Modal::Help(0), confirm] {
+        for modal in [
+            Modal::Funds(crate::tui::form::FormViewport::default()),
+            Modal::Help(0),
+            confirm,
+        ] {
             let hints = all_hints(super::hints_for(
                 Some(&modal),
                 false,

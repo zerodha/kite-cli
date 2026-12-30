@@ -119,6 +119,10 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                         "PgUp / PgDn",
                         "in the event log: scroll the selected message's detail, not the list",
                     ),
+                    b(
+                        "j / k",
+                        "in the funds and order detail popups: scroll; PgUp / PgDn and g / G work too",
+                    ),
                     b("space", "with a choice field focused: take the next option"),
                     b("e", "in the notes list: edit the selected note"),
                 ],
@@ -676,7 +680,7 @@ mod tests {
             Modal::EventLog(crate::tui::app::EventLogState::default()),
             Modal::Notes(NotesState::default()),
             Modal::Notes(editing),
-            Modal::Funds,
+            Modal::Funds(crate::tui::form::FormViewport::default()),
         ]
     }
 

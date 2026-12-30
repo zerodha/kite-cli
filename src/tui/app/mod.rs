@@ -39,6 +39,7 @@ use crate::tui::data::{
 };
 use crate::tui::event::AppEvent;
 use crate::tui::event::WsState;
+use crate::tui::form::FormViewport;
 use crate::tui::instruments::InstrumentStore;
 use crate::tui::notes::Pad;
 use crate::tui::pane_state::{self, ChartPane};
@@ -399,7 +400,9 @@ pub struct App {
 
     pub derivatives_leg: ChartPane,
 
-    pub funds_scroll: Cell<usize>,
+    pub funds_view: FormViewport,
+
+    pub indices_view: FormViewport,
 
     positions_gen: u64,
     orders_gen: u64,

@@ -1,48 +1,20 @@
-use super::layout::{modal_block, wrapped_rows};
+use super::layout::{draw_scrolled_body, modal_block, text_area};
 use crate::tui::app::{App, OrderDetailState};
 use crate::tui::data::Order;
 
 use crate::tui::format;
-use crate::tui::ui::centered;
+use crate::tui::ui::text::wrap_prose;
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Cell, Paragraph, Row, Table, Wrap};
+
+const LABEL_W: u16 = 11;
 
 pub(super) fn draw_order_detail(frame: &mut Frame, state: &OrderDetailState, app: &App) {
     let order = &state.order;
-    let history_rows = match &state.history {
-        Some(Ok(history)) => u16::try_from(history.len().min(6)).unwrap_or(u16::MAX) + 2,
-        _ => 2,
-    };
-
-    let rows = order_fields(order, app.privacy);
-    let field_count = u16::try_from(rows.len()).unwrap_or(u16::MAX);
-    let table = Table::new(
-        rows.into_iter().map(|(key, value)| {
-            Row::new(vec![
-                Cell::from(Span::styled(key, format::dim())),
-                Cell::from(value),
-            ])
-        }),
-        [Constraint::Length(10), Constraint::Min(0)],
-    );
-
     let box_width: u16 = 58.min(frame.area().width);
-    let inner_width = box_width.saturating_sub(2);
-    let reason = order
-        .status_message
-        .as_deref()
-        .map(str::trim)
-        .filter(|msg| !msg.is_empty());
-    let reason_rows: u16 = match reason {
-        Some(msg) => 2 + wrapped_rows(msg, inner_width),
-        None => 0,
-    };
-
-    let height = (2 + field_count + reason_rows + history_rows).min(frame.area().height);
-    let area = centered(frame.area(), box_width, height);
+    let lines = order_lines(state, app.privacy, box_width.saturating_sub(2));
+    let area = text_area(frame.area(), box_width, lines.len());
     let inner = modal_block(
         frame,
         app,
@@ -50,29 +22,65 @@ pub(super) fn draw_order_detail(frame: &mut Frame, state: &OrderDetailState, app
         format!(" Order {} ", order.order_id),
         Style::default().fg(format::accent()),
     );
+    draw_scrolled_body(frame, app, inner, lines, &state.viewport);
+}
 
-    let [fields_area, reason_area, history_area] = Layout::vertical([
-        Constraint::Length(field_count),
-        Constraint::Length(reason_rows),
-        Constraint::Min(0),
-    ])
-    .areas(inner);
-    frame.render_widget(table, fields_area);
-
-    if let Some(msg) = reason {
-        let reason_lines = vec![
-            Line::default(),
-            Line::from(Span::styled("Message", format::dim())),
-            Line::from(Span::styled(msg, Style::default().fg(format::error()))),
-        ];
-        frame.render_widget(
-            Paragraph::new(reason_lines).wrap(Wrap { trim: false }),
-            reason_area,
-        );
+fn order_lines(state: &OrderDetailState, privacy: bool, width: u16) -> Vec<Line<'static>> {
+    let order = &state.order;
+    let label_width = usize::from(LABEL_W);
+    let value_width = usize::from(width.saturating_sub(LABEL_W));
+    let mut lines = Vec::new();
+    for (key, value) in order_fields(order, privacy) {
+        let mut label = key;
+        for row in wrap_prose(&value, value_width) {
+            lines.push(Line::from(vec![
+                Span::styled(format!("{label:<label_width$}"), format::dim()),
+                Span::raw(row),
+            ]));
+            label.clear();
+        }
     }
 
-    let lines = order_history_lines(state, app.privacy);
-    frame.render_widget(Paragraph::new(lines), history_area);
+    let wrapped = |text: &str, style: Style| {
+        wrap_prose(text, usize::from(width))
+            .into_iter()
+            .map(move |row| Line::from(Span::styled(row, style)))
+    };
+    let error = Style::default().fg(format::error());
+    if let Some(message) = order
+        .status_message
+        .as_deref()
+        .map(str::trim)
+        .filter(|message| !message.is_empty())
+    {
+        lines.push(Line::default());
+        lines.push(Line::from(Span::styled("Message", format::dim())));
+        lines.extend(wrapped(message, error));
+    }
+
+    lines.push(Line::default());
+    match &state.history {
+        None => lines.push(Line::from(Span::styled("loading history…", format::dim()))),
+        Some(Err(err)) => lines.extend(wrapped(&format!("history unavailable: {err}"), error)),
+        Some(Ok(history)) => {
+            lines.push(Line::from(Span::styled("HISTORY", format::dim())));
+            lines.extend(history.iter().map(|entry| history_line(entry, privacy)));
+        }
+    }
+    lines
+}
+
+fn history_line(entry: &Order, privacy: bool) -> Line<'static> {
+    let time = entry.order_timestamp.format("%H:%M:%S").to_string();
+    let filled = if privacy {
+        format::MASK.to_string()
+    } else {
+        format!("{}/{}", entry.filled_quantity, entry.quantity)
+    };
+    Line::from(vec![
+        Span::styled(format!("{time:<10}"), format::dim()),
+        Span::raw(format!("{:<18} {filled}", entry.status)),
+    ])
 }
 
 fn order_fields(order: &Order, privacy: bool) -> Vec<(String, String)> {
@@ -141,39 +149,13 @@ fn order_fields(order: &Order, privacy: bool) -> Vec<(String, String)> {
     rows
 }
 
-fn order_history_lines(state: &OrderDetailState, privacy: bool) -> Vec<Line<'static>> {
-    let mut lines = vec![Line::default()];
-    match &state.history {
-        None => lines.push(Line::from(Span::styled("loading history…", format::dim()))),
-        Some(Err(err)) => lines.push(Line::from(Span::styled(
-            format!("history unavailable: {err}"),
-            Style::default().fg(format::error()),
-        ))),
-        Some(Ok(history)) => {
-            lines.push(Line::from(Span::styled("HISTORY", format::dim())));
-            for entry in history.iter().rev().take(6).rev() {
-                let time = entry.order_timestamp.format("%H:%M:%S").to_string();
-                let filled = if privacy {
-                    format::MASK.to_string()
-                } else {
-                    format!("{}/{}", entry.filled_quantity, entry.quantity)
-                };
-                lines.push(Line::from(vec![
-                    Span::styled(format!("{time:<10}"), format::dim()),
-                    Span::raw(format!("{:<18} {filled}", entry.status)),
-                ]));
-            }
-        }
-    }
-    lines
-}
-
 #[cfg(test)]
 mod render_tests {
     use super::super::render_tests::{rendered_text, test_app};
     use super::draw_order_detail;
     use crate::tui::app::OrderDetailState;
     use crate::tui::data::Order;
+    use crate::tui::form::FormViewport;
 
     #[test]
     fn a_narrow_rejection_keeps_the_whole_reason() {
@@ -195,6 +177,7 @@ mod render_tests {
             },
             order,
             history: Some(Ok(Vec::new())),
+            viewport: FormViewport::default(),
         };
         let app = test_app();
         for (w, h) in [(40, 24), (80, 24), (120, 35), (160, 45)] {

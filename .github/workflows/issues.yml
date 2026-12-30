@@ -1,0 +1,71 @@
+name: Issues
+
+# Closes issues over the limit and labels the rest for triage. GitHub can cap a
+# person's open pull requests, but not their issues.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  intake:
+    if: github.event.issue.user.type == 'User'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Limit and label the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+          NUMBER: ${{ github.event.issue.number }}
+          # Anyone can write these two. Read them only as data.
+          TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.issue.body }}
+          MAX_OPEN: 3
+          MAX_PER_DAY: 5
+        run: |
+          permission=$(gh api "repos/$GH_REPO/collaborators/$AUTHOR/permission" --jq .permission)
+          case "$permission" in
+            admin | write) limited=false ;;
+            *) limited=true ;;
+          esac
+
+          # Count only earlier issues, so that a burst keeps the first ones
+          # whichever order the runs finish in.
+          count() {
+            gh api --paginate "repos/$GH_REPO/issues?creator=$AUTHOR&per_page=100&$1" \
+              --jq ".[] | select(.pull_request == null and .number < $NUMBER) | $2" | wc -l
+          }
+          if [ "$limited" = true ]; then
+            open=$(count "state=open" ".number")
+            day_ago=$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+            today=$(count "state=all&since=$day_ago" "select(.created_at >= \"$day_ago\") | .number")
+            echo "earlier issues: $open open, $today in the last 24 hours"
+
+            if [ "$open" -ge "$MAX_OPEN" ] || [ "$today" -ge "$MAX_PER_DAY" ]; then
+              gh issue edit "$NUMBER" --add-label "over limit"
+              # Say it once a day. The label explains the others.
+              told=$(count "state=all&since=$day_ago&labels=over%20limit" "select(.created_at >= \"$day_ago\") | .number")
+              if [ "$told" -eq 0 ]; then
+                gh issue comment "$NUMBER" --body "We keep each person to $MAX_OPEN open issues at a time and $MAX_PER_DAY a day, so this one was closed automatically. Any others over the limit will close without a comment. Please file it again once one of yours is closed. If it matters more than those, close one of them first."
+              fi
+              gh issue close "$NUMBER" --reason "not planned"
+              exit 0
+            fi
+          fi
+
+          labels="needs triage"
+          # The issue forms ask for the part of kite. GitHub puts the answer below that heading.
+          part=$(printf '%s\n' "$BODY" | tr -d '\r' \
+            | awk '/^### Which part of kite\?/ { found = 1; next } found && NF { print; exit }')
+          case "$part" in
+            "The TUI") labels="$labels,tui" ;;
+            "A command") labels="$labels,cli" ;;
+            "Signing in") labels="$labels,login" ;;
+            "Install or upgrade") labels="$labels,install" ;;
+            *) if printf '%s' "$TITLE" | grep -qiw tui; then labels="$labels,tui"; fi ;;
+          esac
+          gh issue edit "$NUMBER" --add-label "$labels"

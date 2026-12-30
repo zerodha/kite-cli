@@ -158,7 +158,11 @@ pub(super) fn funds_title(app: &App) -> String {
 }
 
 pub(super) fn draw_funds(frame: &mut Frame, view: &FormViewport, app: &App) {
-    let lines = funds_lines(app);
+    let mut lines = funds_lines(app);
+    // Without its blank lines the window fits a terminal of 24 rows.
+    if usize::from(frame.area().height) < lines.len() + 4 {
+        lines.retain(|line| line.width() > 0);
+    }
     let box_width: u16 = FUNDS_LABEL_W + FUNDS_VAL_W + 2 + FUNDS_VAL_W + 2;
     let area = text_area(frame.area(), box_width, lines.len());
     let inner = modal_block(
@@ -248,7 +252,9 @@ mod render_tests {
         let shown = text(&app);
         let time = crate::tui::format::clock_ist(1_798_000_000);
         assert!(shown.contains(&format!("Funds | old, {time}")), "{shown}");
-        assert!(shown.contains("Net"), "nothing moves down: {shown}");
+        for line in ["Net", "Equity", "Payout"] {
+            assert!(shown.contains(line), "24 rows show it all: {shown}");
+        }
         app.funds_view.scroll_to_end();
         app.set_workspace(Preset::Portfolio);
         app.focus_pane_for_test(PaneId::PortfolioFunds);

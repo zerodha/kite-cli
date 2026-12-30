@@ -15,6 +15,8 @@ Search the [existing issues](https://github.com/zerodha/kite-cli/issues?q=is%3Ai
 - the command you ran or the keys you pressed
 - what you expected and what happened, with the full error message
 
+You can have up to 3 issues open at a time. Any more are closed automatically, so start with the ones that matter most to you.
+
 Remove access tokens, passwords, 2FA codes and account details from output and screenshots.
 
 Report security problems [privately](SECURITY.md), not in an issue.

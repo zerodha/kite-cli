@@ -1,0 +1,39 @@
+name: Issue limit
+
+# GitHub can cap a person's open pull requests, but not their open issues.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  limit:
+    if: github.event.issue.user.type == 'User'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Close an issue over the limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+          NUMBER: ${{ github.event.issue.number }}
+          LIMIT: 3
+        run: |
+          permission=$(gh api "repos/$GH_REPO/collaborators/$AUTHOR/permission" --jq .permission)
+          case "$permission" in
+            admin | write) exit 0 ;;
+          esac
+
+          # Count only earlier issues, so that a burst keeps the first ones
+          # whichever order the runs finish in.
+          earlier=$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=$AUTHOR&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .number < $NUMBER) | .number" | wc -l)
+          echo "$AUTHOR has $earlier earlier open issues"
+          if [ "$earlier" -lt "$LIMIT" ]; then
+            exit 0
+          fi
+
+          gh issue close "$NUMBER" --reason "not planned" --comment \
+            "We keep each person to $LIMIT open issues at a time, and you already have $earlier, so this one was closed automatically. You can open it again as a new issue once you have fewer than $LIMIT open. If it matters more than one of those, close that one first."

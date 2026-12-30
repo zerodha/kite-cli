@@ -130,9 +130,9 @@ pub enum Commands {
         #[command(subcommand)]
         command: GttCommands,
     },
-    /// Server-side price alerts. ATO basket creation and editing stay in the TUI.
+    /// Server-side price alerts, which can also place orders (ATO).
     #[command(
-        after_long_help = "Examples:\n  kite alerts list --status enabled\n  kite alerts get UUID\n  kite alerts history UUID\n  kite alerts create --name 'INFY target' --lhs NSE:INFY --operator '>=' --value 1500\n  kite alerts create --name 'Index comparison' --lhs 'NSE:NIFTY 50' --operator '>' --rhs 'NSE:NIFTY NEXT 50'\n  kite alerts modify UUID --value 1600\n  kite alerts disable UUID\n  kite alerts enable UUID --confirm\n  kite alerts delete UUID --confirm\n\nWrites dry-run by default. Add --confirm to send a live write. Modify, enable and disable read the stored alert before showing the exact request. Use the TUI to create or edit ATO basket alerts."
+        after_long_help = "Examples:\n  kite alerts list --status enabled\n  kite alerts get UUID\n  kite alerts history UUID\n  kite alerts create --name 'INFY target' --lhs NSE:INFY --operator '>=' --value 1500\n  kite alerts create --name 'Index comparison' --lhs 'NSE:NIFTY 50' --operator '>' --rhs 'NSE:NIFTY NEXT 50'\n  kite alerts modify UUID --value 1600\n  kite alerts disable UUID\n  kite alerts enable UUID --confirm\n  kite alerts delete UUID --confirm\n\nWrites dry-run by default. Add --confirm to send a live write. Modify, enable and disable read the stored alert before showing the exact request. An alert with --order places those orders when it triggers (ATO): see `kite alerts create --help`."
     )]
     Alerts {
         #[command(subcommand)]
@@ -406,20 +406,20 @@ pub enum AlertsCommands {
     Get { uuid: String },
     /// Retrieve an alert's trigger history.
     History { uuid: String },
-    /// Create a simple alert. Dry-runs unless --confirm is provided.
+    /// Create an alert, which can also place orders (ATO). Dry-runs unless --confirm is provided.
     #[command(
         mut_arg("name", |arg| arg.required(true)),
         mut_arg("lhs", |arg| arg.required(true)),
         mut_arg("operator", |arg| arg.required(true)),
         mut_arg("rhs_attribute", |arg| arg.requires("rhs")),
         group(clap::ArgGroup::new("rhs_condition").args(["value", "rhs"]).required(true)),
-        after_long_help = "Example:\n  kite alerts create --name 'INFY target' --lhs NSE:INFY --operator '>=' --value 1500\n\nThe attribute defaults to LastTradedPrice. ATO basket alerts can only be created in the TUI. Add --confirm to create the live alert."
+        after_long_help = "Examples:\n  kite alerts create --name 'INFY target' --lhs NSE:INFY --operator '>=' --value 1500\n  kite alerts create --name 'Buy the dip' --lhs NSE:INFY --operator '<=' --value 1400 \\\n    --order '{\"exchange\":\"NSE\",\"tradingsymbol\":\"INFY\",\"transaction_type\":\"BUY\",\"quantity\":1,\"product\":\"CNC\",\"order_type\":\"LIMIT\",\"price\":1395}'\n\nThe attribute defaults to LastTradedPrice. With --order or --orders-file, Kite places the orders when the alert triggers; this needs --value, not --rhs. Order fields: exchange, tradingsymbol, transaction_type, quantity, product, order_type (MARKET, LIMIT or SL), price, trigger_price, validity (DAY, IOC or TTL; default DAY), validity_ttl (minutes). The dry run lists every order. Add --confirm to create the live alert."
     )]
     Create(AlertWriteArgs),
-    /// Modify a simple alert, preserving omitted fields and status. Dry-runs by default.
+    /// Modify an alert, preserving omitted fields, orders and status. Dry-runs by default.
     #[command(
-        group = clap::ArgGroup::new("changes").required(true).multiple(true).args(["name", "lhs", "attribute", "operator", "value", "rhs", "rhs_attribute"]),
-        after_long_help = "Example:\n  kite alerts modify UUID --value 1600\n\nReads the stored alert to build the full condition. Use the TUI to edit ATO basket alerts. Add --confirm to modify the live alert."
+        group = clap::ArgGroup::new("changes").required(true).multiple(true).args(["name", "lhs", "attribute", "operator", "value", "rhs", "rhs_attribute", "order", "orders_file"]),
+        after_long_help = "Example:\n  kite alerts modify UUID --value 1600\n\nReads the stored alert to build the full condition. --order and --orders-file replace all orders of the alert, and turn a simple alert into one that places orders (ATO). See `kite alerts create --help` for the order fields. Add --confirm to modify the live alert."
     )]
     Modify {
         uuid: String,
@@ -470,6 +470,12 @@ pub struct AlertWriteArgs {
     /// Right-hand attribute. Defaults to `LastTradedPrice` for a new instrument condition.
     #[arg(long, conflicts_with = "value", value_parser = clap::builder::PossibleValuesParser::new(crate::alert_attributes::Attribute::ALL.map(crate::alert_attributes::Attribute::wire)))]
     pub rhs_attribute: Option<String>,
+    /// Order that Kite places when the alert triggers. Repeat it for up to 20 orders.
+    #[arg(long, value_name = "JSON_OBJECT", conflicts_with = "rhs")]
+    pub order: Vec<String>,
+    /// File with a JSON array of orders, instead of --order.
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["order", "rhs"])]
+    pub orders_file: Option<PathBuf>,
     #[command(flatten)]
     pub confirm: ConfirmArgs,
 }

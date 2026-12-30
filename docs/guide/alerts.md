@@ -1,6 +1,6 @@
 # Price alerts
 
-This guide covers viewing and managing account price alerts from the CLI. You can create and modify simple price alerts, or enable, disable, and delete both simple and alert-to-order (ATO) alerts. To create or edit ATO order baskets interactively, use the [Terminal UI (TUI)](tui.md#price-alerts).
+This guide covers viewing and managing account price alerts from the CLI. You can create, modify, enable, disable, and delete both simple and alert-to-order (ATO) alerts. To build an ATO order basket interactively, use the [Terminal UI (TUI)](tui.md#alert-to-order-ato).
 
 ## Read alerts
 
@@ -39,6 +39,34 @@ kite alerts create --name 'INFY price' --lhs NSE:INFY --operator '>=' --value 16
   ```
 - **Instrument resolution** — Symbols are resolved through the local instrument cache. Index instruments are automatically mapped to Kite's `INDICES` exchange.
 
+## Create an alert that places orders (ATO)
+
+An alert-to-order (ATO) alert places up to 20 orders when its condition is met. Kite's servers place them, so `kite` does not have to be running. Pass each order as a JSON object with `--order`:
+
+```bash
+kite alerts create --name 'Buy the dip' --lhs NSE:INFY --operator '<=' --value 1400 \
+    --order '{"exchange":"NSE","tradingsymbol":"INFY","transaction_type":"BUY","quantity":1,"product":"CNC","order_type":"LIMIT","price":1395}'
+```
+
+Repeat `--order` for more orders, or put a JSON array of them in a file and pass `--orders-file orders.json`. Kite places them in the order you give.
+
+| Field | Value |
+| --- | --- |
+| `exchange`, `tradingsymbol` | The instrument, on `NSE`, `BSE`, `NFO`, or `BFO` |
+| `transaction_type` | `BUY` or `SELL` |
+| `quantity` | A multiple of the lot size, up to the freeze quantity |
+| `product` | `CNC` or `MIS` on `NSE` and `BSE`; `NRML` or `MIS` on `NFO` and `BFO` |
+| `order_type` | `MARKET`, `LIMIT`, or `SL`. Kite places a `MARKET` order as a price-protected `LIMIT` order |
+| `price` | For `LIMIT` and `SL` |
+| `trigger_price` | For `SL` |
+| `validity` | `DAY` (default), `IOC`, or `TTL` (not on `BFO`) |
+| `validity_ttl` | For `TTL`: 1 to 180 minutes |
+
+- The dry run shows the condition and every order (`arms` with `--json`). Review them before you pass `--confirm`: the alert can place them from then on.
+- An order that breaks one of these rules, or has any other field, is refused before anything is sent.
+- With `--confirm`, `kite` reads the current price first. It refuses a condition that is already true, because the orders would go out at once.
+- The condition needs a constant `--value`, and it cannot be on `MCX`, `NCO`, `CDS`, `BCD`, or a global index such as `GIFT NIFTY`.
+
 ## Modify an alert
 
 ```bash
@@ -49,7 +77,10 @@ kite alerts modify <UUID> --rhs BSE:INFY
 
 - `kite alerts modify` fetches the existing alert from Kite first (including during a dry run, which therefore requires a session) so that omitted fields and the alert's current status are preserved.
 - Changing `--rhs` preserves the stored right-hand attribute unless you also pass `--rhs-attribute`.
-- You must specify at least one field to update. To edit an ATO alert's order basket, use the [TUI alert editor](tui.md#alert-to-order-ato).
+- You must specify at least one field to update.
+- An ATO alert keeps its orders unless you pass `--order` or `--orders-file`, which replace all of them. The dry run lists the new orders and the ones it takes out (`removes` with `--json`). For a disabled alert, `--json` names the orders `saves` instead of `arms`: they are saved, but cannot be placed until you enable it.
+- Orders passed for a simple alert turn it into an ATO alert. If it is enabled, it can place them as soon as you confirm.
+- To change or reorder single orders, or to turn an ATO alert back into a simple one, use the [TUI alert editor](tui.md#alert-to-order-ato).
 
 ## Enable, disable, or delete
 

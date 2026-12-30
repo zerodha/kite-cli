@@ -1,3 +1,4 @@
+mod alert_orders;
 mod alerts;
 mod auth;
 mod config_cmd;

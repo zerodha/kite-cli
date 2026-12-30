@@ -435,12 +435,13 @@ impl Doc {
         } else if let Some(body) = value.pointer("/body/json") {
             fields.push(("body".into(), body.to_string().into()));
         }
-        // What enabling an ATO alert arms. The request itself does not name it.
-        if let Some(arms) = value.get("arms") {
-            fields.push(("condition".into(), s(arms, "condition").into()));
-            let orders = arms["orders"].as_array().into_iter().flatten();
-            for (index, order) in orders.enumerate() {
-                fields.push((format!("order {}", index + 1), scalar(order).into()));
+        // The orders of an ATO alert. The request itself does not name them all.
+        if let Some(ato) = value.get("arms").or_else(|| value.get("saves")) {
+            fields.push(("condition".into(), s(ato, "condition").into()));
+            for (name, orders) in [("order", &ato["orders"]), ("removes", &value["removes"])] {
+                for (index, order) in orders.as_array().into_iter().flatten().enumerate() {
+                    fields.push((format!("{name} {}", index + 1), scalar(order).into()));
+                }
             }
         }
         self.blocks.push(Block::Fields(fields));

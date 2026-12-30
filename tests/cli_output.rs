@@ -2033,6 +2033,265 @@ fn enabling_an_ato_alert_shows_the_orders_it_arms() {
     }
 }
 
+const INFY_ORDER: &str = r#"{"exchange":"NSE","tradingsymbol":"INFY","transaction_type":"BUY","quantity":2,"product":"CNC","order_type":"LIMIT","price":1395.05}"#;
+
+const ATO_CREATE: [&str; 12] = [
+    "alerts",
+    "create",
+    "--name",
+    "Buy the dip",
+    "--lhs",
+    "NSE:INFY",
+    "--operator",
+    "<=",
+    "--value",
+    "1400",
+    "--order",
+    INFY_ORDER,
+];
+
+/// Kite's quote for INFY at `price`, and for NIFTY 50.
+fn mock_alert_quote(setup: &Setup, price: f64) -> httpmock::Mock<'_> {
+    let quotes: Value = serde_json::from_str(&fixture("quote.json")).unwrap();
+    let mut quote = quotes["data"]["NSE:INFY"].clone();
+    assert!(quote.is_object());
+    quote["last_price"] = json!(price);
+    let data = json!({"NSE:INFY": quote, "NSE:NIFTY 50": quote});
+    setup.server.mock(|when, then| {
+        when.method(GET).path("/quote");
+        then.status(200)
+            .json_body(json!({"status": "success", "data": data}));
+    })
+}
+
+/// The stored alert, as a dry run and a confirmed write read it.
+fn mock_stored_alert(setup: &Setup, alert: &Value) {
+    setup.server.mock(|when, then| {
+        when.method(GET).path(format!("/alerts/{ALERT_UUID}"));
+        then.status(200)
+            .json_body(json!({"status": "success", "data": alert}));
+    });
+}
+
+fn stored_ato() -> Value {
+    let all: Value = serde_json::from_str(&fixture("alerts_get.json")).unwrap();
+    all["data"][1].clone()
+}
+
+fn dry_run(setup: &Setup, args: &[&str]) -> Value {
+    let dry = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), args, true);
+    assert!(dry.status.success(), "{}", setup.normalized(&dry.stderr));
+    serde_json::from_slice(&dry.stdout).unwrap()
+}
+
+fn form_basket(value: &Value) -> Value {
+    serde_json::from_str(value["body"]["form"]["basket"].as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn an_alert_with_orders_shows_them_and_is_sent_only_when_it_would_wait() {
+    let exe = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let order = "NSE:INFY BUY 2 CNC LIMIT 1395.05 DAY";
+    // The condition is INFY <= 1400.
+    for (price, waits) in [(1500.0, true), (1390.0, false)] {
+        let setup = Setup::new();
+        cache_alert_instruments(&setup);
+        let quote = mock_alert_quote(&setup, price);
+        let value = dry_run(&setup, &ATO_CREATE);
+        assert_eq!(
+            value["arms"],
+            json!({"condition": "NSE:INFY Last price <= 1400", "orders": [order]})
+        );
+        let form = value["body"]["form"].clone();
+        assert_eq!(form["type"], "ato");
+        assert_eq!(form["status"], "enabled");
+        let basket = form_basket(&value);
+        assert_eq!(basket["type"], "alert");
+        assert_eq!(basket["items"].as_array().unwrap().len(), 1);
+        assert_eq!(basket["items"][0]["tradingsymbol"], "INFY");
+        assert_eq!(basket["items"][0]["params"]["price"], 1395.05);
+        assert_eq!(basket["items"][0]["params"]["quantity"], 2);
+        let human = setup.run(exe, &ATO_CREATE, false);
+        assert_golden(&setup, "alerts-create-ato-dry-run", &human);
+        quote.assert_calls(0);
+
+        let write = setup.server.mock(|mut when, then| {
+            when = when.method(POST).path("/alerts");
+            for (key, value) in form.as_object().unwrap() {
+                when = when.form_urlencoded_tuple(key, value.as_str().unwrap());
+            }
+            then.status(200).body(fixture("alerts_create.json"));
+        });
+        let sent = setup.run(exe, &[&ATO_CREATE[..], &["--confirm"]].concat(), false);
+        let error = setup.normalized(&sent.stderr);
+        assert_eq!(sent.status.success(), waits, "{error}");
+        assert_eq!(error.contains("already true"), !waits, "{error}");
+        quote.assert_calls(1);
+        write.assert_calls(usize::from(waits));
+    }
+}
+
+#[test]
+fn an_ato_alert_keeps_its_orders_unless_new_ones_replace_them() {
+    let gold = "NSE:GOLDBEES BUY 10000 CNC LIMIT 72.22 DAY";
+    let infy = "NSE:INFY BUY 2 CNC LIMIT 1395.05 DAY";
+    for (status, key) in [("enabled", "arms"), ("disabled", "saves")] {
+        let setup = Setup::new();
+        cache_alert_instruments(&setup);
+        let mut alert = stored_ato();
+        alert["status"] = json!(status);
+        mock_stored_alert(&setup, &alert);
+
+        let value = dry_run(&setup, &["alerts", "modify", ALERT_UUID, "--value", "70"]);
+        let form = &value["body"]["form"];
+        assert_eq!(form["type"], "ato");
+        assert_eq!(form["status"], status);
+        assert_eq!(form["rhs_constant"], "70");
+        assert_eq!(form["name"], "buy gold");
+        assert!(form.get("basket").is_none(), "{form}");
+        assert_eq!(
+            value[key],
+            json!({"condition": "NSE:GOLDBEES Last price <= 70", "orders": [gold]})
+        );
+        assert!(value.get("removes").is_none());
+
+        let args = ["alerts", "modify", ALERT_UUID, "--order", INFY_ORDER];
+        let value = dry_run(&setup, &args);
+        let operations = form_basket(&value)["items"].clone();
+        let operations = operations.as_array().unwrap();
+        assert_eq!(operations.len(), 2);
+        assert_eq!(operations[0]["tradingsymbol"], "INFY");
+        assert_eq!(operations[1]["id"], 275_218_517);
+        assert_eq!(value[key]["orders"], json!([infy]));
+        assert_eq!(value["removes"], json!([gold]));
+        let human = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+        let text = String::from_utf8_lossy(&human.stdout).into_owned();
+        assert!(text.contains(gold) && text.contains(infy), "{text}");
+    }
+}
+
+#[test]
+fn orders_turn_a_simple_alert_into_an_ato() {
+    let setup = Setup::new();
+    cache_alert_instruments(&setup);
+    let stored: Value = serde_json::from_str(&fixture("alerts_get_one.json")).unwrap();
+    mock_stored_alert(&setup, &stored["data"]);
+    // The stored condition is NIFTY 50 >= 27000.
+    let quote = mock_alert_quote(&setup, 27_500.0);
+    let args = ["alerts", "modify", ALERT_UUID, "--order", INFY_ORDER];
+    let value = dry_run(&setup, &args);
+    assert_eq!(value["body"]["form"]["type"], "ato");
+    assert_eq!(form_basket(&value)["name"], "alerts-basket");
+    assert!(value["arms"]["orders"][0].is_string());
+    let sent = setup.run(
+        Path::new(env!("CARGO_BIN_EXE_kite")),
+        &[&args[..], &["--confirm"]].concat(),
+        false,
+    );
+    let error = setup.normalized(&sent.stderr);
+    assert!(error.contains("already true"), "{error}");
+    quote.assert_calls(1);
+}
+
+#[test]
+fn alert_orders_that_kite_would_refuse_or_change_are_not_sent() {
+    let order = |field: &str, value: Value| {
+        let mut order: Value = serde_json::from_str(INFY_ORDER).unwrap();
+        order[field] = value;
+        order.to_string()
+    };
+    let setup = Setup::new();
+    cache_alert_instruments(&setup);
+    let writes = setup.server.mock(|when, then| {
+        when.method(POST);
+        then.status(200).body(fixture("alerts_create.json"));
+    });
+    let quote = mock_alert_quote(&setup, 1500.0);
+    let refused = |args: &[&str]| {
+        let args = [args, &["--confirm"]].concat();
+        let output = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+        assert!(!output.status.success(), "{args:?}");
+        setup.normalized(&output.stderr)
+    };
+    for (order, reason) in [
+        (order("variety", json!("co")), "unknown field `variety`"),
+        (order("tradingsymbol", json!("NIFTY 50")), "not tradable"),
+        (order("tradingsymbol", json!("NOPE")), "not found"),
+        (order("transaction_type", json!("HOLD")), "BUY or SELL"),
+        (order("quantity", json!(0)), "above zero"),
+        (order("quantity", json!(1.5)), "invalid type"),
+        (order("product", json!("NRML")), "cannot use product NRML"),
+        (order("order_type", json!("SL-M")), "order type SL-M"),
+        (order("order_type", json!("MARKET")), "takes no price"),
+        (order("price", json!(1395.03)), "tick size"),
+        (order("trigger_price", json!(1395)), "only an SL order"),
+        (order("validity_ttl", json!(5)), "needs validity TTL"),
+        (order("validity", json!("TTL")), "TTL must be 1 to 180"),
+        ("[]".to_string(), "order 2"),
+    ] {
+        let error = refused(&[&ATO_CREATE[..], &["--order", &order]].concat());
+        assert!(
+            error.contains(reason) && error.contains("order 2"),
+            "{reason}: {error}"
+        );
+    }
+    let many = [&ATO_CREATE[..], &["--order", INFY_ORDER].repeat(20)].concat();
+    assert!(refused(&many).contains("at most 20 orders"));
+
+    let empty = setup.cache_path().with_file_name("orders.json");
+    fs::write(&empty, "[]").unwrap();
+    let from_file = [
+        &ATO_CREATE[..10],
+        &["--orders-file", empty.to_str().unwrap()],
+    ]
+    .concat();
+    assert!(refused(&from_file).contains("at least one order"));
+
+    let mut negative = ATO_CREATE;
+    negative[9] = "0";
+    assert!(refused(&negative).contains("must be positive"));
+    writes.assert_calls(0);
+    quote.assert_calls(0);
+}
+
+#[test]
+fn an_ato_alert_without_its_saved_orders_is_not_modified() {
+    let mut no_basket = stored_ato();
+    no_basket.as_object_mut().unwrap().remove("basket");
+    let mut empty_basket = stored_ato();
+    empty_basket["basket"]["items"] = json!([]);
+    let mut no_id = stored_ato();
+    no_id["basket"]["items"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("id");
+    let mut instrument = stored_ato();
+    instrument["rhs_type"] = json!("instrument");
+    instrument["rhs_exchange"] = json!("NSE");
+    instrument["rhs_tradingsymbol"] = json!("INFY");
+    instrument["rhs_attribute"] = json!("LastTradedPrice");
+    let mut commodity = stored_ato();
+    commodity["lhs_exchange"] = json!("MCX");
+    for (alert, reason) in [
+        (no_basket, "did not send this alert's orders"),
+        (empty_basket, "did not send this alert's orders"),
+        (no_id, "without its ID"),
+        (instrument, "pass --value"),
+        (commodity, "MCX conditions cannot place orders"),
+    ] {
+        let setup = Setup::new();
+        cache_alert_instruments(&setup);
+        mock_stored_alert(&setup, &alert);
+        for change in [["--name", "New"], ["--order", INFY_ORDER]] {
+            let args = [&["alerts", "modify", ALERT_UUID][..], &change].concat();
+            let output = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+            assert!(!output.status.success(), "{reason}");
+            let error = setup.normalized(&output.stderr);
+            assert!(error.contains(reason), "{reason}: {error}");
+        }
+    }
+}
+
 #[test]
 fn alerts_instrument_conditions_resolve_both_sides_and_attributes() {
     let setup = Setup::new();
@@ -2226,7 +2485,7 @@ fn alerts_modify_treats_an_empty_stored_rhs_attribute_as_missing() {
 }
 
 #[test]
-fn alerts_status_changes_preserve_ato_type_and_reject_ato_edits() {
+fn alerts_status_changes_preserve_ato_type() {
     let setup = Setup::new();
     let body: Value = serde_json::from_str(&fixture("alerts_get.json")).unwrap();
     setup.server.mock(|when, then| {
@@ -2260,17 +2519,6 @@ fn alerts_status_changes_preserve_ato_type_and_reject_ato_edits() {
         assert_eq!(live.status.code(), Some(0));
         mock.assert_calls(1);
     }
-    let invalid = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["alerts", "modify", ALERT_UUID, "--value", "1", "--confirm"],
-        false,
-    );
-    assert_eq!(invalid.status.code(), Some(1));
-    assert_eq!(invalid.stdout, b"");
-    assert_eq!(
-        invalid.stderr,
-        b"error: use the TUI to edit ATO basket alerts\n"
-    );
 }
 
 #[test]

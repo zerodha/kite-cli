@@ -6,11 +6,6 @@ use crossterm::event::KeyCode;
 impl App {
     pub(in crate::tui::app) fn scroll_pane(&mut self, pane: PaneId, delta: isize) {
         match pane {
-            PaneId::PortfolioFunds => {
-                self.focus_pane(pane);
-                self.funds_scroll
-                    .set(self.funds_scroll.get().saturating_add_signed(delta));
-            }
             PaneId::TradingDepth => {}
             _ if pane.is_chart() => {}
             _ => {
@@ -1331,7 +1326,8 @@ pub(in crate::tui::app) mod tests {
         let mut app = holdings_app();
         let before = app.books.portfolio_holdings.sort();
         let x = text_at(&app, W, H, HEADER_ROW, "VALUE");
-        app.modals.push(Modal::Funds);
+        app.modals
+            .push(Modal::Funds(crate::tui::form::FormViewport::default()));
         click(&mut app, W, H, x, HEADER_ROW);
         assert_eq!(
             app.books.portfolio_holdings.sort(),

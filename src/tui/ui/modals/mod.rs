@@ -40,7 +40,6 @@ pub(super) use picker::workspace_picker_footer;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Color;
-use ratatui::widgets::Paragraph;
 use search::draw_search;
 use theme::draw_theme_picker;
 pub(super) use theme::theme_picker_footer;
@@ -62,7 +61,7 @@ pub fn draw_modal(frame: &mut Frame, modal: &Modal, app: &App) {
         Modal::AtoItem(state) => draw_ato_item(frame, state, app),
         Modal::EventLog(state) => draw_event_log(frame, state, app),
         Modal::Notes(state) => draw_notes(frame, state, app),
-        Modal::Funds => draw_funds(frame, app),
+        Modal::Funds(view) => draw_funds(frame, view, app),
     }
 }
 
@@ -91,13 +90,7 @@ pub(super) fn draw_funds_pane(frame: &mut Frame, area: Rect, app: &App, focused:
         return;
     }
     let lines = funds_lines(app);
-    let max = lines.len().saturating_sub(usize::from(inner.height));
-    let scroll = app.funds_scroll.get().min(max);
-    app.funds_scroll.set(scroll);
-    frame.render_widget(
-        Paragraph::new(lines).scroll((u16::try_from(scroll).unwrap_or(u16::MAX), 0)),
-        inner,
-    );
+    super::text::draw_scrolled(frame, inner, lines, &app.funds_view);
 }
 
 #[cfg(test)]

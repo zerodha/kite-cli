@@ -163,7 +163,7 @@ fn draw_pane(
             let lines = indices
                 .take()
                 .unwrap_or_else(|| dashboard::index_lines(app, area.width.saturating_sub(2)));
-            dashboard::render_index_panel(frame, area, lines, focused);
+            dashboard::render_index_panel(frame, area, lines, &app.indices_view, focused);
         }
         PaneId::OverviewMovers => dashboard::draw_movers(frame, area, app, focused),
         PaneId::TradingWatch => views::draw_watch_list(frame, area, app, pane, focused),

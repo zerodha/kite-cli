@@ -2,6 +2,7 @@ use crate::tui::ticks;
 use std::collections::HashSet;
 
 use crate::tui::app::App;
+use crate::tui::form::FormViewport;
 use crate::tui::format;
 use crate::tui::ui;
 use crate::tui::ui::columns::{self, FitCol, col};
@@ -10,7 +11,6 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 
 const IDX_SYM_MIN: u16 = 6;
 const IDX_SYM_MAX: u16 = 12;
@@ -110,12 +110,13 @@ pub(in crate::tui::ui) fn render_index_panel(
     frame: &mut Frame,
     area: Rect,
     lines: Vec<Line<'static>>,
+    view: &FormViewport,
     focused: bool,
 ) {
     let block = ui::focus_panel("Indices", focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    frame.render_widget(Paragraph::new(lines), inner);
+    ui::text::draw_scrolled(frame, inner, lines, view);
 }
 
 #[cfg(test)]

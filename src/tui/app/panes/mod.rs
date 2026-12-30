@@ -12,6 +12,7 @@ pub(super) mod watch;
 use super::{
     AlertsSort, App, GttSort, HoldingsSort, KeyCode, KeyEvent, MfSort, OrdersSort, PositionsSort,
 };
+use crate::tui::form::FormViewport;
 use crate::tui::pane_state;
 use crate::tui::workspace::PaneId;
 use alerts::alert_key;
@@ -133,6 +134,15 @@ impl App {
         }
     }
 
+    /// Where a pane of text is scrolled to. It has no rows to select.
+    fn text_view(&self, pane: PaneId) -> Option<&FormViewport> {
+        match pane {
+            PaneId::OverviewIndices => Some(&self.indices_view),
+            PaneId::PortfolioFunds => Some(&self.funds_view),
+            _ => None,
+        }
+    }
+
     fn move_cursor(&mut self, pane: PaneId, step: RowStep) -> Option<bool> {
         match pane {
             PaneId::PortfolioPositions => {
@@ -240,10 +250,7 @@ impl App {
     }
 
     pub(in crate::tui::app) fn move_selection_in(&mut self, pane: PaneId, delta: isize) {
-        let Some(changed) = self.move_cursor(pane, RowStep::By(delta)) else {
-            return;
-        };
-        self.after_selection_change(pane, changed);
+        self.step_pane(pane, RowStep::By(delta));
     }
 
     pub(in crate::tui::app) fn set_selection(&mut self, target: usize) {
@@ -251,10 +258,19 @@ impl App {
     }
 
     pub(in crate::tui::app) fn set_selection_in(&mut self, pane: PaneId, target: usize) {
-        let Some(changed) = self.move_cursor(pane, RowStep::To(target)) else {
-            return;
-        };
-        self.after_selection_change(pane, changed);
+        self.step_pane(pane, RowStep::To(target));
+    }
+
+    fn step_pane(&mut self, pane: PaneId, step: RowStep) {
+        if let Some(view) = self.text_view(pane) {
+            match step {
+                RowStep::By(delta) => view.scroll_by(delta),
+                RowStep::To(0) => view.scroll_to_top(),
+                RowStep::To(_) => view.scroll_to_end(),
+            }
+        } else if let Some(changed) = self.move_cursor(pane, step) {
+            self.after_selection_change(pane, changed);
+        }
     }
 
     fn after_selection_change(&mut self, pane: PaneId, changed: bool) {

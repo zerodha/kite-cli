@@ -423,7 +423,8 @@ mod tests {
     #[test]
     fn footer_hint_click_reaches_the_open_modals_own_keys() {
         let mut app = test_app();
-        app.modals.push(Modal::Funds);
+        app.modals
+            .push(Modal::Funds(crate::tui::form::FormViewport::default()));
         let x = text_at(&app, W, H, H - 1, "Esc:close");
         click(&mut app, W, H, x, H - 1);
         assert!(app.modals.is_empty(), "`Esc:close` closes the Funds modal");

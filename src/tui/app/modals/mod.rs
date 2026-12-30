@@ -1,3 +1,4 @@
+use crate::tui::form::FormViewport;
 use kiteconnect::OrderType;
 pub(super) mod alert;
 pub(super) mod alert_submit;
@@ -81,5 +82,5 @@ pub enum Modal {
 
     Notes(NotesState),
 
-    Funds,
+    Funds(FormViewport),
 }

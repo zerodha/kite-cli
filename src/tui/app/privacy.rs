@@ -210,7 +210,10 @@ mod tests {
                 app.bids_pane.set_section(section);
             });
         }
-        assert_masked("Funds", |app| app.modals.push(Modal::Funds));
+        assert_masked("Funds", |app| {
+            app.modals
+                .push(Modal::Funds(crate::tui::form::FormViewport::default()));
+        });
         assert_masked("Order", |app| {
             let order = app.orders.as_ref().unwrap()[0].clone();
             app.modals
@@ -220,6 +223,7 @@ mod tests {
                         seq: 1,
                     },
                     history: Some(Ok(vec![order.clone()])),
+                    viewport: crate::tui::form::FormViewport::default(),
                     order,
                 })));
         });
@@ -241,7 +245,7 @@ mod tests {
 
         app.on_key(char_key('F'));
         app.on_key(char_key('H'));
-        assert!(matches!(app.modals.last(), Some(Modal::Funds)));
+        assert!(matches!(app.modals.last(), Some(Modal::Funds(_))));
         assert!(header(&app).contains("₹1,234"));
         assert_eq!(saved().privacy, Some(false));
         render(&app, 80, 24);

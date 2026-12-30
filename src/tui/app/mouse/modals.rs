@@ -76,6 +76,8 @@ impl App {
             Modal::Confirm(state) => Some(&state.viewport),
             Modal::Alert(state) => Some(&state.viewport),
             Modal::AtoItem(state) => Some(&state.viewport),
+            Modal::OrderDetail(state) => Some(&state.viewport),
+            Modal::Funds(view) => Some(view),
             _ => None,
         }
     }

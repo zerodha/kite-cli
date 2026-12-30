@@ -3542,6 +3542,18 @@ fn order_dry_runs_refuse_flags_that_contradict_each_other() {
             "error: --disclosed-quantity cannot be more than the order quantity\n",
         ),
         (
+            vec!["--trigger-price", "1400"],
+            "error: --trigger-price applies only to SL, SL-M and cover orders\n",
+        ),
+        (
+            vec!["--market-protection", "10"],
+            "error: market protection applies only to MARKET and SL-M orders\n",
+        ),
+        (
+            vec!["--order-type", "MARKET", "--market-protection", "-1"],
+            "error: --price applies only to LIMIT and SL orders\n",
+        ),
+        (
             vec!["--validity-ttl", "5"],
             "error: --validity-ttl requires --validity TTL\n",
         ),

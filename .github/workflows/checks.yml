@@ -82,12 +82,12 @@ jobs:
           # Cargo.toml sets the dependency features, which Cargo.lock does not record.
           key: deps-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
           restore-keys: deps-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
-      # Builds every target, so it also replaces a separate `cargo check`.
       # The release build reads them on Windows too, where Python's default encoding differs.
       - name: Check that the release notes can be read
         if: runner.os == 'Windows'
         shell: bash
         run: python scripts/release.py notes "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+      # Builds every target, so it also replaces a separate `cargo check`.
       - run: cargo test --workspace --locked --no-run
       - run: "cargo test --workspace --locked --lib -- tui:: app::runtime::"
       - run: cargo test --workspace --locked --test cli_output

@@ -1092,17 +1092,16 @@ impl ConfirmState {
 /// How a key changes the text of a number field. It ignores a key the field does not take.
 pub type NumberEdit = fn(&mut String, KeyCode);
 
-/// The keys that enter pasted text into a number field, or `None` when the
-/// field cannot take all of it. Dropping the rest would enter another number.
-pub fn pasted_number(current: &str, edit: NumberEdit, text: &str) -> Option<String> {
+/// The keys that enter pasted text into an empty number field, or `None` when
+/// the field cannot take all of it. Dropping the rest would enter another number.
+pub fn pasted_number(edit: NumberEdit, text: &str) -> Option<String> {
     let number = plain_number(text)?;
-    let mut entered = current.to_string();
+    let mut entered = String::new();
     for digit in number.chars() {
         edit(&mut entered, KeyCode::Char(digit));
     }
     // A quantity drops its leading zeros.
-    let whole = format!("{current}{number}");
-    (entered.trim_start_matches('0') == whole.trim_start_matches('0')).then_some(number)
+    (entered.trim_start_matches('0') == number.trim_start_matches('0')).then_some(number)
 }
 
 /// A number without its rupee sign and grouping commas, such as `₹1,00,000.50`.

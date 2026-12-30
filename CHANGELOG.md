@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Notes saved in one TUI window stay when another window saves, and the second window then shows them too. A note changed in both is kept in both versions. The last window to save wrote its own list over the file, so new notes were lost and deleted ones came back.
 - Each folio of a mutual fund can be selected in the TUI. With two folios of one scheme, the cursor went back to the first. The same goes for two corporate actions of one company in Bids.
 - On IPO & Bids in the TUI, the applications table has a highlighted row only when it has the focus. It followed the cursor of the IPO table above it, so two rows looked selected.
+- `j`/`k`, the arrow keys, `g`/`G` and `Home`/`End` scroll a TUI review or confirmation that is taller than the terminal, and the popup names the keys. Only `PgUp`, `PgDn` and the mouse wheel did.
+- `PgUp`/`PgDn` and the mouse wheel scroll the text of the selected note in the TUI, and `g`/`G` and `Home`/`End` go to the first and last note. A long note was cut off after two lines. The event log takes `Home`, `End` and the wheel over its message too.
+- `PgUp`/`PgDn` and the mouse wheel scroll the trigger history of a TUI alert. It showed the first three triggers at most, whatever number its title gave.
+- `j`/`k`, the arrow keys, `g`/`G` and the mouse wheel scroll the TUI Movers pane, and its header stays in view. In a short pane the last rows could not be reached.
 
 ## [0.3.3] - 2026-12-30
 

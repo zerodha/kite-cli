@@ -1012,7 +1012,7 @@ mod render_tests {
             let first = render();
             assert!(first.contains(button), "{first}");
             assert!(first.contains("Product  MTF"), "{first}");
-            assert!(first.contains("PgUp/PgDn Scroll"), "{first}");
+            assert!(first.contains("j/k Scroll"), "{first}");
 
             review.viewport.page(1);
             let paged = render();

@@ -1,6 +1,7 @@
 mod buffer;
 mod pad;
 
+use crate::tui::form::FormViewport;
 use crate::tui::format;
 use crate::util;
 pub use buffer::{
@@ -348,6 +349,7 @@ impl NoteEditor {
 #[derive(Debug, Default)]
 pub struct NotesState {
     pub selected: usize,
+    pub detail: FormViewport,
     pub attach: Option<NoteInstrument>,
     pub editor: Option<NoteEditor>,
 }

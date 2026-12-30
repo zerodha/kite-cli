@@ -1,0 +1,57 @@
+name: Bug
+description: Something in kite doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        File one bug per issue. You can have up to 3 issues open at a time.
+
+        Remove access tokens, passwords, 2FA codes and account details from everything you paste.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Which part of kite?
+      options:
+        - The TUI
+        - A command
+        - Signing in
+        - Install or upgrade
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: The command you ran, or the keys you pressed.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the full error message. A screenshot helps for the TUI.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: From `kite --version`
+      placeholder: kite 0.3.3
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and terminal
+      placeholder: macOS 27, Ghostty
+    validations:
+      required: true
+  - type: checkboxes
+    id: seen
+    attributes:
+      label: Before you submit
+      options:
+        - label: This happened to me while using kite. I didn't find it by reading or scanning the code.
+          required: true

@@ -1,4 +1,5 @@
 use super::super::{App, Modal};
+use super::key_list_with_detail;
 use crate::tui::form::FormViewport;
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -20,20 +21,9 @@ impl App {
 
     pub(in crate::tui::app) fn key_event_log(&mut self, key: KeyEvent, mut state: EventLogState) {
         let last = self.toasts.len().saturating_sub(1);
-        let before = state.selected;
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => return,
-            KeyCode::Char('j') | KeyCode::Down => state.selected = (state.selected + 1).min(last),
-            KeyCode::Char('k') | KeyCode::Up => state.selected = state.selected.saturating_sub(1),
-            KeyCode::Char('g') => state.selected = 0,
-            KeyCode::Char('G') => state.selected = last,
-
-            KeyCode::PageUp => state.detail.page(-1),
-            KeyCode::PageDown => state.detail.page(1),
-            _ => {}
-        }
-        if state.selected != before {
-            state.detail = FormViewport::default();
+            code => key_list_with_detail(code, &mut state.selected, &state.detail, last),
         }
         self.modals.push(Modal::EventLog(state));
     }

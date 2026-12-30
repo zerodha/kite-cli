@@ -70,6 +70,7 @@ pub enum ChainBand {
 pub enum HitText {
     Help,
     ModalBody,
+    AlertHistory,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

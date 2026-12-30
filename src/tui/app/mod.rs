@@ -404,6 +404,8 @@ pub struct App {
 
     pub indices_view: FormViewport,
 
+    pub movers_view: FormViewport,
+
     positions_gen: u64,
     orders_gen: u64,
     holdings_gen: u64,

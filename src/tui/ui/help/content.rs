@@ -120,15 +120,15 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                     ),
                     b(
                         "Home / End",
-                        "in a search, command or note: start / end of the line",
+                        "in a search, command or note: start / end of the line; in a list or a text to scroll: first / last row",
                     ),
                     b(
                         "PgUp / PgDn",
-                        "in the event log: scroll the selected message's detail, not the list",
+                        "in the event log and the notes list: scroll the text of the selected row, not the list",
                     ),
                     b(
                         "j / k",
-                        "in the funds and order detail popups: scroll; PgUp / PgDn and g / G work too",
+                        "in a review and the funds and order detail popups: scroll; PgUp / PgDn and g / G work too",
                     ),
                     b("space", "with a choice field focused: take the next option"),
                     b("e", "in the notes list: edit the selected note"),
@@ -272,6 +272,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                 "Its history",
                 vec![
                     b("Enter", "every trigger, and the price at that time"),
+                    b("PgUp / PgDn", "scroll the history panel"),
                     b("Esc", "close the history panel (stays in this pane)"),
                 ],
             ),

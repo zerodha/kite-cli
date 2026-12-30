@@ -176,7 +176,9 @@ impl App {
                 quantity,
                 self.auctions.as_ref().map(|auctions| {
                     let row = auctions.iter().find(|row| {
-                        row.auction_number == *number && row.tradingsymbol == state.tradingsymbol
+                        row.auction_number == *number
+                            && row.exchange == state.exchange
+                            && row.tradingsymbol == state.tradingsymbol
                     });
                     row.map_or(0, |row| row.quantity)
                 }),
@@ -1051,7 +1053,10 @@ mod tests {
         app.open_auction_ticket(auction(7));
         enter(&mut app);
         assert!(matches!(app.modals.last(), Some(Modal::Confirm(_))));
-        app.on_data(DataEvent::Auctions(Ok(vec![auction(2)])));
+        // The same number on another exchange is another auction.
+        let mut bse = auction(7);
+        bse.exchange = "BSE".to_string();
+        app.on_data(DataEvent::Auctions(Ok(vec![bse, auction(2)])));
         enter(&mut app);
         assert!(!app.pending_action);
         assert!(ticket_issue(&app).unwrap().contains("from 7 to 2"));

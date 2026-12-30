@@ -45,7 +45,7 @@ impl Note {
             .map_or_else(|| GENERAL.to_string(), NoteInstrument::label)
     }
 
-    fn says_the_same(&self, other: &Self) -> bool {
+    pub fn says_the_same(&self, other: &Self) -> bool {
         self.created == other.created
             && self.body == other.body
             && self.instrument == other.instrument
@@ -719,6 +719,12 @@ mod tests {
         pad.upsert(None, "third", None, 11);
         assert_eq!(pad.persist(&path), Persist::Written);
         assert_eq!(bodies(&load_from(&path)), ["kept", "second", "third"]);
+
+        std::fs::write(&path, "{\n}\n").expect("empty the file");
+        pad.upsert(Some(1), "kept, edited", None, 12);
+        assert_eq!(pad.persist(&path), Persist::Written);
+        let expected = ["kept, edited", "second", "third"];
+        assert_eq!(bodies(&load_from(&path)), expected);
     }
 
     #[test]

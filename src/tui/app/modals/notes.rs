@@ -126,16 +126,18 @@ impl App {
                 let (id, body, instrument) =
                     (editor.id, editor.buffer.text(), editor.instrument.clone());
                 state.editor = None;
-                self.notes.upsert(id, &body, instrument, now_epoch());
+                let saved = self.notes.upsert(id, &body, instrument, now_epoch());
+                let saved = saved.and_then(|id| self.notes.get(id)).cloned();
                 if body.trim().is_empty() {
                     self.toast(ToastLevel::Info, "empty note discarded");
                 }
                 self.persist_notes();
-                // Notes from another window can have moved the row.
-                let ids = self.notes.ids_newest_first();
-                if let Some(row) = ids.iter().position(|kept| Some(*kept) == id) {
-                    state.selected = row;
-                }
+                // Another window's notes can have moved the row, or taken its id.
+                let row = saved.and_then(|saved| {
+                    let shown = self.notes.newest_first();
+                    shown.iter().position(|note| note.says_the_same(&saved))
+                });
+                state.selected = row.unwrap_or(state.selected);
             }
             KeyCode::Enter => editor.buffer.newline(),
             KeyCode::Tab => editor.buffer.insert('\t'),
@@ -771,6 +773,21 @@ pub(in crate::tui::app) mod tests {
             panic!("the notes list is open");
         };
         assert_eq!(shown[state.selected].body, "shared, edited");
+
+        // Both windows change the same note: each stays on its own text.
+        let other_row = state.selected;
+        let id = shown[other_row].id;
+        one.notes.upsert(Some(id), "one's text", None, 2_000);
+        one.persist_notes();
+        other.on_key(char_key('e'));
+        type_note(&mut other, " again");
+        other.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        let shown = other.notes.newest_first();
+        assert_eq!(shown.len(), 3);
+        let Some(Modal::Notes(state)) = other.modals.last() else {
+            panic!("the notes list is open");
+        };
+        assert_eq!(shown[state.selected].body, "shared, edited again");
     }
 
     #[test]

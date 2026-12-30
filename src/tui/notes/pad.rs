@@ -152,9 +152,19 @@ enum Stored<T> {
     Value(T),
 }
 
+/// A blank file or an empty object. Neither says that there are no records.
+fn says_nothing(raw: &str) -> bool {
+    let text: String = raw
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '\u{feff}')
+        .take(3)
+        .collect();
+    matches!(text.as_str(), "" | "{}")
+}
+
 fn read_stored<T>(path: &Path, parse: impl FnOnce(&str) -> Option<T>) -> Stored<T> {
     match fs::read_to_string(path) {
-        Ok(raw) if raw.trim_start_matches('\u{feff}').trim().is_empty() => Stored::Missing,
+        Ok(raw) if says_nothing(&raw) => Stored::Missing,
         Ok(raw) => parse(&raw).map_or(Stored::Unreadable, Stored::Value),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Stored::Missing,
         Err(_) => Stored::Unreadable,

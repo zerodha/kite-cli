@@ -74,6 +74,7 @@ pub async fn doctor(rt: &Runtime, no_live: bool) -> Result<Output> {
             },
             "auth": {
                 "api_key": creds.api_key,
+                "api_key_source": creds.api_key_place(),
                 "user_id": {
                     "present": creds.user_id.is_some(),
                     "value": redact(creds.user_id.as_deref(), false),

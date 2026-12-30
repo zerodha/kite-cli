@@ -619,6 +619,29 @@ fn doctor_and_paths_are_human_and_json_stays_unchanged() {
 }
 
 #[test]
+fn doctor_names_the_variable_that_sets_the_api_key() {
+    let setup = Setup::new();
+    let run = |json: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_kite"));
+        setup.configure_command(&mut command);
+        command
+            .env("KITE_API_KEY", "another-app")
+            .args(["--config", setup.config.to_str().unwrap()])
+            .args(json)
+            .args(["doctor", "--no-live"])
+            .output()
+            .unwrap()
+    };
+    let human = String::from_utf8(run(&[]).stdout).unwrap();
+    assert!(
+        human.contains("✓ API key    from KITE_API_KEY\n"),
+        "{human}"
+    );
+    let wire: Value = serde_json::from_slice(&run(&["--json"]).stdout).unwrap();
+    assert_eq!(wire["auth"]["api_key_source"], "KITE_API_KEY");
+}
+
+#[test]
 fn doctor_reports_newer_releases_without_failing() {
     let setup = Setup::new();
     setup.server.mock(|when, then| {

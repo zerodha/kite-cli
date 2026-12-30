@@ -141,13 +141,20 @@ impl ResolvedCredentials {
             .context("no API key configured; set KITE_API_KEY or \"api_key\" in config.json")
     }
 
+    /// Where the user set an API key of their own, in words.
+    #[must_use]
+    pub fn api_key_place(&self) -> Option<String> {
+        Some(match self.api_key_set_in? {
+            ApiKeyPlace::Environment => "KITE_API_KEY".to_string(),
+            ApiKeyPlace::Config => format!("\"api_key\" in {}", self.path.display()),
+        })
+    }
+
     /// Adds where the API key was set, when Kite refused a sign-in because of it.
     #[must_use]
     pub fn explain_refusal(&self, err: anyhow::Error) -> anyhow::Error {
-        let place = match self.api_key_set_in {
-            Some(ApiKeyPlace::Environment) => "KITE_API_KEY".to_string(),
-            Some(ApiKeyPlace::Config) => format!("\"api_key\" in {}", self.path.display()),
-            None => return err,
+        let Some(place) = self.api_key_place() else {
+            return err;
         };
         if api_key_refused(&err) {
             err.context(RefusedApiKey(place))

@@ -1,7 +1,7 @@
 kite 0.1.0
 
 ✓ Config     /home/user/config.json
-✓ API key    set
+✓ API key    from "api_key" in /home/user/config.json
 ✓ User ID    set
 ✓ Session    set
 – Kite API   skipped (--no-live)

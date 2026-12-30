@@ -181,7 +181,7 @@ The default workspace at session start. It is strictly read-only.
 - **When the selected order leaves:** The pane highlights nothing, and `x`, `m`, `Space`, and `Enter` ask you to select another order. They never move to the next order on their own. Once the pane has been empty, the next order to arrive is selected.
 - **Cancel:** Press `x` to cancel the selected open order after confirmation. Press `Space` to mark individual open orders or `Ctrl-A` to mark all open orders, then press `x` to cancel the marked batch.
 - **Modify:** Press `m` on an open order to open the order ticket in modify mode.
-- **Inspect and sort:** Press `Enter` to view full order details and state history. Press `S` to cycle the sort order (`time`, `status`, `symbol`). Press `c` to open an inline candlestick chart for the order's instrument.
+- **Inspect and sort:** Press `Enter` to view full order details and state history, and scroll them with `j`/`k`, `PgUp`/`PgDn` or the wheel. Press `S` to cycle the sort order (`time`, `status`, `symbol`). Press `c` to open an inline candlestick chart for the order's instrument.
 - **Live updates:** The pane polls every 5 seconds and immediately after any order action. In addition, real-time order updates over the WebSocket display an `order update: SYMBOL STATUS` toast and refresh orders and positions, at most every 2 seconds. An update to a `CNC` or `MTF` order refreshes holdings too.
 
 ### Portfolio: Positions, MF, Holdings, Funds
@@ -481,7 +481,7 @@ Press `?` anywhere in the TUI to view the contextual shortcut list for the curre
 | `Ctrl-K` | Open action menu |
 | `T` | Open theme picker |
 | `n` | Open notes pad |
-| `F` | Open funds and margin breakdown modal |
+| `F` | Open funds and margin breakdown modal (`j`/`k`, `PgUp`/`PgDn` or the wheel scroll it on a small terminal) |
 | `H` | Hide / show account figures (privacy mode) |
 | `A` | Jump to the Alerts pane and refresh alerts from Kite |
 | `Ctrl-L` | Open session event log |

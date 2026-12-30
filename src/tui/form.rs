@@ -1,6 +1,6 @@
 use crate::tui::app::{AlertFormFocus, AtoItemFocus};
 use crate::tui::ticket::{ConversionField, TicketField};
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyCode, KeyEvent};
 use std::cell::Cell;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -127,7 +127,8 @@ impl FormViewport {
 
     pub fn scroll_by(&self, delta: isize) {
         let max = self.max_scroll();
-        let next = (i64::from(self.scroll.get()) + delta as i64).clamp(0, i64::from(max));
+        let from = self.scroll.get().min(max);
+        let next = (i64::from(from) + delta as i64).clamp(0, i64::from(max));
         self.scroll
             .set(u16::try_from(next).expect("bounded TUI value fits u16"));
         self.reveal.set(false);
@@ -137,6 +138,24 @@ impl FormViewport {
         let step =
             isize::try_from(self.height().saturating_sub(1).max(1)).expect("TUI index fits isize");
         self.scroll_by(step * isize::from(dir));
+    }
+
+    pub fn scroll_to_top(&self) {
+        self.scroll.set(0);
+        self.reveal.set(false);
+    }
+
+    /// The keys that scroll a text with no fields or rows to select.
+    pub fn scroll_key(&self, code: KeyCode) {
+        match code {
+            KeyCode::Char('j') | KeyCode::Down => self.scroll_by(1),
+            KeyCode::Char('k') | KeyCode::Up => self.scroll_by(-1),
+            KeyCode::PageDown => self.page(1),
+            KeyCode::PageUp => self.page(-1),
+            KeyCode::Char('g') | KeyCode::Home => self.scroll_to_top(),
+            KeyCode::Char('G') | KeyCode::End => self.scroll_to_end(),
+            _ => {}
+        }
     }
 
     fn max_scroll(&self) -> u16 {

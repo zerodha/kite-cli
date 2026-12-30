@@ -1,6 +1,7 @@
 use crate::tui::app::App;
+use crate::tui::form::FormViewport;
 use crate::tui::format;
-use crate::tui::ui::{HitAction, HitList};
+use crate::tui::ui::{HitAction, HitList, HitText, centered};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -23,6 +24,29 @@ pub(in crate::tui::ui) fn modal_block(
     let inner = block.inner(area);
     frame.render_widget(block, area);
     inner
+}
+
+/// Where a modal with `rows` of text goes. It leaves the header and the hints free.
+pub(super) fn text_area(frame: Rect, width: u16, rows: usize) -> Rect {
+    let height = u16::try_from(rows)
+        .unwrap_or(u16::MAX)
+        .saturating_add(2)
+        .min(frame.height.saturating_sub(2));
+    centered(frame, width, height)
+}
+
+/// Draws the text of a modal that has no fields, so keys and the wheel scroll it.
+pub(super) fn draw_scrolled_body(
+    frame: &mut Frame,
+    app: &App,
+    area: Rect,
+    lines: Vec<Line<'static>>,
+    view: &FormViewport,
+) {
+    app.hit
+        .borrow_mut()
+        .push(area, HitAction::Text(HitText::ModalBody));
+    crate::tui::ui::text::draw_scrolled(frame, area, lines, view);
 }
 
 pub(super) fn record_list_hits(app: &App, area: Rect, state: &ListState, list: HitList) {

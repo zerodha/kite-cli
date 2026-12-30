@@ -9,6 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `Esc`, `Ctrl-C` and a stop signal cancel the TUI sign-in while it waits for Kite. They did nothing until the request ended or timed out.
 - `kite auth login` sends the password as typed. It dropped spaces at the start and the end, so such a password was refused.
+- `kite` uses the last saved instrument list, up to a week old, when today's cannot be downloaded, and says so. Search, alerts, streams and the option chain failed, though a usable list was on disk. The TUI uses it too until the download works.
+- `kite alerts create` and `kite alerts modify` accept `INDICES:NIFTY 50`, the name `kite alerts list` shows. So do `kite watchlist add` and `kite stream ticks`.
+- `kite stream ticks` says what ends the stream. With `--limit 0` it said "runs until interrupted" and stopped after 30 seconds.
+- The put-call ratio of `kite options chain` counts strikes that list only a call or only a put. One such strike left it empty.
+- `kite orders place` and `kite orders modify` refuse a value the order type does not use: a trigger price or market protection on a `LIMIT` order, or a price on a `MARKET` order. Kite ignores it, so a `LIMIT` order meant as a stop went out as a plain one.
 - `j`/`k`, the arrow keys, `g`/`G` and `Home`/`End` scroll a TUI review or confirmation that is taller than the terminal, and the popup names the keys. Only `PgUp`, `PgDn` and the mouse wheel did.
 - `PgUp`/`PgDn` and the mouse wheel scroll the text of the selected note in the TUI, and `g`/`G` and `Home`/`End` go to the first and last note. A long note was cut off after two lines. The event log takes `Home`, `End` and the wheel over its message too.
 - `PgUp`/`PgDn` and the mouse wheel scroll the trigger history of a TUI alert. It showed the first three triggers at most, whatever number its title gave.

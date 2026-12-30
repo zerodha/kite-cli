@@ -118,6 +118,7 @@ impl App {
             profile: None,
             profile_failed: false,
             instruments: None,
+            instruments_stand_in: false,
             instruments_error: None,
             instrument_reload: InstrumentReload::started(now_epoch()),
             chart_pane: chart(0, ChartBinding::SelectionOf(PaneId::OrdersBook)),

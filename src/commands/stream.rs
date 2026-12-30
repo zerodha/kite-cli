@@ -180,6 +180,16 @@ fn write_human_tick(
     Ok(())
 }
 
+/// When the stream ends by itself.
+fn stop_rule(limit: usize, seconds: u64) -> String {
+    match (limit, seconds) {
+        (0, 0) => "runs until interrupted".into(),
+        (0, seconds) => format!("stops after {seconds}s"),
+        (limit, 0) => format!("stops after {limit} ticks"),
+        (limit, seconds) => format!("stops after {limit} ticks or {seconds}s"),
+    }
+}
+
 fn stream_status(
     tokens: &[u32],
     labels: &std::collections::HashMap<u32, String>,
@@ -195,14 +205,10 @@ fn stream_status(
         })
         .collect::<Vec<_>>()
         .join(", ");
-    let limit = if args.limit == 0 {
-        "runs until interrupted".to_string()
-    } else {
-        format!("stops after {} ticks", args.limit)
-    };
     eprintln!(
-        "Streaming {instruments} in {} mode; {limit}",
-        kiteconnect::ticker::Mode::from(args.mode)
+        "Streaming {instruments} in {} mode; {}",
+        kiteconnect::ticker::Mode::from(args.mode),
+        stop_rule(args.limit, args.timeout_seconds)
     );
 }
 
@@ -213,22 +219,9 @@ async fn resolve_tokens(
     let mut tokens = stream_tokens(args);
     let mut labels = std::collections::HashMap::new();
     if !args.instruments.is_empty() {
-        let store = crate::instruments::load(&rt.app_uuid()?)
-            .await
-            .map_err(anyhow::Error::msg)?;
+        let store = super::instrument_list(rt).await?;
         for requested in &args.instruments {
-            let Some((exchange, symbol)) =
-                requested.split_once(':').filter(|(exchange, symbol)| {
-                    !exchange.trim().is_empty() && !symbol.trim().is_empty()
-                })
-            else {
-                bail!("expected EXCHANGE:SYMBOL, got `{requested}`");
-            };
-            let instrument = store
-                .by_exact_symbol(symbol)
-                .into_iter()
-                .find(|instrument| instrument.exchange.eq_ignore_ascii_case(exchange.trim()))
-                .with_context(|| format!("instrument not found: {requested}"))?;
+            let instrument = super::find_instrument(&store, requested)?;
             if !tokens.contains(&instrument.instrument_token) {
                 tokens.push(instrument.instrument_token);
             }
@@ -277,6 +270,14 @@ mod tests {
         let mut out = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
         let error = write_tick(&mut out, &Tick::default()).unwrap_err();
         assert_ne!(error.kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn the_banner_says_what_ends_the_stream() {
+        assert_eq!(super::stop_rule(10, 30), "stops after 10 ticks or 30s");
+        assert_eq!(super::stop_rule(0, 30), "stops after 30s");
+        assert_eq!(super::stop_rule(10, 0), "stops after 10 ticks");
+        assert_eq!(super::stop_rule(0, 0), "runs until interrupted");
     }
 
     #[test]

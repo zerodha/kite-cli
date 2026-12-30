@@ -110,6 +110,12 @@ impl App {
         specs
     }
 
+    /// The instrument may be on no pane, so its price has to be asked for.
+    fn show_ticket(&mut self, ticket: TicketState) {
+        self.modals.push(Modal::Ticket(Box::new(ticket)));
+        self.sync_subscriptions();
+    }
+
     pub(in crate::tui) fn open_ticket(
         &mut self,
         side: Side,
@@ -150,7 +156,7 @@ impl App {
             .unwrap_or_else(|| self.resolve_default_product(&exchange));
         let product_idx = clamp_product_index(product_idx, allowed_products(&exchange));
 
-        self.modals.push(Modal::Ticket(Box::new(TicketState {
+        self.show_ticket(TicketState {
             side,
             exchange,
             tradingsymbol,
@@ -187,7 +193,7 @@ impl App {
             iceberg_legs: "2".to_string(),
             fno_quantity_key,
             closing: None,
-        })));
+        });
     }
 
     pub(in crate::tui::app) fn open_auction_ticket(&mut self, auction: AuctionHolding) {
@@ -239,7 +245,7 @@ impl App {
             },
             side: Side::Sell,
         };
-        self.modals.push(Modal::Ticket(Box::new(TicketState {
+        self.show_ticket(TicketState {
             side: Side::Sell,
             exchange: holding.exchange,
             tradingsymbol: holding.tradingsymbol,
@@ -285,7 +291,7 @@ impl App {
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
             closing: Some(closing),
-        })));
+        });
     }
 
     pub(in crate::tui::app) fn open_modify_ticket(&mut self, order: &Order) {
@@ -313,7 +319,7 @@ impl App {
         };
         let quantity_editable = !matches!(variety.as_str(), "iceberg" | "co");
         let order_type = known_order_type(order);
-        self.modals.push(Modal::Ticket(Box::new(TicketState {
+        self.show_ticket(TicketState {
             side,
             exchange: order.exchange.clone(),
             tradingsymbol: order.tradingsymbol.clone(),
@@ -366,7 +372,7 @@ impl App {
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
             closing: None,
-        })));
+        });
     }
 
     pub(in crate::tui::app) fn resolve_default_product(&self, exchange: &str) -> usize {
@@ -429,7 +435,7 @@ impl App {
             price
         };
         let gtt_price_is_default = modify.is_none() && use_default_price;
-        self.modals.push(Modal::Ticket(Box::new(TicketState {
+        self.show_ticket(TicketState {
             side,
             exchange,
             tradingsymbol,
@@ -465,8 +471,7 @@ impl App {
             iceberg_legs: "2".to_string(),
             fno_quantity_key: None,
             closing: None,
-        })));
-        self.sync_subscriptions();
+        });
     }
 }
 
@@ -526,6 +531,37 @@ mod tests {
                 "{:?}",
                 confirm.lines
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn every_ticket_asks_for_the_price_of_its_instrument() {
+        fn open_modify(app: &mut App) {
+            app.open_modify_ticket(&cds_order());
+        }
+        fn open_new(app: &mut App) {
+            app.open_ticket(
+                Side::Buy,
+                "CDS".into(),
+                "USDINR26SEPFUT".into(),
+                7001,
+                0,
+                None,
+            );
+        }
+        for open in [open_new, open_modify, open_cds_gtt_modify] {
+            let mut app = test_app();
+            app.on_data(cds_master());
+            let (ticker, _events) = app
+                .client
+                .ticker()
+                .url("ws://127.0.0.1:9".parse().unwrap())
+                .spawn()
+                .unwrap();
+            app.ticker = Some(ticker);
+            assert!(!app.last_subs.contains_key(&7001));
+            open(&mut app);
+            assert!(app.last_subs.contains_key(&7001));
         }
     }
 

@@ -15,6 +15,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `buy SYMBOL` and `sell SYMBOL` in the TUI command palette no longer add the instrument to your Kite watchlist. They added it as soon as the ticket opened, and it stayed there when you cancelled.
+- A TUI ticket gets the live price of its instrument as soon as it opens, also when no pane shows that instrument.
 - The installer picks the native build on Apple Silicon when the terminal runs under Rosetta. It picked the Intel build, and `kite upgrade` kept it. Run the installer again to switch at once.
 
 ## [0.3.2] - 2026-12-29

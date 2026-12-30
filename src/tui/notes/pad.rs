@@ -1,11 +1,18 @@
-use std::fs;
+use std::fs::{self, File, TryLockError};
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// A stopped window can hold the lock, and it must not hang this one.
+const LOCK_WAIT: Duration = Duration::from_secs(1);
+const LOCK_RETRY: Duration = Duration::from_millis(10);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Persist {
     Skipped,
     Written,
+    /// Written, with a change from another window that the user should know of.
+    Merged(&'static str),
     Blocked,
     Failed(String),
 }
@@ -54,7 +61,15 @@ impl<T: Clone + PartialEq> Guarded<T> {
         matches!(&self.saved, Some(saved) if saved != &self.value)
     }
 
-    pub fn persist_with(&mut self, write: impl FnOnce(&T) -> Result<(), String>) -> Persist {
+    /// Writes the value with what other windows saved since this one last read
+    /// the file. `merge` gets the last saved value, this one and the one on disk.
+    pub fn persist_with(
+        &mut self,
+        path: &Path,
+        parse: impl FnOnce(&str) -> Option<T>,
+        merge: impl FnOnce(&T, &T, &T) -> (T, Option<&'static str>),
+        write: impl FnOnce(&T) -> Result<(), String>,
+    ) -> Persist {
         let Some(saved) = &self.saved else {
             if self.warned {
                 return Persist::Skipped;
@@ -65,12 +80,54 @@ impl<T: Clone + PartialEq> Guarded<T> {
         if saved == &self.value {
             return Persist::Skipped;
         }
-        match write(&self.value) {
-            Ok(()) => {
-                self.saved = Some(self.value.clone());
-                Persist::Written
+        let _lock = match lock_beside(path) {
+            Ok(lock) => lock,
+            Err(err) => return Persist::Failed(err),
+        };
+        let (merged, notice) = match read_stored(path, parse) {
+            Stored::Value(theirs) => merge(saved, &self.value, &theirs),
+            // A removed file is not another window deleting every record.
+            Stored::Missing => (self.value.clone(), None),
+            Stored::Unreadable => return Persist::Blocked,
+        };
+        if let Err(err) = write(&merged) {
+            return Persist::Failed(err);
+        }
+        self.saved = Some(merged.clone());
+        self.value = merged;
+        notice.map_or(Persist::Written, Persist::Merged)
+    }
+}
+
+/// Locks a file next to `path`, because a save replaces `path` itself.
+/// `None` where the file system has no locks: a save must still work there.
+fn lock_beside(path: &Path) -> Result<Option<File>, String> {
+    let Some(name) = path.file_name() else {
+        return Ok(None);
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+    }
+    let lock_path = path.with_file_name(format!(".{}.lock", name.to_string_lossy()));
+    let Ok(file) = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(lock_path)
+    else {
+        return Ok(None);
+    };
+    let deadline = Instant::now() + LOCK_WAIT;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(LOCK_RETRY);
             }
-            Err(err) => Persist::Failed(err),
+            Err(TryLockError::WouldBlock) => {
+                return Err("another window is still saving".to_string());
+            }
+            Err(TryLockError::Error(_)) => return Ok(None),
         }
     }
 }
@@ -89,16 +146,28 @@ impl<T> DerefMut for Guarded<T> {
     }
 }
 
+enum Stored<T> {
+    Missing,
+    Unreadable,
+    Value(T),
+}
+
+fn read_stored<T>(path: &Path, parse: impl FnOnce(&str) -> Option<T>) -> Stored<T> {
+    match fs::read_to_string(path) {
+        Ok(raw) if raw.trim_start_matches('\u{feff}').trim().is_empty() => Stored::Missing,
+        Ok(raw) => parse(&raw).map_or(Stored::Unreadable, Stored::Value),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Stored::Missing,
+        Err(_) => Stored::Unreadable,
+    }
+}
+
 pub fn load_guarded<T: Clone + Default>(
     path: &Path,
     parse: impl FnOnce(&str) -> Option<T>,
 ) -> Guarded<T> {
-    match fs::read_to_string(path) {
-        Ok(raw) => match parse(&raw) {
-            Some(value) => Guarded::loaded(value),
-            None => Guarded::unreadable(),
-        },
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Guarded::default(),
-        Err(_) => Guarded::unreadable(),
+    match read_stored(path, parse) {
+        Stored::Value(value) => Guarded::loaded(value),
+        Stored::Missing => Guarded::default(),
+        Stored::Unreadable => Guarded::unreadable(),
     }
 }

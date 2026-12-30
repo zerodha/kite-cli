@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Notes saved in one TUI window stay when another window saves, and the second window then shows them too. A note changed in both is kept in both versions. The last window to save wrote its own list over the file, so new notes were lost and deleted ones came back.
+
 ## [0.3.3] - 2026-12-30
 
 ### Added

@@ -790,6 +790,25 @@ impl TicketState {
         self.autoslice = before.autoslice;
     }
 
+    /// What the next new ticket starts with. A cover order forces its product,
+    /// validity and autoslice, so those come from before it.
+    fn prefs(&self) -> TicketPrefs {
+        let before = self.before_cover.as_ref();
+        let order_type = before
+            .filter(|before| !before.type_picked)
+            .map_or(self.order_type, |before| before.order_type);
+        TicketPrefs {
+            product: before.map_or(self.product, |before| before.product),
+            autoslice: before.map_or(self.autoslice, |before| before.autoslice),
+            order_type: match order_type {
+                OrderType::Sl | OrderType::SlM => OrderType::Limit,
+                order_type => order_type,
+            },
+            validity: before.map_or(self.validity, |before| before.validity),
+            validity_ttl: self.validity_ttl,
+        }
+    }
+
     fn select_side(&mut self, intent: ControlIntent) {
         let current = usize::from(self.side == Side::Sell);
         let Some(next) = intent.pick(current, 2) else {
@@ -2144,19 +2163,7 @@ pub fn build_confirm_as(
         preview_request: Some(preview_request),
         preview_seq: Some(seq),
         margin: None,
-        ticket_prefs: Some((
-            segment_class(&state.exchange),
-            TicketPrefs {
-                product: state.product,
-                autoslice: state.autoslice,
-                order_type: match state.order_type {
-                    OrderType::Sl | OrderType::SlM => OrderType::Limit,
-                    _ => state.order_type,
-                },
-                validity: state.validity,
-                validity_ttl: state.validity_ttl,
-            },
-        )),
+        ticket_prefs: Some((segment_class(&state.exchange), state.prefs())),
         fno_quantity: state.fno_quantity_key.clone().zip(params.quantity),
         action: PendingAction::Place {
             variety,

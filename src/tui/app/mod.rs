@@ -313,6 +313,9 @@ pub struct App {
     /// Whether the last read of `profile` failed, so none is in flight.
     profile_failed: bool,
     pub instruments: Option<Arc<InstrumentStore>>,
+    /// Whether `instruments` is a saved list that stands in for today's. Its lot
+    /// and tick sizes can be out of date, so no order is made from them.
+    instruments_stand_in: bool,
     pub instruments_error: Option<String>,
 
     instrument_reload: InstrumentReload,

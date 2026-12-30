@@ -8,8 +8,11 @@ use crate::tui::bids;
 use crate::tui::candles::SeriesKey;
 use crate::tui::data::{self, DataEvent, OrderReply};
 use crate::tui::event::AppEvent;
+use crate::tui::format;
+use crate::tui::instruments::InstrumentStore;
 use crate::tui::workspace::PaneId;
 use crossterm::event::{MouseEvent, MouseEventKind};
+use std::sync::Arc;
 
 impl App {
     pub fn on_event(&mut self, event: AppEvent) {
@@ -322,24 +325,25 @@ impl App {
             DataEvent::Instruments(Ok(store)) => {
                 self.instruments_error = None;
                 self.instrument_reload.finished(true, now_epoch());
-
-                self.watch.enrich(&store);
-                self.refresh_search_results(Some(&store));
                 self.toast(
                     ToastLevel::Info,
                     format!("instrument master loaded ({} instruments)", store.len()),
                 );
-                self.instruments = Some(store);
-                self.regroup_positions();
-                self.link_gtts();
-                self.rebuild_chain(PaneId::DerivativesChain);
-
-                if matches!(self.modals.last(), Some(Modal::Palette(_)))
-                    && let Some(Modal::Palette(mut state)) = self.modals.pop()
-                {
-                    let identity = state.selected_identity();
-                    self.rebuild_palette(&mut state, identity);
-                    self.modals.push(Modal::Palette(state));
+                self.instruments_stand_in = false;
+                self.use_instruments(store);
+            }
+            // Today's list may have loaded meanwhile.
+            DataEvent::SavedInstruments(store, saved) => {
+                if self.instruments.is_none() {
+                    self.toast(
+                        ToastLevel::Info,
+                        format!(
+                            "using the instrument list saved on {} IST until today's loads",
+                            format::datetime_ist_string(saved)
+                        ),
+                    );
+                    self.instruments_stand_in = true;
+                    self.use_instruments(store);
                 }
             }
             DataEvent::Instruments(Err(err)) => {
@@ -414,6 +418,23 @@ impl App {
                 self.book_changed(&DataEvent::Gtts(Ok(Vec::new())));
                 self.on_gtt_result("modified", result);
             }
+        }
+    }
+
+    fn use_instruments(&mut self, store: Arc<InstrumentStore>) {
+        self.watch.enrich(&store);
+        self.refresh_search_results(Some(&store));
+        self.instruments = Some(store);
+        self.regroup_positions();
+        self.link_gtts();
+        self.rebuild_chain(PaneId::DerivativesChain);
+
+        if matches!(self.modals.last(), Some(Modal::Palette(_)))
+            && let Some(Modal::Palette(mut state)) = self.modals.pop()
+        {
+            let identity = state.selected_identity();
+            self.rebuild_palette(&mut state, identity);
+            self.modals.push(Modal::Palette(state));
         }
     }
 
@@ -524,6 +545,37 @@ mod tests {
         )]))));
         assert!(app.holdings_error.is_none());
         assert_eq!(app.holdings.as_ref().map(Vec::len), Some(1));
+    }
+
+    #[test]
+    fn a_saved_list_serves_until_todays_loads() {
+        let list = |symbol: &str| {
+            let stock = crate::tui::app::test_support::master_inst("NSE", "NSE", symbol, 1);
+            std::sync::Arc::new(InstrumentStore::new(vec![stock]))
+        };
+        let has = |app: &super::super::App, symbol: &str| {
+            let store = app.instruments.as_ref().unwrap();
+            !store.by_exact_symbol(symbol).is_empty()
+        };
+        let mut app = test_app();
+        app.on_data(DataEvent::Instruments(Err("timed out".into())));
+        app.on_data(DataEvent::SavedInstruments(list("OLD"), 1_798_600_000));
+        assert!(has(&app, "OLD"));
+        assert!(app.toasts().back().unwrap().text.contains("saved on 2026-"));
+        // The download is still due again, and an order form says why a contract is missing.
+        assert!(app.instruments_error.is_some());
+        assert!(app.order_specs(1).is_none(), "its lot size may be old");
+        assert!(app.toasts().back().unwrap().text.contains("did not load"));
+        assert!(
+            app.instrument_reload
+                .start_if_due(crate::tui::app::now_epoch() + 60)
+        );
+
+        app.on_data(DataEvent::Instruments(Ok(list("NEW"))));
+        assert!(app.instruments_error.is_none());
+        app.on_data(DataEvent::SavedInstruments(list("OLD"), 1_798_600_000));
+        assert!(has(&app, "NEW"), "an older list never replaces today's");
+        assert!(app.order_specs(1).is_some());
     }
 
     #[tokio::test]

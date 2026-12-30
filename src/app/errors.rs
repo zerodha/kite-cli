@@ -25,6 +25,23 @@ impl std::fmt::Display for SignInRefused {
     }
 }
 
+/// Where an API key that Kite refused at sign-in was set. Context on that error.
+#[derive(Debug)]
+pub struct RefusedApiKey(pub String);
+
+impl std::fmt::Display for RefusedApiKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the API key comes from {}", self.0)
+    }
+}
+
+/// Whether Kite refused a sign-in because of its API key.
+#[must_use]
+pub fn api_key_refused(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<SignInRefused>().is_some()
+        && matches!(err.downcast_ref::<Error>(), Some(Error::Api(api)) if api.message.contains("api_key"))
+}
+
 /// The error in the body of an answer. Kite can send one with HTTP 200, also where
 /// it sends a file otherwise, and `Call::response` does not look at the body.
 #[must_use]

@@ -1,6 +1,8 @@
 use crate::app::errors::{
-    format_error, needs_cdsl_authorisation, needs_login, plain_links, with_outcome_note,
+    RefusedApiKey, format_error, needs_cdsl_authorisation, needs_login, plain_links,
+    with_outcome_note,
 };
+use crate::app::runtime::DEFAULT_API_KEY;
 use crate::instruments::InstrumentStore;
 use crate::positions::{PositionGroup, PositionGrouping, current_year};
 use crate::tui::format;
@@ -880,6 +882,15 @@ pub(crate) fn error(error: &anyhow::Error, doc: &mut Doc) {
     doc.blocks.push(Block::Note("error", clean(&message)));
     if needs_login(error) {
         doc.hint("run `kite auth login` to sign in again");
+    }
+    if let Some(key) = error.downcast_ref::<RefusedApiKey>() {
+        // A build without a key of its own needs one to be set.
+        let fix = if DEFAULT_API_KEY.is_some() {
+            "remove it and sign in again"
+        } else {
+            "check that it is the right one"
+        };
+        doc.hint(&format!("{key}; {fix}"));
     }
     if error
         .downcast_ref::<kiteconnect::Error>()

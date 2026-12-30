@@ -1,4 +1,5 @@
-use crate::app::runtime::Runtime;
+use crate::app::errors::api_key_refused;
+use crate::app::runtime::{ApiKeyPlace, Runtime};
 use crate::app_api::trusted::{TrustedAuth, TwofaChallenge, twofa_hint, twofa_label};
 use crate::tui::format;
 use crate::tui::settings;
@@ -186,7 +187,7 @@ async fn run_event_loop(
                         }
                         Err(err) => {
                             state.busy = false;
-                            state.error = Some(describe_error(&err));
+                            state.error = Some(describe_refusal(&err, credentials.api_key_set_in));
                             Stage::Credentials(state)
                         }
                     }
@@ -314,6 +315,21 @@ async fn request_sms_code(auth: &TrustedAuth, state: &mut TotpState) {
     }
     if let Err(err) = auth.send_otp(&state.challenge).await {
         state.error = Some(describe_error(&err));
+    }
+}
+
+/// The error, and where the API key was set when Kite refused the sign-in for it.
+fn describe_refusal(err: &anyhow::Error, api_key_set_in: Option<ApiKeyPlace>) -> String {
+    let message = describe_error(err);
+    match api_key_set_in {
+        Some(place) if api_key_refused(err) => {
+            let place = match place {
+                ApiKeyPlace::Environment => "KITE_API_KEY",
+                ApiKeyPlace::Config => "the config file",
+            };
+            format!("{message} (set in {place})")
+        }
+        _ => message,
     }
 }
 
@@ -525,6 +541,42 @@ mod tests {
         let out = describe_error(&err);
         assert!(!out.contains("SECRETVAL123"), "access_token leaked: {out}");
         assert!(out.contains("<redacted>"));
+    }
+
+    #[test]
+    fn a_refused_api_key_names_where_it_was_set_on_the_sign_in_screen() {
+        use crate::app::errors::SignInRefused;
+        let _guard = settings::theme_guard(settings::Theme::DEFAULT);
+        let refusal = |message: &str, place| {
+            let api = ApiError::new("TokenException".into(), message, 403, None);
+            describe_refusal(
+                &anyhow::Error::from(Error::Api(api)).context(SignInRefused),
+                place,
+            )
+        };
+        let key = "`api_key` is not trusted";
+        for (place, shown) in [
+            (None, key.to_string()),
+            (
+                Some(ApiKeyPlace::Environment),
+                format!("{key} (set in KITE_API_KEY)"),
+            ),
+            (
+                Some(ApiKeyPlace::Config),
+                format!("{key} (set in the config file)"),
+            ),
+        ] {
+            assert_eq!(refusal("Invalid password", place), "Invalid password");
+            let mut state = CredsState::new(None);
+            state.error = Some(refusal(key, place));
+            let mut terminal =
+                ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+            terminal
+                .draw(|frame| draw_credentials(frame, &state, LoginReason::FirstRun))
+                .unwrap();
+            let screen = terminal.backend().to_string();
+            assert!(screen.contains(&shown), "{screen}");
+        }
     }
 
     #[test]

@@ -186,7 +186,7 @@ mod render_tests {
 | Saving arms this alert on your Kite account.                         |
 | It can fire while the terminal is closed.                            |
 +----------------------------------------------------------------------+
-| Review all armed and removed orders.  j/k Scroll                     |
+| j/k Scroll  Review all armed and removed orders.                     |
 | [y/Enter Save to Kite]  [Esc Back to form]                           |
 +----------------------------------------------------------------------+
 ",
@@ -211,7 +211,7 @@ mod render_tests {
 |                                                                                      |
 | Opaque items keep their saved settings.                                              |
 +--------------------------------------------------------------------------------------+
-| Review all armed and removed orders.  j/k Scroll                                     |
+| j/k Scroll  Review all armed and removed orders.                                     |
 | [y/Enter Save to Kite]  [Esc Back to form]                                           |
 +--------------------------------------------------------------------------------------+
 ",

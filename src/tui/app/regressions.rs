@@ -1292,8 +1292,10 @@ fn tall_reviews() -> Vec<(&'static str, App, &'static str, &'static str)> {
 #[test]
 fn a_tall_review_names_the_keys_that_scroll_it() {
     for (name, app, ..) in tall_reviews() {
-        let shown = screen(&app, 80, 20);
-        assert!(shown.contains("j/k Scroll"), "{name}: {shown}");
+        for width in [80, 40] {
+            let shown = screen(&app, width, 20);
+            assert!(shown.contains("j/k Scroll"), "{name} at {width}: {shown}");
+        }
     }
     let mut app = test_app();
     app.modals

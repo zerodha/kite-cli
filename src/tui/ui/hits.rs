@@ -172,7 +172,7 @@ fn hash_pane_rows(app: &App, pane: PaneId, hasher: &mut impl std::hash::Hasher) 
         PaneId::PortfolioMf => {
             let funds = app.mf_holdings.as_deref().unwrap_or_default();
             hash_drawn(hasher, funds, &app.mf_display_order(), |fund| {
-                &fund.tradingsymbol
+                (&fund.folio, &fund.tradingsymbol)
             });
         }
         PaneId::OrdersAlerts => {
@@ -193,7 +193,13 @@ fn hash_pane_rows(app: &App, pane: PaneId, hasher: &mut impl std::hash::Hasher) 
                 let issues = app.bids.instruments(section).unwrap_or_default();
                 issues.len().hash(hasher);
                 for issue in issues {
-                    (&issue.symbol, &issue.tradingsymbol, &issue.name).hash(hasher);
+                    (
+                        &issue.symbol,
+                        &issue.tradingsymbol,
+                        &issue.name,
+                        &issue.kind,
+                    )
+                        .hash(hasher);
                 }
             }
             let auctions = app.auctions.as_deref().unwrap_or_default();

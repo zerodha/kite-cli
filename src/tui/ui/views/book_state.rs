@@ -255,7 +255,7 @@ mod view_tone_tests {
             area,
             app,
             &PlainList {
-                selected: app.pane_row(PaneId::InvestBids),
+                selected: Some(app.pane_row(PaneId::InvestBids)),
                 focused: true,
                 viewport: Some(app.bids_pane.viewport()),
             },

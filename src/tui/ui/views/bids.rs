@@ -130,12 +130,11 @@ pub fn draw_bids_pane(
     hits: &PaneHits<'_>,
 ) {
     let section = input.section;
-    let selected = input.selected;
     let [header, body] = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]).areas(area);
     draw_bid_section_header(frame, header, section, hits);
     let focused = input.focused;
     let focused_list = || PlainList {
-        selected,
+        selected: Some(input.selected),
         focused,
         viewport: Some(input.viewport),
     };
@@ -209,7 +208,7 @@ pub fn draw_bids_pane(
                 applications,
                 app,
                 &PlainList {
-                    selected,
+                    selected: None,
                     focused: false,
                     viewport: None,
                 },
@@ -254,13 +253,16 @@ mod bids_render_tests {
     use super::super::draw_bids;
     use crate::tui::app::App;
     use crate::tui::bids::{Application, Instrument, InvestorType};
+    use crate::tui::event::AppEvent;
     use crate::tui::notes::Pad;
     use crate::tui::settings::Settings;
     use crate::tui::workspace::PaneId;
+    use crossterm::event::KeyCode;
     use kiteconnect::KiteConnect;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
     use tokio::sync::mpsc;
+    use tokio::time::Instant;
 
     fn app() -> App {
         let client = KiteConnect::builder("test-key")
@@ -296,6 +298,37 @@ mod bids_render_tests {
             .iter()
             .map(ratatui::buffer::Cell::symbol)
             .collect()
+    }
+
+    #[test]
+    fn only_the_ipo_table_with_the_focus_has_a_selected_row() {
+        let mut app = app();
+        app.bids.ipo = Some(
+            ["ONE", "TWO"]
+                .map(|symbol| Instrument {
+                    symbol: symbol.into(),
+                    ..Default::default()
+                })
+                .to_vec(),
+        );
+        app.bids.applications = Some(
+            ["THREE", "FOUR"]
+                .map(|symbol| Application {
+                    symbol: symbol.into(),
+                    ..Default::default()
+                })
+                .to_vec(),
+        );
+        app.on_event(AppEvent::Key(KeyCode::Down.into(), Instant::now()));
+        let screen = rendered(&app);
+        assert!(screen.contains("THREE"), "both tables are drawn: {screen}");
+        assert_eq!(screen.matches('▶').count(), 1, "{screen}");
+        assert!(screen.contains("▶ TWO"), "{screen}");
+
+        app.bids_pane.focus_applications();
+        let screen = rendered(&app);
+        assert_eq!(screen.matches('▶').count(), 1, "{screen}");
+        assert!(screen.contains("▶ THREE"), "{screen}");
     }
 
     #[test]

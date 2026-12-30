@@ -259,14 +259,17 @@ pub(in crate::tui::app) fn tick_event_epoch(tick: &Tick) -> Option<u64> {
     event_time.map(u64::from)
 }
 
-/// Whether a price made at `event` counts for the exchange's candles. Without that
-/// time it counts as made now, which must be a weekday: Kite sends the last price
-/// again to every new subscriber, also at a weekend without a session.
-pub(in crate::tui::app) fn tick_in_session(exchange: &str, event: Option<u64>, now: u64) -> bool {
-    match event {
-        Some(event) => format::exchange_hours_contain(exchange, event),
-        None => format::exchange_session_open(exchange, now),
-    }
+/// Whether a price without a time was made in a session. It counts as made `now`.
+/// At a weekend something must have traded that day, `last_trade` on the exchange,
+/// as Kite sends the last price again to every new subscriber.
+pub(in crate::tui::app) fn in_session_now(
+    exchange: &str,
+    now: u64,
+    last_trade: Option<u64>,
+) -> bool {
+    format::exchange_session_open(exchange, now)
+        || format::exchange_hours_contain(exchange, now)
+            && last_trade.is_some_and(|trade| format::date_ist(trade) == format::date_ist(now))
 }
 
 /// Intraday candles count from the exchange's open, as Kite's do: 60-minute
@@ -443,20 +446,22 @@ mod tests {
     }
 
     #[test]
-    fn a_price_without_a_time_counts_on_weekdays_only() {
-        use super::tick_in_session;
+    fn a_price_without_a_time_counts_at_a_weekend_once_the_exchange_trades() {
+        use super::in_session_now;
         const FRIDAY_1100: u64 = 1_783_661_400;
         const SATURDAY_1100: u64 = FRIDAY_1100 + 86_400;
         const EVENING: u64 = 9 * 3_600;
 
-        assert!(tick_in_session("NSE", None, FRIDAY_1100));
-        assert!(!tick_in_session("NSE", None, SATURDAY_1100));
-        assert!(tick_in_session("NSE", Some(SATURDAY_1100), SATURDAY_1100));
-        assert!(!tick_in_session(
-            "NSE",
-            Some(SATURDAY_1100 + EVENING),
-            SATURDAY_1100
-        ));
-        assert!(!tick_in_session("NSE", None, FRIDAY_1100 + EVENING));
+        for (now, last_trade, open) in [
+            (FRIDAY_1100, None, true),
+            (FRIDAY_1100 + EVENING, None, false),
+            (SATURDAY_1100, None, false),
+            (SATURDAY_1100, Some(FRIDAY_1100), false),
+            (SATURDAY_1100, Some(SATURDAY_1100 - 60), true),
+            (SATURDAY_1100 + EVENING, Some(SATURDAY_1100), false),
+            (SATURDAY_1100 + 86_400, Some(SATURDAY_1100), false),
+        ] {
+            assert_eq!(in_session_now("NSE", now, last_trade), open, "{now} {last_trade:?}");
+        }
     }
 }

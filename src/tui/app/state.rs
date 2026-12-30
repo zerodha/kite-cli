@@ -76,6 +76,7 @@ impl App {
             started_at: Instant::now(),
             ticks: HashMap::new(),
             stale_ltps: HashSet::new(),
+            weekend_trades: HashMap::new(),
             ticker_lost_at: None,
             polled_at: HashMap::new(),
             flash: HashMap::new(),

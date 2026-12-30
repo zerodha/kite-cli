@@ -2,10 +2,11 @@
 
 use crate::instruments::{Instrument, InstrumentStore};
 use crate::tui::alerts::{AtoBasketDraft, DraftKey, validate_item};
+use crate::util::read_json_file;
 use anyhow::{Context, Result, bail};
 use kiteconnect::{Alert, BasketOrderParams, Quote, ticker::Tick};
 use serde::Deserialize;
-use serde_json::Value;
+use std::path::Path;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -61,33 +62,44 @@ impl OrderInput {
             &text(self.trigger_price),
             instrument.lot_size,
             instrument.tick_size,
-            instrument.freeze_quantity,
+            // The instrument list has 0 where there is no limit.
+            instrument.freeze_quantity.filter(|freeze| *freeze > 0),
         )
         .map_err(|issue| anyhow::Error::msg(issue.message))
     }
 }
 
-/// Adds the orders in a JSON array to `draft`.
+/// Adds the orders of `--order` or `--orders-file` to `draft`.
 ///
 /// # Errors
 /// Returns which order Kite would not take, and why.
 pub(super) fn add(
     draft: &mut AtoBasketDraft,
-    orders: Value,
+    inline: &[String],
+    file: Option<&Path>,
     store: &InstrumentStore,
 ) -> Result<()> {
-    let orders: Vec<Value> = serde_json::from_value(orders)?;
+    // Read straight into the fields: a JSON value would drop one of two equal keys.
+    let orders: Vec<OrderInput> = match file {
+        Some(path) => read_json_file(path)?,
+        None => inline
+            .iter()
+            .enumerate()
+            .map(|(index, order)| {
+                serde_json::from_str(order).with_context(|| format!("order {}", index + 1))
+            })
+            .collect::<Result<_>>()?,
+    };
     if orders.is_empty() {
         bail!("an ATO alert needs at least one order");
     }
-    for (index, order) in orders.into_iter().enumerate() {
+    for (index, order) in orders.iter().enumerate() {
         add_one(draft, order, store).with_context(|| format!("order {}", index + 1))?;
     }
     Ok(())
 }
 
-fn add_one(draft: &mut AtoBasketDraft, order: Value, store: &InstrumentStore) -> Result<()> {
-    let order: OrderInput = serde_json::from_value(order)?;
+fn add_one(draft: &mut AtoBasketDraft, order: &OrderInput, store: &InstrumentStore) -> Result<()> {
     let requested = format!("{}:{}", order.exchange, order.tradingsymbol);
     let instrument = super::find_instrument(store, &requested)?;
     let params = order.validated(instrument)?;

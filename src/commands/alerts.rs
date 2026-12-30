@@ -2,13 +2,13 @@ use super::{alert_orders, send_unless_dry_run};
 use crate::app::output::Output;
 use crate::app::render;
 use crate::app::runtime::Runtime;
-use crate::cli::{AlertWriteArgs, AlertsCommands, JsonArrayInput};
+use crate::cli::{AlertWriteArgs, AlertsCommands};
 use crate::instruments::InstrumentStore;
 use crate::tui::alerts::{
     AtoBasketDraft, AtoReview, Attribute, Operator, ato_ineligible_reason, lhs_matches,
     validate_level,
 };
-use crate::util::{read_json_array, wire_value};
+use crate::util::wire_value;
 use anyhow::{Context, Result, bail};
 use kiteconnect::{Alert, AlertParams, AlertRhsType, AlertStatus, AlertType, Request};
 use std::collections::HashMap;
@@ -170,20 +170,17 @@ async fn prepare(
         _ => AtoBasketDraft::new(),
     };
     if has_orders {
-        let orders = read_json_array(&JsonArrayInput {
-            file: args.orders_file.clone(),
-            input_json: None,
-            order: args.order.clone(),
-        })?;
         while draft.remove(0).is_some() {}
-        alert_orders::add(&mut draft, orders, instruments(rt, &mut store).await?)?;
+        let store = instruments(rt, &mut store).await?;
+        alert_orders::add(&mut draft, &args.order, args.orders_file.as_deref(), store)?;
     }
     let removes = draft
         .removed()
         .into_iter()
         .map(|item| {
-            let order = item.full_summary().unwrap_or_default();
-            format!("{} {order}", item.label()).trim_end().to_string()
+            let order = item.full_summary();
+            let order = order.as_deref().unwrap_or("(Kite sent no full details)");
+            format!("{} {order}", item.label())
         })
         .collect();
     params.alert_type = AlertType::Ato;
@@ -257,7 +254,15 @@ async fn check_ato_condition(
     let quote = quotes
         .get(&key)
         .with_context(|| format!("Kite sent no quote for {key} to check the condition"))?;
-    check(attribute.current_value(&alert_orders::tick(quote)))
+    let current = attribute
+        .current_value(&alert_orders::tick(quote))
+        .with_context(|| {
+            format!(
+                "Kite has no {} for {key} now, so the condition cannot be checked",
+                attribute.label()
+            )
+        })?;
+    check(Some(current))
 }
 
 /// The name and condition of an alert, with the fields `args` leaves out from `current`.

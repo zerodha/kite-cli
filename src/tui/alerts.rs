@@ -464,6 +464,15 @@ impl DraftItem {
             return "Kept as saved".to_string();
         };
         let decimals = crate::tui::format::price_decimals(&self.exchange);
+        // A review shows the price that is sent, also when it has more decimals.
+        let shown = |price: f64| {
+            let text = format!("{price:.decimals$}");
+            if text.parse() == Ok(price) {
+                text
+            } else {
+                price.to_string()
+            }
+        };
         let mut parts = vec![
             params.transaction_type.clone(),
             params.quantity.to_string(),
@@ -471,10 +480,10 @@ impl DraftItem {
             params.order_type.clone(),
         ];
         if params.order_type != "MARKET" && params.price > 0.0 {
-            parts.push(format!("{:.decimals$}", params.price));
+            parts.push(shown(params.price));
         }
         if params.trigger_price > 0.0 {
-            parts.push(format!("trigger {:.decimals$}", params.trigger_price));
+            parts.push(format!("trigger {}", shown(params.trigger_price)));
         }
         if params.validity == "TTL" {
             parts.push(format!("TTL {}", params.validity_ttl));

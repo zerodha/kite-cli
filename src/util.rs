@@ -534,7 +534,7 @@ pub fn save_json_atomic<T: serde::Serialize>(path: &Path, value: &T) -> Result<(
     .map_err(|err| err.to_string())
 }
 
-fn read_json_file(path: &Path) -> Result<Value> {
+pub(crate) fn read_json_file<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let raw = fs::read_to_string(path)
         .with_context(|| format!("failed to read JSON file {}", path.display()))?;
     // Windows PowerShell and Notepad can start a UTF-8 file with a byte order mark.

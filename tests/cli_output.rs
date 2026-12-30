@@ -2132,6 +2132,70 @@ fn an_alert_with_orders_shows_them_and_is_sent_only_when_it_would_wait() {
 }
 
 #[test]
+fn an_alert_with_orders_is_not_sent_when_its_condition_cannot_be_checked() {
+    let setup = Setup::new();
+    cache_alert_instruments(&setup);
+    let mut quote: Value = serde_json::from_str(&fixture("quote.json")).unwrap();
+    let mut index = quote["data"]["NSE:INFY"].take();
+    let fields = index.as_object_mut().unwrap();
+    for field in ["volume", "oi", "average_price"] {
+        fields.remove(field);
+    }
+    index["ohlc"]["open"] = json!(0);
+    index["last_quantity"] = json!(5_000_000_000_i64);
+    let quote = setup.server.mock(|when, then| {
+        when.method(GET).path("/quote");
+        then.status(200)
+            .json_body(json!({"status": "success", "data": {"NSE:NIFTY 50": index}}));
+    });
+    let write = setup.server.mock(|when, then| {
+        when.method(POST).path("/alerts");
+        then.status(200).body(fixture("alerts_create.json"));
+    });
+    let attributes = [
+        "VolumeTraded",
+        "OpenInterest",
+        "AverageTradePrice",
+        "IntraDayChangePercent",
+        "LastTradedQuantity",
+    ];
+    for attribute in attributes {
+        let mut args = ATO_CREATE.to_vec();
+        args[5] = "NSE:NIFTY 50";
+        args.extend(["--attribute", attribute, "--confirm"]);
+        let sent = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+        let error = setup.normalized(&sent.stderr);
+        assert!(!sent.status.success(), "{attribute}");
+        assert!(error.contains("cannot be checked"), "{attribute}: {error}");
+    }
+    quote.assert_calls(attributes.len());
+    write.assert_calls(0);
+}
+
+#[test]
+fn a_dry_run_shows_the_price_and_quantity_that_are_sent() {
+    let setup = Setup::new();
+    cache_alert_instruments(&setup);
+    // The instrument list has 0 where there is no freeze quantity.
+    let path = setup.cache_path().with_file_name("instruments.json");
+    let mut instruments: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for instrument in instruments.as_array_mut().unwrap() {
+        instrument["freeze_quantity"] = json!(0);
+    }
+    fs::write(&path, instruments.to_string()).unwrap();
+    let order = INFY_ORDER.replace("1395.05", "1395.0500004");
+    let mut args = ATO_CREATE;
+    args[11] = &order;
+    let value = dry_run(&setup, &args);
+    assert_eq!(
+        value["arms"]["orders"],
+        json!(["NSE:INFY BUY 2 CNC LIMIT 1395.0500004 DAY"])
+    );
+    let sent = &form_basket(&value)["items"][0]["params"];
+    assert_eq!(sent["price"], 1_395.050_000_4);
+}
+
+#[test]
 fn an_ato_alert_keeps_its_orders_unless_new_ones_replace_them() {
     let gold = "NSE:GOLDBEES BUY 10000 CNC LIMIT 72.22 DAY";
     let infy = "NSE:INFY BUY 2 CNC LIMIT 1395.05 DAY";
@@ -2168,6 +2232,20 @@ fn an_ato_alert_keeps_its_orders_unless_new_ones_replace_them() {
         let text = String::from_utf8_lossy(&human.stdout).into_owned();
         assert!(text.contains(gold) && text.contains(infy), "{text}");
     }
+}
+
+#[test]
+fn a_saved_order_without_its_details_is_named_when_it_is_replaced() {
+    let setup = Setup::new();
+    cache_alert_instruments(&setup);
+    let mut alert = stored_ato();
+    alert["basket"]["items"][0]["params"] = json!({"transaction_type": "BUY"});
+    mock_stored_alert(&setup, &alert);
+    let args = ["alerts", "modify", ALERT_UUID, "--order", INFY_ORDER];
+    assert_eq!(
+        dry_run(&setup, &args)["removes"],
+        json!(["NSE:GOLDBEES (Kite sent no full details)"])
+    );
 }
 
 #[test]
@@ -2228,6 +2306,10 @@ fn alert_orders_that_kite_would_refuse_or_change_are_not_sent() {
         (order("validity_ttl", json!(5)), "needs validity TTL"),
         (order("validity", json!("TTL")), "TTL must be 1 to 180"),
         ("[]".to_string(), "order 2"),
+        (
+            INFY_ORDER.replace("\"BUY\"", "\"BUY\",\"transaction_type\":\"SELL\""),
+            "duplicate field `transaction_type`",
+        ),
     ] {
         let error = refused(&[&ATO_CREATE[..], &["--order", &order]].concat());
         assert!(

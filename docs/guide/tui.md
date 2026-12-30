@@ -421,7 +421,7 @@ Press `:` to open the command palette. Press `Tab` to autocomplete, `Enter` to e
 
 | Input | Action |
 | --- | --- |
-| `buy SYMBOL [QTY] [@PRICE]`, `b …` | Open a `BUY` order ticket pre-filled with the given symbol, quantity, and limit price |
+| `buy SYMBOL [QTY] [@PRICE]`, `b …` | Open a `BUY` order ticket pre-filled with the given symbol, quantity, and limit price. Your watchlist stays as it is |
 | `sell SYMBOL [QTY] [@PRICE]`, `s …` | Open a `SELL` order ticket |
 | `alert SYMBOL` | Open the price-alert form for `SYMBOL` |
 | `alert` | Pick an instrument first, then open the price-alert form |

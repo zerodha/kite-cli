@@ -1,10 +1,13 @@
-use super::send_unless_dry_run;
+use super::{alert_orders, send_unless_dry_run};
 use crate::app::output::Output;
 use crate::app::render;
 use crate::app::runtime::Runtime;
 use crate::cli::{AlertWriteArgs, AlertsCommands};
 use crate::instruments::InstrumentStore;
-use crate::tui::alerts::AtoReview;
+use crate::tui::alerts::{
+    AtoBasketDraft, AtoReview, Attribute, Operator, ato_ineligible_reason, lhs_matches,
+    validate_level,
+};
 use crate::util::wire_value;
 use anyhow::{Context, Result, bail};
 use kiteconnect::{Alert, AlertParams, AlertRhsType, AlertStatus, AlertType, Request};
@@ -31,29 +34,32 @@ pub async fn handle(rt: &Runtime, command: AlertsCommands) -> Result<Output> {
             }));
         }
         AlertsCommands::Create(args) => {
-            let params = params(rt, &args, None).await?;
-            return send_unless_dry_run(
+            let write = prepare(rt, &args, None).await?;
+            let output = send_unless_dry_run(
                 rt,
                 &args.confirm,
-                |api| api.create_alert(params.clone()),
+                |api| api.create_alert(write.params.clone()),
                 "create the alert",
                 "Alert submitted",
             )
-            .await;
+            .await?;
+            return Ok(write.reviewed(output, args.confirm.is_dry_run()));
         }
         AlertsCommands::Modify { uuid, write } => {
             let current = rt
                 .with_session(|api| api.alert(&uuid).into_future())
                 .await?;
-            let params = params(rt, &write, Some(&current)).await?;
-            return send_unless_dry_run(
+            let confirm = &write.confirm;
+            let write = prepare(rt, &write, Some(&current)).await?;
+            let output = send_unless_dry_run(
                 rt,
-                &write.confirm,
-                |api| api.modify_alert(&uuid, params.clone()),
+                confirm,
+                |api| api.modify_alert(&uuid, write.params.clone()),
                 "modify the alert",
                 "Alert modification submitted",
             )
-            .await;
+            .await?;
+            return Ok(write.reviewed(output, confirm.is_dry_run()));
         }
         AlertsCommands::Delete { uuid, confirm } => {
             let request =
@@ -113,17 +119,159 @@ fn validate_current(alert: &Alert) -> Result<()> {
     Ok(())
 }
 
-async fn params(
+/// A create or modify request, and what a dry run shows of its orders.
+struct AlertWrite {
+    params: AlertParams,
+    ato: Option<AtoWrite>,
+}
+
+struct AtoWrite {
+    review: AtoReview,
+    /// Saved orders that this write takes out of the alert.
+    removes: Vec<String>,
+}
+
+impl AlertWrite {
+    fn reviewed(&self, mut output: Output, dry_run: bool) -> Output {
+        if let (true, Some(ato), Output::View(value, _)) = (dry_run, &self.ato, &mut output) {
+            // The orders of a disabled alert are saved, but nothing can place them.
+            let key = if self.params.status == Some(AlertStatus::Enabled) {
+                "arms"
+            } else {
+                "saves"
+            };
+            value[key] = serde_json::json!(ato.review);
+            if !ato.removes.is_empty() {
+                value["removes"] = serde_json::json!(ato.removes);
+            }
+        }
+        output
+    }
+}
+
+async fn prepare(
     rt: &Runtime,
     args: &AlertWriteArgs,
     current: Option<&Alert>,
-) -> Result<AlertParams> {
+) -> Result<AlertWrite> {
     if let Some(alert) = current {
         validate_current(alert)?;
-        if alert.alert_type != AlertType::Simple {
-            bail!("use the TUI to edit ATO basket alerts");
-        }
     }
+    let mut store = None;
+    let mut params = condition(rt, &mut store, args, current).await?;
+    let has_orders = !args.order.is_empty() || args.orders_file.is_some();
+    let was_ato = current.is_some_and(|alert| alert.alert_type == AlertType::Ato);
+    if !has_orders && !was_ato {
+        return Ok(AlertWrite { params, ato: None });
+    }
+
+    let mut draft = match current {
+        Some(alert) if was_ato => alert_orders::saved(alert)?,
+        _ => AtoBasketDraft::new(),
+    };
+    if has_orders {
+        while draft.remove(0).is_some() {}
+        let store = instruments(rt, &mut store).await?;
+        alert_orders::add(&mut draft, &args.order, args.orders_file.as_deref(), store)?;
+    }
+    let removes = draft
+        .removed()
+        .into_iter()
+        .map(|item| {
+            let order = item.full_summary();
+            let order = order.as_deref().unwrap_or("(Kite sent no full details)");
+            format!("{} {order}", item.label())
+        })
+        .collect();
+    params.alert_type = AlertType::Ato;
+    params.basket = draft.write(!was_ato);
+    params.status.get_or_insert(AlertStatus::Enabled);
+    check_ato_condition(rt, &mut store, &params, args.confirm.is_dry_run()).await?;
+    let review = AtoReview::of(
+        &params.lhs_exchange,
+        &params.lhs_tradingsymbol,
+        &format!(
+            "{} {} {}",
+            Attribute::label_for_wire(&params.lhs_attribute),
+            params.operator,
+            params.rhs_constant
+        ),
+        &draft,
+    )
+    .map_err(anyhow::Error::msg)?;
+    Ok(AlertWrite {
+        params,
+        ato: Some(AtoWrite { review, removes }),
+    })
+}
+
+/// Refuses a condition that cannot place orders, or that would place them at once.
+async fn check_ato_condition(
+    rt: &Runtime,
+    store: &mut Option<InstrumentStore>,
+    params: &AlertParams,
+    dry_run: bool,
+) -> Result<()> {
+    if params.rhs_type != AlertRhsType::Constant {
+        bail!("an ATO alert compares with a constant; pass --value");
+    }
+    let (exchange, symbol) = (&params.lhs_exchange, &params.lhs_tradingsymbol);
+    if let Some(reason) = ato_ineligible_reason(exchange, symbol) {
+        bail!(reason);
+    }
+    let attribute = Attribute::from_wire(&params.lhs_attribute)
+        .with_context(|| format!("unsupported alert attribute: {}", params.lhs_attribute))?;
+    let operator =
+        Operator::from_wire(&params.operator.to_string()).context("unsupported alert operator")?;
+    let check = |current| {
+        validate_level(attribute, operator, params.rhs_constant, current, exchange)
+            .map_err(anyhow::Error::msg)
+    };
+    check(None)?;
+    if dry_run || params.status != Some(AlertStatus::Enabled) {
+        return Ok(());
+    }
+    // Quotes know an index by its exchange, not by `INDICES`.
+    let key = instruments(rt, store)
+        .await?
+        .by_exact_symbol(symbol)
+        .into_iter()
+        .find(|found| {
+            lhs_matches(
+                exchange,
+                symbol,
+                &found.exchange,
+                &found.segment,
+                &found.tradingsymbol,
+            )
+        })
+        .with_context(|| format!("instrument not found: {exchange}:{symbol}"))?
+        .label();
+    let quotes = rt
+        .with_session(|api| api.quote(&[&key]).into_future())
+        .await
+        .context("cannot check the condition against the current price")?;
+    let quote = quotes
+        .get(&key)
+        .with_context(|| format!("Kite sent no quote for {key} to check the condition"))?;
+    let current = attribute
+        .current_value(&alert_orders::tick(quote))
+        .with_context(|| {
+            format!(
+                "Kite has no {} for {key} now, so the condition cannot be checked",
+                attribute.label()
+            )
+        })?;
+    check(Some(current))
+}
+
+/// The name and condition of an alert, with the fields `args` leaves out from `current`.
+async fn condition(
+    rt: &Runtime,
+    store: &mut Option<InstrumentStore>,
+    args: &AlertWriteArgs,
+    current: Option<&Alert>,
+) -> Result<AlertParams> {
     let name = args
         .name
         .as_deref()
@@ -132,9 +280,8 @@ async fn params(
     if name.trim().is_empty() || name.chars().count() > 100 {
         bail!("alert name must contain 1 to 100 characters");
     }
-    let mut store = None;
     let (exchange, symbol) = if let Some(lhs) = &args.lhs {
-        resolve_instrument(rt, &mut store, lhs).await?
+        resolve_instrument(rt, store, lhs).await?
     } else {
         let alert = current.context("--lhs is required")?;
         (alert.lhs_exchange.clone(), alert.lhs_tradingsymbol.clone())
@@ -163,7 +310,7 @@ async fn params(
         return Ok(params.rhs_constant(value));
     }
     if let Some(rhs) = &args.rhs {
-        let (exchange, symbol) = resolve_instrument(rt, &mut store, rhs).await?;
+        let (exchange, symbol) = resolve_instrument(rt, store, rhs).await?;
         return Ok(params.rhs_instrument(
             exchange,
             symbol,
@@ -205,21 +352,27 @@ fn stored(value: Option<&str>) -> Option<&str> {
 }
 
 /// Loads the instrument master on demand and shares the store between lookups.
+async fn instruments<'a>(
+    rt: &Runtime,
+    store: &'a mut Option<InstrumentStore>,
+) -> Result<&'a InstrumentStore> {
+    if store.is_none() {
+        *store = Some(
+            crate::instruments::load(&rt.app_uuid()?)
+                .await
+                .map_err(anyhow::Error::msg)?,
+        );
+    }
+    store.as_ref().context("instruments are not loaded")
+}
+
 async fn resolve_instrument(
     rt: &Runtime,
     store: &mut Option<InstrumentStore>,
     requested: &str,
 ) -> Result<(String, String)> {
     super::split_instrument(requested)?;
-    let store = match store {
-        Some(store) => store,
-        None => store.insert(
-            crate::instruments::load(&rt.app_uuid()?)
-                .await
-                .map_err(anyhow::Error::msg)?,
-        ),
-    };
-    let instrument = super::find_instrument(store, requested)?;
+    let instrument = super::find_instrument(instruments(rt, store).await?, requested)?;
     let exchange = if instrument.is_index() {
         "INDICES"
     } else {

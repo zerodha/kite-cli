@@ -1,6 +1,6 @@
 pub use crate::alert_attributes::Attribute;
 use crate::tui::app::AtoItemFocus;
-use crate::tui::data::{Alert, FetchedBasketItem, alert_condition, alert_label};
+use crate::tui::data::{Alert, FetchedBasketItem, alert_condition};
 use crate::tui::form::FormIssue;
 use kiteconnect::{
     AlertParams, AlertStatus, BasketCreate, BasketGtt, BasketItemParams, BasketModify,
@@ -105,7 +105,7 @@ pub fn validate_level(
     }
 }
 
-/// What enabling an ATO alert arms, for a check before it is sent.
+/// What an ATO alert places when it triggers, for a check before it is sent.
 #[derive(Debug, serde::Serialize)]
 pub struct AtoReview {
     pub condition: String,
@@ -122,16 +122,33 @@ impl AtoReview {
             .as_ref()
             .filter(|basket| !basket.items.is_empty())
             .ok_or("ATO basket is unavailable; review it on Kite before enabling")?;
-        let orders = AtoBasketDraft::from_fetched(&basket.items)
+        Self::of(
+            &alert.lhs_exchange,
+            &alert.lhs_tradingsymbol,
+            &alert_condition(alert),
+            &AtoBasketDraft::from_fetched(&basket.items),
+        )
+    }
+
+    /// # Errors
+    /// Returns an error if an order lacks something it needs.
+    pub fn of(
+        exchange: &str,
+        tradingsymbol: &str,
+        condition: &str,
+        draft: &AtoBasketDraft,
+    ) -> Result<Self, &'static str> {
+        let orders = draft
             .items()
             .iter()
             .map(|item| Some(format!("{} {}", item.label(), item.full_summary()?)))
             .collect::<Option<_>>()
-            .ok_or(
-                "Kite sent an ATO order without its details; review it on Kite before enabling",
-            )?;
+            .ok_or("Kite sent an ATO order without its details; review the alert on Kite")?;
         Ok(Self {
-            condition: format!("{} {}", alert_label(alert), alert_condition(alert)),
+            condition: format!(
+                "{} {condition}",
+                crate::tui::format::instrument_label(exchange, tradingsymbol)
+            ),
             orders,
         })
     }
@@ -447,6 +464,15 @@ impl DraftItem {
             return "Kept as saved".to_string();
         };
         let decimals = crate::tui::format::price_decimals(&self.exchange);
+        // A review shows the price that is sent, also when it has more decimals.
+        let shown = |price: f64| {
+            let text = format!("{price:.decimals$}");
+            if text.parse() == Ok(price) {
+                text
+            } else {
+                price.to_string()
+            }
+        };
         let mut parts = vec![
             params.transaction_type.clone(),
             params.quantity.to_string(),
@@ -454,10 +480,10 @@ impl DraftItem {
             params.order_type.clone(),
         ];
         if params.order_type != "MARKET" && params.price > 0.0 {
-            parts.push(format!("{:.decimals$}", params.price));
+            parts.push(shown(params.price));
         }
         if params.trigger_price > 0.0 {
-            parts.push(format!("trigger {:.decimals$}", params.trigger_price));
+            parts.push(format!("trigger {}", shown(params.trigger_price)));
         }
         if params.validity == "TTL" {
             parts.push(format!("TTL {}", params.validity_ttl));

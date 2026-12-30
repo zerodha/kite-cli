@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Install `kite` on macOS and Linux with Homebrew: `brew install zerodha/tap/kite`.
+- `kite alerts create` and `kite alerts modify` take orders with `--order` or `--orders-file`, for an alert that places them when it triggers (ATO). The dry run shows the condition and every order. A confirmed write is refused when the condition is already true. Only the TUI could do this.
 
 ### Changed
 

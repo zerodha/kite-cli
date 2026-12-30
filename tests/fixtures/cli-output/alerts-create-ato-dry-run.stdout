@@ -1,0 +1,15 @@
+DRY RUN  nothing was sent to Kite
+
+POST /alerts
+basket             {"name":"alerts-basket","type":"alert","tags":[],"items":[{"type":"insert","exchange":"NSE","tradingsymbol":"INFY","weight":1,"params":{"variety":"regular","transaction_type":"BUY","product":"CNC","order_type":"LIMIT","validity":"DAY","validity_ttl":0,"quantity":2,"disclosed_quantity":0,"price":1395.05,"trigger_price":0.0,"squareoff":0.0,"stoploss":0.0,"trailing_stoploss":0.0,"gtt":{"target":0.0,"stoploss":0.0},"tags":[]}}]}
+lhs_attribute      LastTradedPrice
+lhs_exchange       NSE
+lhs_tradingsymbol  INFY
+name               Buy the dip
+operator           <=
+rhs_constant       1400
+rhs_type           constant
+status             enabled
+type               ato
+condition          NSE:INFY Last price <= 1400
+order 1            NSE:INFY BUY 2 CNC LIMIT 1395.05 DAY

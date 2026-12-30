@@ -534,7 +534,7 @@ pub fn save_json_atomic<T: serde::Serialize>(path: &Path, value: &T) -> Result<(
     .map_err(|err| err.to_string())
 }
 
-fn read_json_file(path: &Path) -> Result<Value> {
+pub(crate) fn read_json_file<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let raw = fs::read_to_string(path)
         .with_context(|| format!("failed to read JSON file {}", path.display()))?;
     // Windows PowerShell and Notepad can start a UTF-8 file with a byte order mark.
@@ -966,7 +966,7 @@ mod tests {
     fn a_json_file_can_start_with_a_byte_order_mark() {
         let path = std::env::temp_dir().join(format!("kite-bom-{}.json", std::process::id()));
         std::fs::write(&path, "\u{feff}[{\"quantity\":1}]").unwrap();
-        let value = super::read_json_file(&path);
+        let value = super::read_json_file::<serde_json::Value>(&path);
         std::fs::remove_file(&path).unwrap();
         assert_eq!(value.unwrap(), serde_json::json!([{"quantity": 1}]));
     }

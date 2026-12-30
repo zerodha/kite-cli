@@ -286,13 +286,15 @@ mod tests {
         open_and_review, open_ticket_state, position, render, sample_order, screen,
         set_non_default_fields, test_app,
     };
-    use super::super::super::{App, ExecItem, Modal, PRODUCTS, Side, segment_class};
+    use super::super::super::{App, ExecItem, Modal, ORDER_TYPES, PRODUCTS, Side, segment_class};
     use crate::instruments::{OptionLeg, OptionRow};
     use crate::tui::data::{DataEvent, Order};
+    use crate::tui::form::ControlIntent;
     use crate::tui::instruments::{InstrumentStore, OptionChain};
     use crate::tui::marketwatch::{State as WatchState, WatchItem};
     use crate::tui::ticket::{
-        ModifyTarget, SeenOrder, TicketField, TicketState, build_confirm, wire_form,
+        GttSeed, ModifyTarget, SeenOrder, TicketField, TicketState, build_confirm,
+        ticket_varieties, wire_form,
     };
     use crate::tui::workspace::PaneId;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -344,6 +346,53 @@ mod tests {
         assert!(state.autoslice);
         assert_eq!(state.order_type, OrderType::Market);
         assert_eq!(state.validity, 1);
+    }
+
+    #[tokio::test]
+    async fn a_sent_cover_order_leaves_the_next_ticket_as_it_was() {
+        let mut app = listed_app();
+        app.open_ticket(Side::Buy, "NSE".to_string(), "INFY".to_string(), 1, 0, None);
+        edit_ticket(&mut app, |state| {
+            state.product = PRODUCTS.iter().position(|p| *p == "CNC").unwrap();
+            state.validity = 1;
+            state.autoslice = true;
+            state.order_type = OrderType::Market;
+            let co = ticket_varieties("NSE")
+                .iter()
+                .position(|variety| *variety == "co")
+                .unwrap();
+            let seed = GttSeed {
+                ltp: None,
+                percent: 0.0,
+            };
+            state.select(TicketField::Variety, ControlIntent::Option(co), seed);
+            assert_eq!(PRODUCTS[state.product], "MIS");
+            let limit = ORDER_TYPES
+                .iter()
+                .position(|kind| *kind == OrderType::Limit)
+                .unwrap();
+            state.select(TicketField::OrderType, ControlIntent::Option(limit), seed);
+            state.price = "1500.00".to_string();
+            state.trigger = "1490.00".to_string();
+        });
+        app.on_key(char_key_code(KeyCode::Enter));
+        render(&app, W, H);
+        app.on_key(char_key_code(KeyCode::Char('y')));
+        assert!(app.pending_action, "the cover order was not sent");
+        app.pending_action = false;
+
+        app.open_ticket(Side::Buy, "NSE".to_string(), "TCS".to_string(), 2, 0, None);
+        let Some(Modal::Ticket(state)) = app.modals.last() else {
+            panic!("expected a ticket modal");
+        };
+        assert_eq!(PRODUCTS[state.product], "CNC");
+        assert_eq!(state.validity, 1);
+        assert!(state.autoslice);
+        assert_eq!(
+            state.order_type,
+            OrderType::Limit,
+            "a type picked in the cover order is kept"
+        );
     }
 
     fn fno_app(remember: bool) -> App {

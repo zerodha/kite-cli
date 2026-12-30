@@ -25,6 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The TUI funds and order detail popups scroll when they are taller than the terminal, and order detail shows the whole history of an order. It showed the last six steps.
 - `buy SYMBOL` and `sell SYMBOL` in the TUI command palette no longer add the instrument to your Kite watchlist. They added it as soon as the ticket opened, and it stayed there when you cancelled.
 - A TUI ticket gets the live price of its instrument as soon as it opens, also when no pane shows that instrument.
+- A cover order sent from the TUI no longer changes what the next ticket starts with. That ticket started with `MIS`, `DAY` and autoslice off, so a delivery order could go out as intraday.
 - A number pasted into a TUI ticket or form replaces what is in the field. It went after it, so `10` pasted over the suggested quantity `1` became `110`, and `1520.50` was refused after a suggested price.
 - The installer picks the native build on Apple Silicon when the terminal runs under Rosetta. It picked the Intel build, and `kite upgrade` kept it. Run the installer again to switch at once.
 - TUI charts and price trails follow a trading session held on a Saturday or a Sunday, such as the Budget day session of 1 February 2026.

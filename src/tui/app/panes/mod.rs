@@ -138,6 +138,7 @@ impl App {
     fn text_view(&self, pane: PaneId) -> Option<&FormViewport> {
         match pane {
             PaneId::OverviewIndices => Some(&self.indices_view),
+            PaneId::OverviewMovers => Some(&self.movers_view),
             PaneId::PortfolioFunds => Some(&self.funds_view),
             _ => None,
         }

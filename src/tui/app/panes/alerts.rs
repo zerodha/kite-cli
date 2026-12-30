@@ -193,6 +193,11 @@ impl App {
     pub(in crate::tui::app) fn key_alerts(&mut self, key: KeyEvent) {
         match key.code {
             KeyCode::Esc => self.alert_history = None,
+            KeyCode::PageUp | KeyCode::PageDown => {
+                if let Some(history) = &self.alert_history {
+                    history.view.scroll_key(key.code);
+                }
+            }
 
             KeyCode::Char('R') => {
                 data::spawn_refresh_alerts(

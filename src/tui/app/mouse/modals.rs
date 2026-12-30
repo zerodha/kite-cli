@@ -1,5 +1,6 @@
 use super::super::{AlertFormStage, App, Modal, ui};
 use crate::tui::form::{ControlIntent, FormViewport};
+use crate::tui::workspace::PaneId;
 use crossterm::event::KeyCode;
 
 impl App {
@@ -34,6 +35,13 @@ impl App {
             ui::HitText::ModalBody => {
                 if let Some(viewport) = self.modal_viewport() {
                     viewport.scroll_by(delta);
+                }
+            }
+
+            ui::HitText::AlertHistory => {
+                self.focus_pane(PaneId::OrdersAlerts);
+                if let Some(history) = &self.alert_history {
+                    history.view.scroll_by(delta);
                 }
             }
         }
@@ -78,6 +86,8 @@ impl App {
             Modal::AtoItem(state) => Some(&state.viewport),
             Modal::OrderDetail(state) => Some(&state.viewport),
             Modal::Funds(view) => Some(view),
+            Modal::EventLog(state) => Some(&state.detail),
+            Modal::Notes(state) if state.editor.is_none() => Some(&state.detail),
             _ => None,
         }
     }

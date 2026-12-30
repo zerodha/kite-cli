@@ -408,11 +408,7 @@ impl App {
             if key.code == KeyCode::Esc {
                 return;
             }
-            if matches!(key.code, KeyCode::PageUp | KeyCode::PageDown) {
-                state
-                    .viewport
-                    .page(if key.code == KeyCode::PageUp { -1 } else { 1 });
-            }
+            state.viewport.scroll_key(key.code);
             self.modals.push(Modal::Alert(state));
             return;
         }
@@ -424,9 +420,7 @@ impl App {
                 KeyCode::Enter | KeyCode::Char('y') if self.confirms(key, &state.viewport) => {
                     self.send_alert_form(&mut state);
                 }
-                KeyCode::PageUp => state.viewport.page(-1),
-                KeyCode::PageDown => state.viewport.page(1),
-                _ => {}
+                code => state.viewport.scroll_key(code),
             }
             self.modals.push(Modal::Alert(state));
             return;

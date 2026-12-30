@@ -1,0 +1,28 @@
+name: Idea
+description: Suggest a change to kite
+labels: [enhancement]
+body:
+  - type: dropdown
+    id: where
+    attributes:
+      label: Which part of kite?
+      options:
+        - The TUI
+        - A command
+        - Signing in
+        - Install or upgrade
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: One idea per issue.
+    validations:
+      required: true
+  - type: textarea
+    id: gap
+    attributes:
+      label: What gets in your way today?
+    validations:
+      required: true

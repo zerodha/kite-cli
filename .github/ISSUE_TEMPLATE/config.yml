@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/zerodha/kite-cli/blob/main/SECURITY.md
+    about: Please report it privately, not in an issue.
+  - name: Get help with your Zerodha account
+    url: https://support.zerodha.com
+    about: For questions about your account, funds or a specific order.

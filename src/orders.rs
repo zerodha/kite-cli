@@ -223,6 +223,35 @@ fn check_least_disclosed(params: &OrderParams) -> Result<(), OrderIssue> {
     Ok(())
 }
 
+/// Kite takes these values and drops them: a LIMIT order with a trigger price
+/// goes to the market at once. A cover order's trigger is for its exit, so it
+/// belongs with any entry.
+fn check_unused(
+    variety: Variety,
+    order_type: OrderType,
+    params: &OrderParams,
+) -> Result<(), OrderIssue> {
+    let (field, rule) = if !needs_price(order_type) && positive(params.price) {
+        (
+            OrderField::Price,
+            "{field} applies only to LIMIT and SL orders",
+        )
+    } else if variety != Variety::Co && !is_stop(order_type) && positive(params.trigger_price) {
+        (
+            OrderField::Trigger,
+            "{field} applies only to SL, SL-M and cover orders",
+        )
+    } else if !needs_protection(order_type) && params.market_protection.is_some() {
+        (
+            OrderField::Protection,
+            "market protection applies only to MARKET and SL-M orders",
+        )
+    } else {
+        return Ok(());
+    };
+    Err(OrderIssue::new(field, rule))
+}
+
 /// # Errors
 /// Returns the first rule a new order breaks.
 pub fn check_place(variety: Variety, params: &OrderParams) -> Result<(), OrderIssue> {
@@ -278,6 +307,7 @@ pub fn check_place(variety: Variety, params: &OrderParams) -> Result<(), OrderIs
     if order_type == OrderType::Sl {
         check_stop_limit(params.transaction_type, params)?;
     }
+    check_unused(variety, order_type, params)?;
     if needs_protection(order_type)
         && params.market_protection.is_none()
         && !params
@@ -300,6 +330,14 @@ pub fn check_modify(
 ) -> Result<(), OrderIssue> {
     check_disclosed(existing.map(|order| order.exchange), params)?;
     let order_type = params.order_type;
+    if let Some(order_type) = order_type.or_else(|| existing.map(|order| order.order_type)) {
+        check_unused(variety, order_type, params)?;
+    } else if positive(params.price) && params.market_protection.is_some() {
+        return Err(OrderIssue::new(
+            OrderField::Protection,
+            "no order type takes both a price and market protection",
+        ));
+    }
     let broken = |value: Option<f64>, needed: fn(OrderType) -> bool| {
         let required = existing.is_some() && order_type.is_some_and(needed);
         let sent = value.is_some() && order_type.is_none_or(needed);
@@ -497,10 +535,8 @@ mod tests {
             (OrderType::Market, true),
             (OrderType::SlM, true),
         ] {
-            let params = limit_order(Exchange::Nse, 1000)
-                .order_type(order_type)
-                .trigger_price(1500.0)
-                .market_protection(-1.0);
+            let mut params = limit_order(Exchange::Nse, 1000).order_type(order_type);
+            params.trigger_price = is_stop(order_type).then_some(1500.0);
             assert_eq!(
                 check_place(Variety::Iceberg, &params)
                     .err()
@@ -610,6 +646,122 @@ mod tests {
                 "{side:?} trigger {trigger}"
             );
         }
+    }
+
+    #[test]
+    fn a_value_the_order_type_does_not_use_is_refused() {
+        let order = |order_type: OrderType| {
+            let mut params = limit_order(Exchange::Nse, 10);
+            params.order_type = Some(order_type);
+            params.transaction_type = Some(TransactionType::Buy);
+            params.price = needs_price(order_type).then_some(100.0);
+            params.trigger_price = is_stop(order_type).then_some(90.0);
+            params.market_protection = needs_protection(order_type).then_some(-1.0);
+            params
+        };
+        let refusal = |variety, params: &OrderParams| {
+            check_place(variety, params)
+                .map_err(|issue| (issue.field, issue.message("--flag")))
+                .err()
+        };
+        for order_type in [
+            OrderType::Limit,
+            OrderType::Market,
+            OrderType::Sl,
+            OrderType::SlM,
+        ] {
+            assert_eq!(refusal(Variety::Regular, &order(order_type)), None);
+
+            let mut priced = order(order_type);
+            priced.price = Some(100.0);
+            assert_eq!(
+                refusal(Variety::Regular, &priced),
+                (!needs_price(order_type)).then(|| (
+                    OrderField::Price,
+                    "--flag applies only to LIMIT and SL orders".to_string()
+                ))
+            );
+
+            let mut triggered = order(order_type);
+            triggered.trigger_price = Some(90.0);
+            assert_eq!(
+                refusal(Variety::Regular, &triggered),
+                (!is_stop(order_type)).then(|| (
+                    OrderField::Trigger,
+                    "--flag applies only to SL, SL-M and cover orders".to_string()
+                ))
+            );
+
+            let mut protected = order(order_type);
+            protected.market_protection = Some(10.0);
+            assert_eq!(
+                refusal(Variety::Regular, &protected),
+                (!needs_protection(order_type)).then(|| (
+                    OrderField::Protection,
+                    "market protection applies only to MARKET and SL-M orders".to_string()
+                ))
+            );
+        }
+
+        let mut zeroes = order(OrderType::Limit);
+        zeroes.trigger_price = Some(0.0);
+        assert_eq!(refusal(Variety::Regular, &zeroes), None);
+
+        // The exit of a cover order has a trigger, whatever its entry.
+        for order_type in [OrderType::Limit, OrderType::Market] {
+            let mut cover = order(order_type);
+            cover.trigger_price = Some(90.0);
+            assert_eq!(refusal(Variety::Co, &cover), None);
+        }
+    }
+
+    #[test]
+    fn a_modify_refuses_a_value_the_type_does_not_use_when_the_type_is_known() {
+        let mut params = OrderParams::new();
+        params.trigger_price = Some(90.0);
+        let open = |order_type| {
+            Some(Existing {
+                exchange: Exchange::Nse,
+                order_type,
+                transaction_type: TransactionType::Sell,
+            })
+        };
+        let field = |variety, params: &OrderParams, existing| {
+            check_modify(variety, params, existing)
+                .err()
+                .map(|issue| issue.field)
+        };
+        assert_eq!(field(Variety::Regular, &params, None), None);
+        assert_eq!(field(Variety::Regular, &params, open(OrderType::SlM)), None);
+        assert_eq!(
+            field(Variety::Regular, &params, open(OrderType::Limit)),
+            Some(OrderField::Trigger)
+        );
+        assert_eq!(field(Variety::Co, &params, open(OrderType::Limit)), None);
+
+        // No type takes both, so the open order need not be known.
+        let mut both = OrderParams::new();
+        both.price = Some(100.0);
+        assert_eq!(field(Variety::Regular, &both, None), None);
+        both.market_protection = Some(-1.0);
+        assert_eq!(
+            field(Variety::Regular, &both, None),
+            Some(OrderField::Protection)
+        );
+
+        // The new type decides, not the one the order has now.
+        params.order_type = Some(OrderType::Limit);
+        params.price = Some(100.0);
+        assert_eq!(
+            field(Variety::Regular, &params, open(OrderType::Sl)),
+            Some(OrderField::Trigger)
+        );
+        params.trigger_price = None;
+        params.market_protection = Some(5.0);
+        assert_eq!(
+            field(Variety::Regular, &params, None),
+            Some(OrderField::Protection)
+        );
     }
 
     #[test]

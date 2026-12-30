@@ -96,6 +96,9 @@ impl App {
                 self.place_note_caret(region.rect, scroll, column, row);
             }
             ui::HitAction::Pane(pane) => self.focus_pane(pane),
+            ui::HitAction::Text(ui::HitText::AlertHistory) => {
+                self.focus_pane(PaneId::OrdersAlerts);
+            }
             ui::HitAction::Workspace(id) => self.switch_workspace(id),
             ui::HitAction::ModalControl { field, intent } => self.modal_control(field, intent),
             ui::HitAction::Key(_) if self.click_meant_for_another_screen() => {}

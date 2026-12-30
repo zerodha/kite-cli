@@ -4,10 +4,9 @@ use crate::tui::format;
 use crate::tui::ui;
 use crate::tui::ui::columns::{self, ColumnFit, FitCol, col};
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 
 const MOVERS_LTP_W: u16 = 11;
 const MOVERS_PCT_W: u16 = 9;
@@ -83,7 +82,7 @@ pub(in crate::tui::ui) fn draw_movers(frame: &mut Frame, area: Rect, app: &App, 
     let fit = columns::fit_columns(inner.width.saturating_sub(MOVERS_ARROW_W), 0, &MOVERS_COLS);
     let symbol_w = fit.flex(MOVERS_SYM_MIN, MOVERS_SYM_MAX) as usize;
 
-    let mut lines: Vec<Line> = vec![movers_header(&fit, symbol_w)];
+    let mut lines = Vec::new();
     match movers {
         Movers::Pair { gainers, losers } => {
             for row in gainers.iter().take(MOVERS_ROWS) {
@@ -107,7 +106,9 @@ pub(in crate::tui::ui) fn draw_movers(frame: &mut Frame, area: Rect, app: &App, 
             }
         }
     }
-    frame.render_widget(Paragraph::new(lines), inner);
+    let [header, rows] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
+    frame.render_widget(movers_header(&fit, symbol_w), header);
+    ui::text::draw_scrolled(frame, rows, lines, &app.movers_view);
 }
 
 fn market_open() -> bool {

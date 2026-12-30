@@ -62,13 +62,18 @@ pub(in crate::tui::ui) fn notes_footer(blocked: bool, attach: bool) -> &'static 
     };
     const HINTS: &[HintGroup] = &[
         act(&["e/Enter:edit", "n:new", "d:delete", "N:new general"]),
-        nav(&["j/k:select"]),
+        nav(&["j/k:select", "g/G:first/last", "PgUp/PgDn:detail"]),
         always(&["Esc/q:close"]),
     ];
     if blocked {
         return const {
             &forms::FormFooter {
-                help: &["Up/Down or j/k Select", "Saving is refused"],
+                help: &[
+                    "j/k Select",
+                    "g/G First/Last",
+                    "PgUp/PgDn Detail",
+                    "Saving is refused",
+                ],
                 actions: &[
                     EDIT,
                     forms::FormAction {
@@ -80,7 +85,7 @@ pub(in crate::tui::ui) fn notes_footer(blocked: bool, attach: bool) -> &'static 
                 ],
                 hints: &[
                     act(&["e/Enter:edit"]),
-                    nav(&["j/k:select"]),
+                    nav(&["j/k:select", "g/G:first/last", "PgUp/PgDn:detail"]),
                     always(&["Esc/q:close"]),
                 ],
             }
@@ -89,7 +94,13 @@ pub(in crate::tui::ui) fn notes_footer(blocked: bool, attach: bool) -> &'static 
     if attach {
         return const {
             &forms::FormFooter {
-                help: &["Up/Down or j/k Select", "n Attached", "N General"],
+                help: &[
+                    "j/k Select",
+                    "g/G First/Last",
+                    "PgUp/PgDn Detail",
+                    "n Attached",
+                    "N General",
+                ],
                 actions: &[EDIT, DELETE, CLOSE],
                 hints: HINTS,
             }
@@ -97,7 +108,12 @@ pub(in crate::tui::ui) fn notes_footer(blocked: bool, attach: bool) -> &'static 
     }
     const {
         &forms::FormFooter {
-            help: &["Up/Down or j/k Select", "n/N General"],
+            help: &[
+                "j/k Select",
+                "g/G First/Last",
+                "PgUp/PgDn Detail",
+                "n/N General",
+            ],
             actions: &[EDIT, DELETE, CLOSE],
             hints: HINTS,
         }
@@ -198,8 +214,14 @@ fn draw_note_list(frame: &mut Frame, state: &NotesState, app: &App, blocked: boo
         );
     }
     if detail > 0 {
-        let wrapped = forms::wrap_cells(&ordered[selected].body, usize::from(layout.content));
-        draw_detail(frame, body, layout.content, "Selected note", &wrapped);
+        draw_detail(
+            frame,
+            app,
+            body,
+            "Selected note",
+            &ordered[selected].body,
+            &state.detail,
+        );
     }
     forms::draw_footer(frame, app, &layout, footer);
 }
@@ -346,7 +368,7 @@ mod render_tests {
 | Watch the opening range.                                             |
 |                                                                      |
 +----------------------------------------------------------------------+
-| Up/Down or j/k Select  n Attached  N General                         |
+| j/k Select  g/G First/Last  PgUp/PgDn Detail  n Attached  N General  |
 | [e/Enter Edit]  [d Delete]  [Esc/q Close]                            |
 +----------------------------------------------------------------------+
 ",
@@ -382,7 +404,7 @@ mod render_tests {
 | Watch the opening range.                                                             |
 |                                                                                      |
 +--------------------------------------------------------------------------------------+
-| Up/Down or j/k Select  n Attached  N General                                         |
+| j/k Select  g/G First/Last  PgUp/PgDn Detail  n Attached  N General                  |
 | [e/Enter Edit]  [d Delete]  [Esc/q Close]                                            |
 +--------------------------------------------------------------------------------------+
 ",

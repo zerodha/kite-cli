@@ -36,6 +36,9 @@ fn note_body_lines(
             if idx != caret_row {
                 return Line::from(Span::raw(text.into_iter().collect::<String>()));
             }
+            // The cursor can be inside a grapheme, which is drawn whole.
+            let shown: String = text.iter().collect();
+            let caret_col = notes::previous_grapheme_column(&shown, caret_col + 1);
             let before: String = text.iter().take(caret_col).collect();
             let remaining: String = text.iter().skip(caret_col).collect();
             let span = Span::raw(remaining.as_str());
@@ -194,6 +197,23 @@ mod render_tests {
         assert_eq!(lines.len(), 2);
         assert_eq!(text_of(&lines[0]), "l4");
         assert_eq!(text_of(&lines[1]), "l5 ");
+    }
+
+    #[test]
+    fn note_body_caret_marks_the_whole_character_it_is_inside() {
+        for (after, typed, marked) in [
+            ("\u{301}b", "a", "a\u{301}"),
+            ("💻b", "👩\u{200d}", "👩\u{200d}💻"),
+        ] {
+            let mut buffer = NoteBuffer::from_text(after);
+            buffer.home();
+            for ch in typed.chars() {
+                buffer.insert(ch);
+            }
+            let lines = note_body_lines(&buffer, 20, 3, 0);
+            assert_eq!(lines[0].spans[1].content, marked);
+            assert_eq!(text_of(&lines[0]), format!("{typed}{after}"));
+        }
     }
 
     #[test]

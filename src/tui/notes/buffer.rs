@@ -176,17 +176,21 @@ impl NoteBuffer {
             self.line -= 1;
             self.col = self.len();
             self.lines[self.line].push_str(&tail);
-            self.col = previous_grapheme_column(&self.lines[self.line], self.col + 1);
         }
         self.desired = self.col;
     }
 
     pub fn delete(&mut self) {
-        let before = self.cursor();
-        self.right();
-        if self.cursor() != before {
-            self.backspace();
+        if self.col < self.len() {
+            let next = next_grapheme_column(&self.lines[self.line], self.col);
+            let start = byte_of(&self.lines[self.line], self.col);
+            let end = byte_of(&self.lines[self.line], next);
+            self.lines[self.line].drain(start..end);
+        } else if self.line + 1 < self.lines.len() {
+            let tail = self.lines.remove(self.line + 1);
+            self.lines[self.line].push_str(&tail);
         }
+        self.desired = self.col;
     }
 
     pub fn left(&mut self) {
@@ -413,6 +417,40 @@ mod tests {
                 buffer.insert(ch);
             }
             assert_eq!(buffer.text(), format!("{typed}{after}"));
+        }
+    }
+
+    #[test]
+    fn delete_keeps_what_was_typed_before_the_cursor() {
+        for (after, typed, left) in [
+            ("मb", "स्", "b"),
+            ("\u{301}b", "a", "b"),
+            ("🇺🇸b", "\u{1f1ee}", "🇸b"),
+            ("\u{200d}💻b", "👩", "b"),
+        ] {
+            let mut buffer = NoteBuffer::from_text(after);
+            buffer.home();
+            for ch in typed.chars() {
+                buffer.insert(ch);
+            }
+            buffer.delete();
+            assert_eq!(buffer.text(), format!("{typed}{left}"));
+        }
+    }
+
+    #[test]
+    fn typing_after_two_lines_join_goes_in_at_the_join() {
+        for by_delete in [false, true] {
+            let mut buffer = NoteBuffer::from_text("a\n\u{301}b");
+            buffer.home();
+            if by_delete {
+                buffer.left();
+                buffer.delete();
+            } else {
+                buffer.backspace();
+            }
+            buffer.insert('x');
+            assert_eq!(buffer.text(), "ax\u{301}b");
         }
     }
 

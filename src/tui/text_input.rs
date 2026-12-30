@@ -72,9 +72,8 @@ impl TextInput {
         let caret = cells
             .iter()
             .position(|symbol| {
-                let here = column >= self.cursor;
                 column += symbol.chars().count();
-                here
+                column > self.cursor
             })
             .unwrap_or(cells.len() - 1);
 
@@ -91,7 +90,8 @@ impl TextInput {
         };
         let mut start = cells.len() - back(cells.len(), width);
         if caret < start {
-            start = caret - back(caret, width / 4);
+            let room = width.saturating_sub(format::grapheme_width(cells[caret]));
+            start = caret - back(caret, room.min(width / 4));
         }
         let mut used = 0;
         let shown = cells[start..]
@@ -231,6 +231,21 @@ mod tests {
         assert_eq!(drawn(&input, 6), "3[4]5678");
         press(&mut input, &[Home]);
         assert_eq!(drawn(&input, 6), "[0]12345");
+    }
+
+    #[test]
+    fn a_wide_character_under_the_cursor_is_drawn_in_a_narrow_box() {
+        // Four cells wide, so there is no room for the character before it.
+        let mut input = TextInput::from("b💻🏽cde");
+        press(&mut input, &[KeyCode::Left; 4]);
+        assert_eq!(drawn(&input, 4), "[💻🏽]");
+    }
+
+    #[test]
+    fn the_cursor_marks_the_whole_character_it_is_inside() {
+        let mut input = TextInput::from("\u{301}b");
+        press(&mut input, &[KeyCode::Home, KeyCode::Char('a')]);
+        assert_eq!(drawn(&input, 9), "[a\u{301}]b ");
     }
 
     #[test]

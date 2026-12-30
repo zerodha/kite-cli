@@ -1,5 +1,5 @@
 use super::layout::{
-    DETAIL_ROWS, SELECT_MARKER, UTILITY_BODY_ROWS, UTILITY_TOO_SMALL, draw_body_line, draw_detail,
+    SELECT_MARKER, UTILITY_BODY_ROWS, UTILITY_TOO_SMALL, draw_body_line, draw_detail,
     draw_select_list, list_rows,
 };
 use crate::tui::app::{App, EventLogState, ToastLevel};
@@ -136,18 +136,13 @@ pub(super) fn draw_event_log(frame: &mut Frame, state: &EventLogState, app: &App
     }
     if detail > 0 {
         let toast = &toasts[toasts.len() - 1 - selected];
-        let wrapped = forms::wrap_cells(&toast.text, usize::from(layout.content));
-        let scroll = state.detail.resolve(
-            u16::try_from(wrapped.len()).unwrap_or(u16::MAX),
-            DETAIL_ROWS - 1,
-            None,
-        );
         draw_detail(
             frame,
+            app,
             body,
-            layout.content,
             "Selected event",
-            &wrapped[usize::from(scroll).min(wrapped.len())..],
+            &toast.text,
+            &state.detail,
         );
     }
     forms::draw_footer(frame, app, &layout, event_log_footer());

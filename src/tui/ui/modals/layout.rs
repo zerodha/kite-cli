@@ -1,6 +1,7 @@
 use crate::tui::app::App;
 use crate::tui::form::FormViewport;
 use crate::tui::format;
+use crate::tui::ui::forms::wrap_cells;
 use crate::tui::ui::{HitAction, HitList, HitText, centered};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -110,23 +111,31 @@ pub(super) fn section_line(label: &str, content: u16) -> Line<'static> {
     ))
 }
 
+/// The text of the selected row, in the rows that `list_rows` keeps for it.
 pub(super) fn draw_detail(
     frame: &mut Frame,
+    app: &App,
     body: Rect,
-    content: u16,
     label: &str,
-    rows: &[String],
+    text: &str,
+    view: &FormViewport,
 ) {
-    let top = body.height.saturating_sub(DETAIL_ROWS);
-    draw_body_line(frame, body, top, section_line(label, content));
-    for (offset, text) in rows.iter().take(usize::from(DETAIL_ROWS - 1)).enumerate() {
-        draw_body_line(
-            frame,
-            body,
-            top + 1 + u16::try_from(offset).unwrap_or(u16::MAX),
-            Line::from(Span::raw(text.clone())),
-        );
-    }
+    let area = Rect {
+        y: body.bottom() - DETAIL_ROWS,
+        height: DETAIL_ROWS,
+        ..body
+    };
+    draw_body_line(frame, area, 0, section_line(label, body.width));
+    let lines = wrap_cells(text, usize::from(body.width))
+        .into_iter()
+        .map(Line::from)
+        .collect();
+    let text_area = Rect {
+        y: area.y + 1,
+        height: DETAIL_ROWS - 1,
+        ..area
+    };
+    draw_scrolled_body(frame, app, text_area, lines, view);
 }
 
 pub(super) const DETAIL_ROWS: u16 = 3;

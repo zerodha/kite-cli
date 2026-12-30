@@ -529,6 +529,7 @@ impl App {
                 label: "NIFTY upper".to_string(),
                 triggers: None,
                 basket_len: None,
+                view: crate::tui::form::FormViewport::default(),
             });
         }
         app.on_event(AppEvent::Data(event));

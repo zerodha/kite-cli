@@ -25,10 +25,10 @@ TARGETS = (
 
 
 def release_notes(tag: str) -> str:
-    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
     if tag != f"v{version}":
         raise ValueError("release tag must match the Cargo.toml package version")
-    changelog = (ROOT / "CHANGELOG.md").read_text()
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     section = re.search(
         rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}\n(.*?)(?=^## |^\[Unreleased\]:|\Z)",
         changelog, re.M | re.S,
@@ -50,7 +50,7 @@ def release_notes(tag: str) -> str:
 
 
 def preview_tag() -> None:
-    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
     tag = f"v{version}-preview"
     existing = subprocess.run(
         ["git", "tag", "--list", tag], cwd=ROOT, check=True,
@@ -89,7 +89,7 @@ def verify_built(target: str) -> None:
 def verify_windows_archive(target: str) -> None:
     if target != WINDOWS_TARGET:
         raise ValueError("Windows archive verification requires the Windows MSVC target")
-    version = tomllib.loads((ROOT / "Cargo.toml").read_text())["package"]["version"]
+    version = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
     dist = ROOT / "dist"
     archives = [
         path for path in dist.glob(f"kite-{version}*-{target}.zip")
@@ -117,7 +117,7 @@ def verify_windows_archive(target: str) -> None:
             subprocess.run([str(binary), "--help"], check=True, capture_output=True)
 
     digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
-    (dist / "checksums.txt").write_text(f"{digest}  {archive_name}\n")
+    (dist / "checksums.txt").write_text(f"{digest}  {archive_name}\n", encoding="utf-8")
     (dist / "windows-verification.txt").write_text(
         f"target={target}\narchive={archive_name}\nsha256={digest}\n"
         f"version={version_output}\nhelp=passed\ncompiled_settings=passed\n"
@@ -128,17 +128,17 @@ def verify_windows_archive(target: str) -> None:
 def publish_config(repository: str, output: Path) -> None:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("repository must be OWNER/REPO")
-    config = tomllib.loads((ROOT / "rlsr.toml").read_text())
+    config = tomllib.loads((ROOT / "rlsr.toml").read_text(encoding="utf-8"))
     owner, repo = repository.split("/")
     for release in config["releases"]:
         release["targets"] = {"github": {"owner": owner, "repo": repo, "draft": True}}
-    output.write_text(json.dumps(config, indent=2) + "\n")
+    output.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
 
 def normalize_split_manifests() -> None:
     for manifest in (ROOT / "dist").glob("rlsr-split-*.yml"):
-        contents = manifest.read_text()
-        manifest.write_text(contents.replace("- ./dist\\", "- ./dist/"))
+        contents = manifest.read_text(encoding="utf-8")
+        manifest.write_text(contents.replace("- ./dist\\", "- ./dist/"), encoding="utf-8")
 
 
 def main() -> None:
@@ -165,7 +165,7 @@ def main() -> None:
         elif args.command == "notes":
             notes = release_notes(args.tag)
             (ROOT / "dist").mkdir(exist_ok=True)
-            (ROOT / "dist/release-notes.md").write_text(notes)
+            (ROOT / "dist/release-notes.md").write_text(notes, encoding="utf-8")
         elif args.command == "preview-tag":
             preview_tag()
         elif args.command == "normalize-manifests":

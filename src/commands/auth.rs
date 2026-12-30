@@ -163,10 +163,10 @@ fn prompt(message: &str) -> Result<String> {
 
 fn prompt_masked(message: &str) -> Result<String> {
     loop {
+        // As typed: a password can start or end with a space.
         let value = read_masked(message)?;
-        let trimmed = value.trim().to_string();
-        if !trimmed.is_empty() {
-            return Ok(trimmed);
+        if !value.is_empty() {
+            return Ok(value);
         }
         eprintln!("That cannot be empty. Please try again.");
     }

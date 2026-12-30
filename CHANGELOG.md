@@ -5,6 +5,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `Esc`, `Ctrl-C` and a stop signal cancel the TUI sign-in while it waits for Kite. They did nothing until the request ended or timed out.
+- `kite auth login` sends the password as typed. It dropped spaces at the start and the end, so such a password was refused.
+
 ## [0.3.3] - 2026-12-30
 
 ### Added

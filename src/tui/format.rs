@@ -404,8 +404,9 @@ const EQUITY_HOLIDAYS: &[(u64, u64, u64)] = &[
 ];
 
 /// Where NSE and BSE are in their day, with `F&O open` while only derivatives
-/// trade. For display: whether a tick counts is up to [`exchange_session_open`],
-/// which ignores holidays, so a wrong date here cannot stop a chart.
+/// trade. For display: whether a tick counts is up to [`exchange_hours_contain`]
+/// and [`exchange_session_open`], which ignore holidays, so a wrong date here
+/// cannot stop a chart.
 pub fn market_phase(unix_secs: u64) -> &'static str {
     const PRE_OPEN: u64 = 9 * 3600; // 09:00:00
     const OPEN: u64 = 9 * 3600 + 15 * 60; // 09:15:00
@@ -435,11 +436,14 @@ pub fn exchange_open(exchange: &str) -> Option<u64> {
     }
 }
 
+/// Whether `unix_secs` is in a regular session of a weekday.
 pub fn exchange_session_open(exchange: &str, unix_secs: u64) -> bool {
-    let dow = weekday_ist(unix_secs);
-    if dow == 0 || dow == 6 {
-        return false;
-    }
+    !matches!(weekday_ist(unix_secs), 0 | 6) && exchange_hours_contain(exchange, unix_secs)
+}
+
+/// Whether `unix_secs` is in the exchange's trading hours, on any day. The time of
+/// a trade needs no more, as NSE and BSE hold some sessions at the weekend.
+pub fn exchange_hours_contain(exchange: &str, unix_secs: u64) -> bool {
     let Some(open) = exchange_open(exchange) else {
         return false;
     };

@@ -10,7 +10,8 @@ use std::ops::Deref;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TextInput {
     text: String,
-    /// In characters, and never inside a grapheme.
+    /// In characters. Moving it lands between graphemes, but typing can leave it inside
+    /// one, when what was typed joins the text after it.
     cursor: usize,
 }
 
@@ -40,7 +41,7 @@ impl TextInput {
     pub fn insert(&mut self, character: char) {
         self.text
             .insert(byte_of(&self.text, self.cursor), character);
-        self.cursor = next_grapheme_column(&self.text, self.cursor);
+        self.cursor += 1;
     }
 
     /// The same input with a dot for every character, for a password.
@@ -192,6 +193,23 @@ mod tests {
         assert_eq!(input, "a👩‍💻");
         press(&mut input, &[Home, KeyCode::Right, Delete]);
         assert_eq!(input, "a");
+    }
+
+    #[test]
+    fn typed_text_stays_in_order_when_it_joins_the_text_after_it() {
+        for (after, typed) in [
+            ("म", "स्ते"),
+            ("🇺🇸", "🇮🇳"),
+            ("💻", "👩\u{200d}🚀"),
+            ("\u{301}b", "ax"),
+        ] {
+            let mut input = TextInput::from(after);
+            press(&mut input, &[KeyCode::Home]);
+            for character in typed.chars() {
+                press(&mut input, &[KeyCode::Char(character)]);
+            }
+            assert_eq!(input, format!("{typed}{after}").as_str());
+        }
     }
 
     #[test]

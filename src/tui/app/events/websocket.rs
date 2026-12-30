@@ -1,4 +1,4 @@
-use super::super::charts::{candle_bucket, candle_tick_epoch, now_epoch};
+use super::super::charts::{candle_bucket, in_session_now, now_epoch, tick_event_epoch};
 use super::super::{App, FLASH_TTL, ToastLevel};
 use crate::tui::data::{self, DataEvent, Order};
 use crate::tui::event::WsState;
@@ -175,7 +175,12 @@ impl App {
             self.stale_ltps.remove(&token);
         }
         let wall_epoch = now_epoch();
-        let tick_epoch = candle_tick_epoch(&tick, wall_epoch);
+        let event_epoch = tick_event_epoch(&tick);
+        let tick_epoch = event_epoch.unwrap_or(wall_epoch);
+        let trade_epoch = tick
+            .last_trade_time
+            .filter(|_| !tick.is_index)
+            .map(u64::from);
         let vol_cum = tick.volume;
         let cached = match self.ticks.entry(token) {
             Entry::Occupied(mut entry) => {
@@ -208,9 +213,28 @@ impl App {
             .and_then(|store| store.by_token(token))
             .map(|instrument| instrument.exchange.as_str());
 
+        let Some(exchange) = exchange else { return };
+        if let Some(trade) = trade_epoch
+            && matches!(format::weekday_ist(trade), 0 | 6)
+            && format::exchange_hours_contain(exchange, trade)
+        {
+            match self.weekend_trades.get_mut(exchange) {
+                Some(last) => *last = trade.max(*last),
+                None => {
+                    self.weekend_trades.insert(exchange.to_string(), trade);
+                }
+            }
+        }
+        let in_session = match event_epoch {
+            Some(event) => format::exchange_hours_contain(exchange, event),
+            None => in_session_now(
+                exchange,
+                wall_epoch,
+                self.weekend_trades.get(exchange).copied(),
+            ),
+        };
         if let Some(price) = last_price
-            && let Some(exchange) = exchange
-            && format::exchange_session_open(exchange, tick_epoch)
+            && in_session
         {
             self.candles
                 .fold_tick(token, price, vol_cum, |interval, last_epoch| {
@@ -228,7 +252,8 @@ impl App {
                     .as_ref()
                     .and_then(|store| store.by_token(token))
                     .is_some_and(|instrument| {
-                        format::exchange_session_open(&instrument.exchange, epoch)
+                        let last_trade = self.weekend_trades.get(&instrument.exchange).copied();
+                        in_session_now(&instrument.exchange, epoch, last_trade)
                     })
         });
     }

@@ -53,8 +53,8 @@ impl App {
             }
         }
 
-        // A GTT cannot be sent without a live price, and its instrument may be
-        // on no other pane.
+        // A ticket shows the price of its instrument, which may be on no pane, and
+        // a GTT cannot be sent without a live one.
         for modal in &self.modals {
             if let Modal::Ticket(ticket) = modal {
                 demands.want(Reserve::Target, ticket.instrument_token, StreamMode::Ltp);

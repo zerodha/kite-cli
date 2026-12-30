@@ -7,7 +7,7 @@ on:
         description: Expected installed release version
         required: true
         type: string
-        default: 0.3.3
+        default: 0.3.4
 
 permissions:
   contents: read

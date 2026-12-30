@@ -5,9 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-30
+
+Version 0.3.3 was tagged but never published, so its changes are listed here too.
+
 ### Added
 
 - The TUI alert form has a `Name` field, for new and saved alerts, with or without orders. A new alert starts with the symbol as its name, and the review of an alert that places orders shows the name. Every alert made in the TUI was named after its symbol, and only `kite alerts modify --name` could change that.
+- Install `kite` on macOS and Linux with Homebrew: `brew install zerodha/tap/kite`.
+- `kite alerts create` and `kite alerts modify` take orders with `--order` or `--orders-file`, for an alert that places them when it triggers (ATO). The dry run shows the condition and every order. A confirmed write is refused when the condition is already true. Only the TUI could do this.
+
+### Changed
+
+- The Linux and macOS installer puts `kite` in your home directory, `~/.local/bin` unless `~/.cargo/bin` is already on your `PATH`. It no longer picks `/usr/local/bin` when that is writable, except for root. It prints the command that adds the directory to your `PATH`, and says when an older `kite` elsewhere would run instead.
 
 ### Fixed
 
@@ -26,20 +36,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `PgUp`/`PgDn` and the mouse wheel scroll the text of the selected note in the TUI, and `g`/`G` and `Home`/`End` go to the first and last note. A long note was cut off after two lines. The event log takes `Home`, `End` and the wheel over its message too.
 - `PgUp`/`PgDn` and the mouse wheel scroll the trigger history of a TUI alert. It showed the first three triggers at most, whatever number its title gave.
 - `j`/`k`, the arrow keys, `g`/`G` and the mouse wheel scroll the TUI Movers pane, and its header stays in view. In a short pane the last rows could not be reached.
-
-## [0.3.3] - 2026-12-30
-
-### Added
-
-- Install `kite` on macOS and Linux with Homebrew: `brew install zerodha/tap/kite`.
-- `kite alerts create` and `kite alerts modify` take orders with `--order` or `--orders-file`, for an alert that places them when it triggers (ATO). The dry run shows the condition and every order. A confirmed write is refused when the condition is already true. Only the TUI could do this.
-
-### Changed
-
-- The Linux and macOS installer puts `kite` in your home directory, `~/.local/bin` unless `~/.cargo/bin` is already on your `PATH`. It no longer picks `/usr/local/bin` when that is writable, except for root. It prints the command that adds the directory to your `PATH`, and says when an older `kite` elsewhere would run instead.
-
-### Fixed
-
 - When Kite refuses a sign-in because of its API key, `kite` says where the key was set: `KITE_API_KEY` or `config.json`. A key left there for another app looked like a problem with the sign-in.
 - Instrument search, the command palette and the theme filter in the TUI have a cursor: `←`, `→`, `Home`, `End` and `Delete` work, and typing goes in at the cursor. Only `Backspace` at the end worked. `Delete` works in the note editor too.
 - The fields of the TUI sign-in screen have the same cursor, so you can correct a user ID, password or code in the middle.

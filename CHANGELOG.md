@@ -16,6 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Instrument search, the command palette and the theme filter in the TUI have a cursor: `←`, `→`, `Home`, `End` and `Delete` work, and typing goes in at the cursor. Only `Backspace` at the end worked. `Delete` works in the note editor too.
+- A long text in the TUI instrument search or command palette scrolls sideways, so the cursor stays in view. It ran out of the box.
+- Hindi, flags and some emoji typed or pasted into the middle of a TUI note stay in order. Parts of them went in after the next character.
 - `j`/`k`, the arrow keys, `g`/`G` and the mouse wheel scroll the TUI Indices and Funds panes. On a small terminal the last rows could not be reached: the wheel scrolled only Funds, and the keys neither, though the hints named them.
 - The TUI funds and order detail popups scroll when they are taller than the terminal, and order detail shows the whole history of an order. It showed the last six steps.
 - `buy SYMBOL` and `sell SYMBOL` in the TUI command palette no longer add the instrument to your Kite watchlist. They added it as soon as the ticket opened, and it stayed there when you cancelled.

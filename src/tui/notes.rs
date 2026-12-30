@@ -3,7 +3,10 @@ mod pad;
 
 use crate::tui::format;
 use crate::util;
-pub use buffer::{NoteBuffer, cursor_row, editor_scroll, wrap};
+pub use buffer::{
+    NoteBuffer, byte_of, cursor_row, editor_scroll, next_grapheme_column, previous_grapheme_column,
+    wrap,
+};
 use pad::{Guarded, load_guarded};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};

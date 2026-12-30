@@ -1109,6 +1109,89 @@ async fn kite_gets_the_amo_only_after_the_second_review() {
     amo.assert_calls_async(1).await;
 }
 
+#[test]
+fn every_text_box_has_a_cursor_and_keeps_it_in_view() {
+    fn input(app: &App) -> String {
+        match app.modals.last() {
+            Some(Modal::Search(state)) => state.input.to_string(),
+            Some(Modal::Palette(state)) => state.input.to_string(),
+            Some(Modal::ThemePicker(state)) => state.input.to_string(),
+            other => panic!("expected a text box, got {other:?}"),
+        }
+    }
+    let _guard = crate::tui::settings::theme_guard(crate::tui::settings::Theme::DEFAULT);
+    let long = format!("START{}FINISH", "x".repeat(90));
+    for open in ['/', ':', 'T'] {
+        let mut app = test_app();
+        app.set_pane(PaneId::TradingWatch);
+        app.on_key(char_key(open));
+        app.on_event(AppEvent::Paste(long.clone()));
+        let end = screen(&app, 80, 24);
+        assert!(end.contains("FINISH") && !end.contains("START"), "{end}");
+
+        app.on_key(char_key_code(KeyCode::Home));
+        let start = screen(&app, 80, 24);
+        assert!(
+            start.contains("START") && !start.contains("FINISH"),
+            "{start}"
+        );
+
+        app.on_key(char_key_code(KeyCode::Delete));
+        app.on_key(char_key_code(KeyCode::Right));
+        app.on_key(char_key('e'));
+        assert!(input(&app).starts_with("TeART"), "{}", input(&app));
+        app.on_key(char_key_code(KeyCode::End));
+        app.on_key(char_key_code(KeyCode::Left));
+        app.on_key(char_key_code(KeyCode::Backspace));
+        assert!(input(&app).ends_with("FINIH"), "{}", input(&app));
+    }
+}
+
+#[test]
+fn the_theme_filter_keeps_its_box_and_its_selection() {
+    let _guard = crate::tui::settings::theme_guard(crate::tui::settings::Theme::DEFAULT);
+    let mut app = test_app();
+    app.on_key(char_key('T'));
+    app.on_event(AppEvent::Paste("لا".repeat(5)));
+    let shown = screen(&app, 80, 24);
+    let row = shown.lines().find(|line| line.contains("Filter"));
+    assert!(row.is_some_and(|row| row.contains(']')), "{shown}");
+
+    let selected = |app: &App| match app.modals.last() {
+        Some(Modal::ThemePicker(state)) => state.selected,
+        other => panic!("expected the theme picker, got {other:?}"),
+    };
+    let mut app = test_app();
+    for code in [
+        KeyCode::Char('T'),
+        KeyCode::Char('o'),
+        KeyCode::Down,
+        KeyCode::Down,
+        KeyCode::Home,
+        KeyCode::Delete,
+    ] {
+        app.on_key(char_key_code(code));
+    }
+    assert_eq!(selected(&app), 2);
+}
+
+#[test]
+fn a_command_changed_in_the_middle_is_read_again() {
+    let mut app = listed_app();
+    app.on_key(char_key(':'));
+    app.on_event(AppEvent::Paste("buy NSE:INFY 5".into()));
+    app.on_key(char_key_code(KeyCode::Home));
+    for _ in 0..3 {
+        app.on_key(char_key_code(KeyCode::Delete));
+    }
+    for c in "sell".chars() {
+        app.on_key(char_key(c));
+    }
+    app.on_key(char_key_code(KeyCode::Enter));
+    let ticket = open_ticket_state(&app);
+    assert_eq!((ticket.side, ticket.qty.as_str()), (Side::Sell, "5"));
+}
+
 /// Every view of text that is taller than a terminal of 20 rows, with its first
 /// and last row.
 fn tall_views() -> Vec<(&'static str, App, &'static str, &'static str)> {

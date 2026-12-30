@@ -31,7 +31,7 @@ Commands:
   historical   Historical candle data
   margins      Order margin, basket margin, and charges calculators
   gtt          Good Till Triggered (GTT) triggers
-  alerts       Server-side price alerts. ATO basket creation and editing stay in the TUI
+  alerts       Server-side price alerts, which can also place orders (ATO)
   mf           Mutual fund orders, SIPs, holdings, and instrument master
   stream       WebSocket live tick stream helpers
   watchlist    Watchlists shared with Kite web and the TUI
@@ -1399,7 +1399,7 @@ Global options:
 ### `kite alerts`
 
 ```text
-Server-side price alerts. ATO basket creation and editing stay in the TUI
+Server-side price alerts, which can also place orders (ATO)
 
 Usage: kite alerts [OPTIONS] <COMMAND>
 
@@ -1407,8 +1407,8 @@ Commands:
   list     List alerts, optionally filtered by status
   get      Retrieve one alert
   history  Retrieve an alert's trigger history
-  create   Create a simple alert. Dry-runs unless --confirm is provided
-  modify   Modify a simple alert, preserving omitted fields and status. Dry-runs by default
+  create   Create an alert, which can also place orders (ATO). Dry-runs unless --confirm is provided
+  modify   Modify an alert, preserving omitted fields, orders and status. Dry-runs by default
   delete   Delete one or more alerts. Dry-runs unless --confirm is provided
   enable   Enable an alert, preserving its type and basket. Dry-runs by default
   disable  Disable an alert, preserving its type and basket. Dry-runs by default
@@ -1436,7 +1436,7 @@ Examples:
   kite alerts enable UUID --confirm
   kite alerts delete UUID --confirm
 
-Writes dry-run by default. Add --confirm to send a live write. Modify, enable and disable read the stored alert before showing the exact request. Use the TUI to create or edit ATO basket alerts.
+Writes dry-run by default. Add --confirm to send a live write. Modify, enable and disable read the stored alert before showing the exact request. An alert with --order places those orders when it triggers (ATO): see `kite alerts create --help`.
 ```
 
 #### `kite alerts list`
@@ -1494,7 +1494,7 @@ Global options:
 #### `kite alerts create`
 
 ```text
-Create a simple alert. Dry-runs unless --confirm is provided
+Create an alert, which can also place orders (ATO). Dry-runs unless --confirm is provided
 
 Usage: kite alerts create [OPTIONS] --name <NAME> --lhs <EXCHANGE:SYMBOL> --operator <OPERATOR> <--value <VALUE>|--rhs <EXCHANGE:SYMBOL>>
 
@@ -1526,6 +1526,12 @@ Options:
 
           [possible values: LastTradedPrice, HighPrice, LowPrice, OpenPrice, ClosePrice, DayChange, DayChangePercent, IntraDayChange, IntraDayChangePercent, LastTradedQuantity, AverageTradePrice, VolumeTraded, TotalBuyQuantity, TotalSellQuantity, OpenInterest, OpenInterestDayHigh, OpenInterestDayLow]
 
+      --order <JSON_OBJECT>
+          Order that Kite places when the alert triggers. Repeat it for up to 20 orders
+
+      --orders-file <PATH>
+          File with a JSON array of orders, instead of --order
+
       --dry-run
           Show the request without sending it
 
@@ -1542,18 +1548,20 @@ Global options:
       --config <PATH>
           Config path. Defaults to $KITE_CONFIG or the kite config file (see `kite config path`)
 
-Example:
+Examples:
   kite alerts create --name 'INFY target' --lhs NSE:INFY --operator '>=' --value 1500
+  kite alerts create --name 'Buy the dip' --lhs NSE:INFY --operator '<=' --value 1400 \
+    --order '{"exchange":"NSE","tradingsymbol":"INFY","transaction_type":"BUY","quantity":1,"product":"CNC","order_type":"LIMIT","price":1395}'
 
-The attribute defaults to LastTradedPrice. ATO basket alerts can only be created in the TUI. Add --confirm to create the live alert.
+The attribute defaults to LastTradedPrice. With --order or --orders-file, Kite places the orders when the alert triggers; this needs --value, not --rhs. Order fields: exchange, tradingsymbol, transaction_type, quantity, product, order_type (MARKET, LIMIT or SL), price, trigger_price, validity (DAY, IOC or TTL; default DAY), validity_ttl (minutes). The dry run lists every order. Add --confirm to create the live alert.
 ```
 
 #### `kite alerts modify`
 
 ```text
-Modify a simple alert, preserving omitted fields and status. Dry-runs by default
+Modify an alert, preserving omitted fields, orders and status. Dry-runs by default
 
-Usage: kite alerts modify [OPTIONS] <--name <NAME>|--lhs <EXCHANGE:SYMBOL>|--attribute <ATTRIBUTE>|--operator <OPERATOR>|--value <VALUE>|--rhs <EXCHANGE:SYMBOL>|--rhs-attribute <RHS_ATTRIBUTE>> <UUID>
+Usage: kite alerts modify [OPTIONS] <--name <NAME>|--lhs <EXCHANGE:SYMBOL>|--attribute <ATTRIBUTE>|--operator <OPERATOR>|--value <VALUE>|--rhs <EXCHANGE:SYMBOL>|--rhs-attribute <RHS_ATTRIBUTE>|--order <JSON_OBJECT>|--orders-file <PATH>> <UUID>
 
 Arguments:
   <UUID>
@@ -1587,6 +1595,12 @@ Options:
 
           [possible values: LastTradedPrice, HighPrice, LowPrice, OpenPrice, ClosePrice, DayChange, DayChangePercent, IntraDayChange, IntraDayChangePercent, LastTradedQuantity, AverageTradePrice, VolumeTraded, TotalBuyQuantity, TotalSellQuantity, OpenInterest, OpenInterestDayHigh, OpenInterestDayLow]
 
+      --order <JSON_OBJECT>
+          Order that Kite places when the alert triggers. Repeat it for up to 20 orders
+
+      --orders-file <PATH>
+          File with a JSON array of orders, instead of --order
+
       --dry-run
           Show the request without sending it
 
@@ -1606,7 +1620,7 @@ Global options:
 Example:
   kite alerts modify UUID --value 1600
 
-Reads the stored alert to build the full condition. Use the TUI to edit ATO basket alerts. Add --confirm to modify the live alert.
+Reads the stored alert to build the full condition. --order and --orders-file replace all orders of the alert, and turn a simple alert into one that places orders (ATO). See `kite alerts create --help` for the order fields. Add --confirm to modify the live alert.
 ```
 
 #### `kite alerts delete`

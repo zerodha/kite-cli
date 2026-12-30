@@ -90,7 +90,10 @@ impl App {
                 .iter()
                 .map(|auction| {
                     named(
-                        BidsRowId::Auction(auction.auction_number.clone()),
+                        BidsRowId::Auction {
+                            exchange: auction.exchange.clone(),
+                            number: auction.auction_number.clone(),
+                        },
                         &auction.auction_number,
                     )
                 })
@@ -105,6 +108,7 @@ impl App {
                     named(
                         BidsRowId::Application {
                             symbol: application.symbol.clone(),
+                            investor_type: application.investor_type.clone(),
                             created_at: application.created_at.clone(),
                         },
                         &application.symbol,
@@ -118,7 +122,10 @@ impl App {
                 .iter()
                 .map(|instrument| {
                     named(
-                        BidsRowId::Instrument(instrument.label().to_string()),
+                        BidsRowId::Instrument {
+                            label: instrument.label().to_string(),
+                            kind: instrument.kind.clone(),
+                        },
                         instrument.label(),
                     )
                 })
@@ -134,7 +141,7 @@ mod tests {
     };
     use super::super::super::ui;
     use crate::tui::bids::{self, Section as BidsSection};
-    use crate::tui::data::DataEvent;
+    use crate::tui::data::{self, DataEvent};
     use crate::tui::event::AppEvent;
     use crate::tui::workspace::{Custom, PaneId, Preset, Slot, Tree, WorkspaceId};
     use httpmock::prelude::*;
@@ -184,6 +191,54 @@ mod tests {
             app.on_event(event);
         }
         std::array::from_fn(|index| mocks[index].calls())
+    }
+
+    #[test]
+    fn rows_that_share_a_symbol_or_a_number_can_each_be_selected() {
+        let mut app = test_app();
+        app.set_pane(PaneId::InvestBids);
+        let mut stuck = Vec::new();
+        let mut select_the_second = |app: &mut super::App, what: &'static str| {
+            app.set_selection(0);
+            app.on_key(char_key('j'));
+            if app.pane_row(PaneId::InvestBids) != 1 {
+                stuck.push(what);
+            }
+        };
+
+        app.bids.corporate_actions = Some(
+            ["buyback", "ofs"]
+                .map(|kind| bids::Instrument {
+                    symbol: "ACME".into(),
+                    kind: kind.into(),
+                    ..Default::default()
+                })
+                .to_vec(),
+        );
+        app.bids_pane.set_section(BidsSection::CorporateActions);
+        select_the_second(&mut app, "corporate actions");
+
+        let nse = data::test_models::auction();
+        let mut bse = nse.clone();
+        bse.exchange = "BSE".into();
+        app.auctions = Some(vec![nse, bse]);
+        app.bids_pane.set_section(BidsSection::Auctions);
+        select_the_second(&mut app, "auctions");
+
+        app.bids.applications = Some(
+            ["IND", "SHA"]
+                .map(|investor_type| bids::Application {
+                    symbol: "ACME".into(),
+                    investor_type: investor_type.into(),
+                    created_at: "2026-09-10 10:00:00".into(),
+                    ..Default::default()
+                })
+                .to_vec(),
+        );
+        app.bids_pane.set_section(BidsSection::Ipo);
+        app.bids_pane.focus_applications();
+        select_the_second(&mut app, "applications");
+        assert_eq!(stuck, Vec::<&str>::new());
     }
 
     #[tokio::test]

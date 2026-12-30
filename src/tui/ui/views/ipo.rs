@@ -175,7 +175,7 @@ pub(super) fn draw_ipo_table(
         table,
         &layout,
         TableRows {
-            selected: Some(selected),
+            selected,
             count: rows.len(),
             viewport,
         },
@@ -272,7 +272,7 @@ pub(super) fn draw_ipo_applications(
         table,
         &layout,
         TableRows {
-            selected: Some(selected),
+            selected,
             count: applications.len(),
             viewport,
         },

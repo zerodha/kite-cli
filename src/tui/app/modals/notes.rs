@@ -135,6 +135,7 @@ impl App {
             KeyCode::Enter => editor.buffer.newline(),
             KeyCode::Tab => editor.buffer.insert('\t'),
             KeyCode::Backspace => editor.buffer.backspace(),
+            KeyCode::Delete => editor.buffer.delete(),
             KeyCode::Left => editor.buffer.left(),
             KeyCode::Right => editor.buffer.right(),
             KeyCode::Up => editor.buffer.up(),
@@ -603,7 +604,9 @@ pub(in crate::tui::app) mod tests {
         assert_eq!(editor.buffer.text(), "first thought");
         assert_eq!(editor.buffer.cursor(), (0, 13), "cursor lands at the end");
 
-        type_note(&mut app, ", and more");
+        type_note(&mut app, ", and more!");
+        app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
+        app.on_key(KeyEvent::new(KeyCode::Delete, KeyModifiers::NONE));
         app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
         let note = app.notes.newest_first()[0];
         assert_eq!(note.body, "first thought, and more");

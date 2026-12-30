@@ -17,7 +17,7 @@ impl App {
 
     pub(in crate::tui::app) fn open_palette_with_input(&mut self, input: String) {
         let mut state = PaletteState {
-            input,
+            input: input.into(),
             ..PaletteState::from_pane(self.focused_pane())
         };
         self.rebuild_palette(&mut state, None);
@@ -91,14 +91,7 @@ impl App {
             KeyCode::Up => state.step(-1),
             KeyCode::Char('n') if ctrl => state.step(1),
             KeyCode::Char('p') if ctrl => state.step(-1),
-            KeyCode::Backspace => {
-                state.input.pop();
-                self.rebuild_palette(&mut state, None);
-            }
-            KeyCode::Char(c) if crate::tui::event::is_text_key(key) => {
-                state.input.push(c);
-                self.rebuild_palette(&mut state, None);
-            }
+            _ if state.input.key(key) => self.rebuild_palette(&mut state, None),
             _ => {}
         }
 
@@ -123,7 +116,7 @@ impl App {
 
     fn apply_completion(&self, state: &mut PaletteState, edit: &CompletionEdit) {
         let identity = state.selected_identity();
-        state.input = edit.apply(&state.input);
+        state.input = edit.apply(&state.input).into();
         self.rebuild_palette(state, identity);
     }
 
@@ -384,7 +377,7 @@ mod tests {
     pub(in crate::tui::app) fn tabbed(app: &mut App, input: &str) -> String {
         open(app, input);
         press(app, KeyCode::Tab);
-        state(app).input.clone()
+        state(app).input.to_string()
     }
 
     #[test]
@@ -481,7 +474,7 @@ mod tests {
 
             let before_theme = settings::theme();
             let before_preview = state(&app).preview_base;
-            let before_input = state(&app).input.clone();
+            let before_input = state(&app).input.to_string();
             press(&mut app, KeyCode::Tab);
             assert!(
                 matches!(app.modals.last(), Some(Modal::Palette(_))),
@@ -507,7 +500,7 @@ mod tests {
                 "{input:?}: Tab started or ended a theme preview"
             );
 
-            let after = state(&app).input.clone();
+            let after = state(&app).input.to_string();
             assert!(
                 after == before_input || !after.is_empty(),
                 "{input:?}: Tab emptied the input"
@@ -598,7 +591,7 @@ mod tests {
 
         let previewed = settings::theme();
         press(&mut app, KeyCode::Tab);
-        assert_eq!(state(&app).input, format!("theme {preset}"));
+        assert_eq!(state(&app).input.to_string(), format!("theme {preset}"));
         assert_eq!(settings::theme(), previewed);
 
         press(&mut app, KeyCode::Esc);
@@ -652,10 +645,10 @@ mod tests {
         let mut app = app_with_master();
         let before_view = app.workspace();
         open(&mut app, "ord");
-        let before = state(&app).input.clone();
+        let before = state(&app).input.to_string();
         let selected = state(&app).selected;
         press(&mut app, KeyCode::BackTab);
-        assert_eq!(state(&app).input, before);
+        assert_eq!(state(&app).input.to_string(), before);
         assert_eq!(state(&app).selected, selected);
         assert_eq!(
             app.workspace(),

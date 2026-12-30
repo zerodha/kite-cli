@@ -75,13 +75,13 @@ impl Default for NoteBuffer {
     }
 }
 
-fn byte_of(line: &str, col: usize) -> usize {
+pub fn byte_of(line: &str, col: usize) -> usize {
     line.char_indices()
         .nth(col)
         .map_or(line.len(), |(idx, _)| idx)
 }
 
-fn previous_grapheme_column(line: &str, column: usize) -> usize {
+pub fn previous_grapheme_column(line: &str, column: usize) -> usize {
     let mut position = 0;
     for grapheme in Span::raw(line).styled_graphemes(Style::default()) {
         let next = position + grapheme.symbol.chars().count();
@@ -93,7 +93,7 @@ fn previous_grapheme_column(line: &str, column: usize) -> usize {
     position
 }
 
-fn next_grapheme_column(line: &str, column: usize) -> usize {
+pub fn next_grapheme_column(line: &str, column: usize) -> usize {
     let mut position = 0;
     for grapheme in Span::raw(line).styled_graphemes(Style::default()) {
         position += grapheme.symbol.chars().count();
@@ -151,7 +151,7 @@ impl NoteBuffer {
         }
         let at = byte_of(&self.lines[self.line], self.col);
         self.lines[self.line].insert(at, ch);
-        self.col = next_grapheme_column(&self.lines[self.line], self.col);
+        self.col += 1;
         self.desired = self.col;
     }
 
@@ -176,7 +176,19 @@ impl NoteBuffer {
             self.line -= 1;
             self.col = self.len();
             self.lines[self.line].push_str(&tail);
-            self.col = previous_grapheme_column(&self.lines[self.line], self.col + 1);
+        }
+        self.desired = self.col;
+    }
+
+    pub fn delete(&mut self) {
+        if self.col < self.len() {
+            let next = next_grapheme_column(&self.lines[self.line], self.col);
+            let start = byte_of(&self.lines[self.line], self.col);
+            let end = byte_of(&self.lines[self.line], next);
+            self.lines[self.line].drain(start..end);
+        } else if self.line + 1 < self.lines.len() {
+            let tail = self.lines.remove(self.line + 1);
+            self.lines[self.line].push_str(&tail);
         }
         self.desired = self.col;
     }
@@ -261,6 +273,20 @@ fn col_at_cell(text: &str, cell: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{NoteBuffer, WrapRow, cursor_row, scroll_for, wrap};
+
+    #[test]
+    fn delete_removes_the_character_after_the_cursor() {
+        let mut buffer = NoteBuffer::from_text("ab\ncd");
+        buffer.delete();
+        assert_eq!(buffer.text(), "ab\ncd", "there is nothing after the end");
+        buffer.left();
+        buffer.delete();
+        assert_eq!(buffer.text(), "ab\nc");
+        buffer.up();
+        buffer.end();
+        buffer.delete();
+        assert_eq!((buffer.text().as_str(), buffer.cursor()), ("abc", (0, 2)));
+    }
 
     #[test]
     fn wrap_of_an_empty_buffer_is_one_empty_row() {
@@ -379,6 +405,53 @@ mod tests {
         buffer.home();
         buffer.insert('!');
         assert_eq!(state(&buffer), ("!buy".to_string(), 0, 1));
+    }
+
+    #[test]
+    fn typed_text_stays_in_order_when_it_joins_the_text_after_it() {
+        for (after, typed) in [("म", "स्ते"), ("🇺🇸", "🇮🇳"), ("\u{301}b", "ax")]
+        {
+            let mut buffer = NoteBuffer::from_text(after);
+            buffer.home();
+            for ch in typed.chars() {
+                buffer.insert(ch);
+            }
+            assert_eq!(buffer.text(), format!("{typed}{after}"));
+        }
+    }
+
+    #[test]
+    fn delete_keeps_what_was_typed_before_the_cursor() {
+        for (after, typed, left) in [
+            ("मb", "स्", "b"),
+            ("\u{301}b", "a", "b"),
+            ("🇺🇸b", "\u{1f1ee}", "🇸b"),
+            ("\u{200d}💻b", "👩", "b"),
+        ] {
+            let mut buffer = NoteBuffer::from_text(after);
+            buffer.home();
+            for ch in typed.chars() {
+                buffer.insert(ch);
+            }
+            buffer.delete();
+            assert_eq!(buffer.text(), format!("{typed}{left}"));
+        }
+    }
+
+    #[test]
+    fn typing_after_two_lines_join_goes_in_at_the_join() {
+        for by_delete in [false, true] {
+            let mut buffer = NoteBuffer::from_text("a\n\u{301}b");
+            buffer.home();
+            if by_delete {
+                buffer.left();
+                buffer.delete();
+            } else {
+                buffer.backspace();
+            }
+            buffer.insert('x');
+            assert_eq!(buffer.text(), "ax\u{301}b");
+        }
     }
 
     #[test]

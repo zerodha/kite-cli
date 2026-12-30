@@ -18,6 +18,7 @@ mod price_trail;
 mod settings;
 mod split;
 mod subscriptions;
+mod text_input;
 mod ticket;
 pub(crate) mod ticks;
 mod ui;

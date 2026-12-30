@@ -327,7 +327,7 @@ mod render_tests {
 
     pub(super) fn theme_picker(count: usize) -> ThemePickerState {
         ThemePickerState {
-            input: String::new(),
+            input: crate::tui::text_input::TextInput::default(),
             selected: 0,
             results: theme_results(count),
             preview_base: settings::preset("kite"),

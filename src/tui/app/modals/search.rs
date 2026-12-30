@@ -1,12 +1,13 @@
 use super::super::panes::chain::underlying_of;
 use super::super::{App, Modal, SearchPurpose, ToastLevel};
 use crate::tui::instruments::{Instrument, InstrumentStore};
+use crate::tui::text_input::TextInput;
 use crate::tui::workspace::PaneId;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 #[derive(Debug)]
 pub struct SearchState {
-    pub input: String,
+    pub input: TextInput,
     pub selected: usize,
     pub results: Vec<Instrument>,
     pub purpose: SearchPurpose,
@@ -17,7 +18,7 @@ pub struct SearchState {
 impl Default for SearchState {
     fn default() -> Self {
         Self {
-            input: String::new(),
+            input: TextInput::default(),
             selected: 0,
             results: Vec::new(),
             purpose: SearchPurpose::default(),
@@ -104,15 +105,7 @@ impl App {
             KeyCode::Char('p') if key.modifiers == KeyModifiers::CONTROL => {
                 state.selected = state.selected.saturating_sub(1);
             }
-            KeyCode::Backspace => {
-                state.input.pop();
-                state.selected = 0;
-                if let Some(store) = &self.instruments {
-                    state.refresh(store);
-                }
-            }
-            KeyCode::Char(c) if crate::tui::event::is_text_key(key) => {
-                state.input.push(c);
+            _ if state.input.key(key) => {
                 state.selected = 0;
                 if let Some(store) = &self.instruments {
                     state.refresh(store);

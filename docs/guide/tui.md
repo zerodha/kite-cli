@@ -409,7 +409,7 @@ Press `I` to cycle the technical indicator overlay: `none`, `SMA(20)`, `EMA(20)`
 Press `n` from anywhere to open the local scratchpad and trading journal—useful for recording trade theses, price levels, or position notes. Notes are stored strictly on your local machine (`~/.config/kite/notes.json`) and require no network calls once the TUI is running, remaining accessible even if your network connection or session drops.
 
 - **List navigation:** Press `j`/`k` to select a note, `n` to create a note attached to the currently selected instrument (on Watch, Positions, Holdings, or Overview snapshots), `Shift-N` to create a general note without an instrument tag, `e` or `Enter` to edit the selected note, `d` to delete it (after confirmation), and `Esc` or `q` to close the pad. Instrument-linked notes store the exchange and trading symbol (`NSE:INFY`) so they survive contract rollovers.
-- **Editor controls:** Inside the note editor, all printable keys insert text—**`Esc` is the only key that exits the editor**. `Enter` inserts a newline, arrow keys and `Home`/`End` move by full Unicode graphemes, `Tab` inserts four spaces, and multi-line bracketed paste preserves line breaks.
+- **Editor controls:** Inside the note editor, all printable keys insert text—**`Esc` is the only key that exits the editor**. `Enter` inserts a newline, arrow keys and `Home`/`End` move by full Unicode graphemes, `Delete` removes the character under the cursor, `Tab` inserts four spaces, and multi-line bracketed paste preserves line breaks.
 - **Automatic saving:** Pressing `Esc` saves the note immediately (empty notes are discarded with a notice). Open edits are also flushed to disk automatically if you quit, log out, your session expires, or the process receives `SIGTERM` or `SIGHUP`. If a late save fails on exit, the error is printed after the terminal screen is restored.
 - **File safety:** An empty or whitespace-only `notes.json` initialises an empty pad, and UTF-8 BOMs are accepted. If `notes.json` contains malformed JSON or cannot be read, the TUI refuses to overwrite it and warns you in the notes pad title.
 
@@ -417,7 +417,7 @@ Press `n` from anywhere to open the local scratchpad and trading journal—usefu
 
 ## Command palette and action menu
 
-Press `:` to open the command palette. Press `Tab` to autocomplete, `Enter` to execute the selected command, and `Esc` to close. Commands are case-insensitive.
+Press `:` to open the command palette. Press `Tab` to autocomplete, `Enter` to execute the selected command, and `Esc` to close. `←`/`→`, `Home`/`End`, `Backspace` and `Delete` edit the text, as in instrument search and the theme filter. Commands are case-insensitive.
 
 | Input | Action |
 | --- | --- |

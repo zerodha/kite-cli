@@ -2,6 +2,7 @@ use super::{HitAction, HitText, hint_key};
 use crate::tui::app::App;
 use crate::tui::form::{ControlIntent, FormViewport, ModalField};
 use crate::tui::format;
+use crate::tui::text_input::TextInput;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -386,7 +387,7 @@ impl BodyPlan {
     }
 }
 
-pub fn query_row(label: &str, value: &str, content: u16) -> Line<'static> {
+pub fn query_row(label: &str, input: &TextInput, content: u16) -> Line<'static> {
     let focus = format::title_style();
     let mut spans = vec![
         Span::styled("> ", focus),
@@ -396,12 +397,19 @@ pub fn query_row(label: &str, value: &str, content: u16) -> Line<'static> {
         ),
         Span::raw("  "),
     ];
-    spans.extend(well_spans(
-        value,
-        content.saturating_sub(CONTROL_COLUMN),
-        true,
-        false,
+    let bracket = Style::default().fg(format::accent());
+    let room = content.saturating_sub(CONTROL_COLUMN).saturating_sub(2);
+    let value = input.spans(room);
+    let used: usize = value
+        .iter()
+        .map(|span| format::display_width(&span.content))
+        .sum();
+    spans.push(Span::styled("[", bracket));
+    spans.extend(value);
+    spans.push(Span::raw(
+        " ".repeat(usize::from(room).saturating_sub(used)),
     ));
+    spans.push(Span::styled("]", bracket));
     Line::from(spans)
 }
 

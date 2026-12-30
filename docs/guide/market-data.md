@@ -117,7 +117,7 @@ NSE       CENTRALBK-BE   CENTRAL BANK OF INDIA            3813889  EQ           
 
 ### The cache
 
-Kite publishes a refreshed instrument master every morning around **07:00 IST**. The local cache is considered fresh if downloaded after the most recent 07:00 IST boundary, and stale otherwise. When a command needs instrument data and the cache is missing or stale, `kite` automatically downloads the updated list (~90 MB, no session required). If the download fails, `kite` warns on `stderr` and uses the saved list for up to a week. `orders place` does not: it needs today's lot size to split an iceberg order.
+Kite publishes a refreshed instrument master every morning around **07:00 IST**. The local cache is considered fresh if downloaded after the most recent 07:00 IST boundary, and stale otherwise. When a command needs instrument data and the cache is missing or stale, `kite` automatically downloads the updated list (~90 MB, no session required). If the download fails, `kite` warns on `stderr` and uses the saved list for up to a week. Contracts that have expired since are left out. Orders do not use it, as lot and tick sizes can change: an iceberg split in `orders place`, `--order` in `alerts create`, and order forms in the TUI need today's list.
 
 ```text
 $ kite market cache info

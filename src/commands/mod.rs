@@ -144,7 +144,7 @@ fn find_instrument<'a>(store: &'a InstrumentStore, requested: &str) -> Result<&'
 }
 
 /// The instrument list, or the last one saved when today's cannot be downloaded.
-/// Order quantities must not come from this: an old list can have an old lot size.
+/// Orders must not be made from this: an old list can have old lot and tick sizes.
 async fn instrument_list(rt: &Runtime) -> Result<InstrumentStore> {
     let error = match instruments::load(&rt.app_uuid()?).await {
         Ok(store) => return Ok(store),

@@ -329,6 +329,7 @@ impl App {
                     ToastLevel::Info,
                     format!("instrument master loaded ({} instruments)", store.len()),
                 );
+                self.instruments_stand_in = false;
                 self.use_instruments(store);
             }
             // Today's list may have loaded meanwhile.
@@ -341,6 +342,7 @@ impl App {
                             format::datetime_ist_string(saved)
                         ),
                     );
+                    self.instruments_stand_in = true;
                     self.use_instruments(store);
                 }
             }
@@ -562,6 +564,8 @@ mod tests {
         assert!(app.toasts().back().unwrap().text.contains("saved on 2026-"));
         // The download is still due again, and an order form says why a contract is missing.
         assert!(app.instruments_error.is_some());
+        assert!(app.order_specs(1).is_none(), "its lot size may be old");
+        assert!(app.toasts().back().unwrap().text.contains("did not load"));
         assert!(
             app.instrument_reload
                 .start_if_due(crate::tui::app::now_epoch() + 60)
@@ -571,6 +575,7 @@ mod tests {
         assert!(app.instruments_error.is_none());
         app.on_data(DataEvent::SavedInstruments(list("OLD"), 1_798_600_000));
         assert!(has(&app, "NEW"), "an older list never replaces today's");
+        assert!(app.order_specs(1).is_some());
     }
 
     #[tokio::test]

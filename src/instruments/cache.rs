@@ -55,12 +55,13 @@ pub(crate) async fn load_from(
     refresh_from(url, path, &download_client(app_uuid)?).await
 }
 
-/// How old a saved list may be to stand in for today's. An exchange gives the
-/// token of an expired contract to a new one, so an old list can name the wrong one.
+/// How old a saved list may be to stand in for today's.
 const STAND_IN_AGE: Duration = Duration::from_hours(7 * 24);
 
 /// The saved list, although a newer one is published, and when it was saved in
-/// epoch seconds. For when [`load`] fails.
+/// epoch seconds. For when [`load`] fails. It leaves out the contracts that have
+/// expired: an exchange gives their tokens to new ones, whose prices would show
+/// under the old names. Lot and tick sizes can be out of date.
 pub async fn load_recent() -> Option<(InstrumentStore, u64)> {
     recent_from(&cache_path()?, SystemTime::now()).await
 }
@@ -70,12 +71,31 @@ async fn recent_from(path: &Path, now: SystemTime) -> Option<(InstrumentStore, u
     if now.duration_since(saved).ok()? > STAND_IN_AGE {
         return None;
     }
-    let store = load_cached(path)
+    let store = load_cached(path).await.ok()?;
+    let today = crate::tui::format::date_ist_string(epoch_secs(now)?);
+    let store = blocking(move || Ok(without_expired(store, &today)))
         .await
         .ok()
         .filter(|store| !store.is_empty())?;
-    let saved = saved.duration_since(SystemTime::UNIX_EPOCH).ok()?;
-    Some((store, saved.as_secs()))
+    Some((store, epoch_secs(saved)?))
+}
+
+fn epoch_secs(time: SystemTime) -> Option<u64> {
+    let since = time.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    Some(since.as_secs())
+}
+
+fn without_expired(store: InstrumentStore, today: &str) -> InstrumentStore {
+    let expired = |instrument: &Instrument| {
+        let expiry = instrument.expiry.as_deref().unwrap_or_default();
+        !expiry.is_empty() && expiry < today
+    };
+    let mut rows = store.first(store.len());
+    if !rows.iter().any(expired) {
+        return store;
+    }
+    rows.retain(|instrument| !expired(instrument));
+    InstrumentStore::new(rows)
 }
 
 /// Download and parse the master, publishing the cache only after parsing succeeds.
@@ -825,6 +845,23 @@ mod tests {
         let (store, _) = recent_from(&path, now + 6 * day).await.unwrap();
         assert_eq!(store.len(), 1);
         assert!(recent_from(&path, now + 8 * day).await.is_none());
+
+        let row = |symbol: &str, token: u32, expiry: &str| {
+            serde_json::json!({
+                "instrument_token": token, "tradingsymbol": symbol, "name": "NIFTY",
+                "exchange": "NFO", "segment": "NFO-FUT", "instrument_type": "FUT",
+                "expiry_date": expiry, "lot_size": 65, "tick_size": 0.05
+            })
+            .to_string()
+        };
+        let rows = [
+            row("OLDFUT", 1, "2020-01-30"),
+            row("NEWFUT", 2, "2099-01-30"),
+        ];
+        std::fs::write(&path, rows.join("\n")).unwrap();
+        let (store, _) = recent_from(&path, now + day).await.unwrap();
+        assert!(store.by_exact_symbol("OLDFUT").is_empty(), "it has expired");
+        assert_eq!(store.by_exact_symbol("NEWFUT").len(), 1);
 
         std::fs::write(&path, "not a list").unwrap();
         assert!(recent_from(&path, now + day).await.is_none());

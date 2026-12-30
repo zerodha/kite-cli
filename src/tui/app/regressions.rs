@@ -1,17 +1,18 @@
 use super::navigation::tests::stocked;
 use super::test_support::{
-    H, W, ato_alert, char_key, char_key_code, edit_ticket, listed_app, master_inst, mock_app,
-    open_and_review, open_ticket_state, position, render, screen, server_alert, test_app,
+    H, W, ato_alert, char_key, char_key_code, edit_ticket, listed_app, ltp_tick, master_inst,
+    mock_app, open_and_review, open_ticket_state, position, render, screen, server_alert, test_app,
     ticket_app,
 };
 use super::{
-    AlertFormFocus, App, AtoItemFocus, Modal, OrderDetailState, SearchPurpose, SearchState, Side,
-    ToastLevel,
+    AlertFormFocus, AlertFormStage, App, AtoItemFocus, Modal, OrderDetailState, SearchPurpose,
+    SearchState, Side, ToastLevel,
 };
 use crate::tui::candles::SeriesKey;
 use crate::tui::data::{AlertListSequence, DataEvent, Order, OrderHistoryRequest};
 use crate::tui::event::AppEvent;
 use crate::tui::instruments::InstrumentStore;
+use crate::tui::text_input::TextInput;
 use crate::tui::ticket::{ConversionField, PendingAction, PositionConversionState, TicketField};
 use crate::tui::workspace::PaneId;
 use crate::tui::workspace::Preset;
@@ -47,7 +48,7 @@ fn paste_into_search_cannot_execute_a_second_line() {
 
 #[tokio::test]
 async fn a_pasted_number_never_becomes_another_number() {
-    fn field(app: &mut App) -> &mut String {
+    fn field(app: &mut App) -> &mut TextInput {
         match app.modals.last_mut() {
             Some(Modal::Ticket(state)) => state.focused_number().expect("a number field").0,
             Some(Modal::PositionConvert(state)) => {
@@ -96,17 +97,261 @@ async fn a_pasted_number_never_becomes_another_number() {
         ("alert", Box::new(alert)),
         ("basket order", Box::new(item)),
     ] {
-        field(&mut app).clear();
+        *field(&mut app) = TextInput::default();
         app.on_event(AppEvent::Paste("12".into()));
-        assert_eq!(field(&mut app), "12", "{name}");
+        assert_eq!(*field(&mut app), "12", "{name}");
         app.on_event(AppEvent::Paste("10 @ 1520.50".into()));
-        assert_eq!(field(&mut app), "12", "{name}");
+        assert_eq!(*field(&mut app), "12", "{name}");
         assert!(
             screen(&app, W, H).contains("nothing pasted"),
             "{name} does not say why"
         );
+        app.on_key(char_key_code(KeyCode::Home));
         app.on_event(AppEvent::Paste("₹1,000\n".into()));
-        assert_eq!(field(&mut app), "1000", "{name}");
+        assert_eq!(*field(&mut app), "1000", "{name}");
+    }
+}
+
+fn press(app: &mut App, keys: &[KeyCode]) {
+    for key in keys {
+        app.on_key(char_key_code(*key));
+    }
+}
+
+fn reviewed(app: &App) -> &PendingAction {
+    match app.modals.last() {
+        Some(Modal::Confirm(review)) => &review.action,
+        other => panic!("no review: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn an_order_is_reviewed_as_edited_in_the_middle_of_its_numbers() {
+    use KeyCode::{Backspace, Char, Delete, End, Enter, Home, Left, Right, Tab};
+    let mut app = ticket_app();
+    edit_ticket(&mut app, |state| {
+        state.order_type = kiteconnect::OrderType::Sl;
+        state.price = "1500.00".into();
+        state.trigger = "1490.00".into();
+    });
+
+    press(&mut app, &[Char('0'), Char('0'), Char('0')]);
+    assert_eq!(open_ticket_state(&app).qty, "1000", "typing appends");
+    press(&mut app, &[Home, Delete, Char('2'), Right, Char('5')]);
+    assert_eq!(open_ticket_state(&app).qty, "20500");
+
+    press(&mut app, &[Tab, Tab, Home, Right, Delete, Char('6')]);
+    assert_eq!(open_ticket_state(&app).price, "1600.00");
+    press(&mut app, &[Tab, Left, Left, Left, Backspace, Char('5')]);
+    assert_eq!(open_ticket_state(&app).trigger, "1495.00");
+    press(&mut app, &[Home, End, Backspace, Char('5')]);
+    assert_eq!(open_ticket_state(&app).trigger, "1495.05");
+    assert_eq!(
+        open_ticket_state(&app).order_type,
+        kiteconnect::OrderType::Sl,
+        "a cursor key chose another order type"
+    );
+
+    press(&mut app, &[Enter]);
+    let sent = crate::tui::ticket::wire_form(reviewed(&app));
+    for (field, value) in [
+        ("quantity", "20500"),
+        ("price", "1600"),
+        ("trigger_price", "1495.05"),
+    ] {
+        assert!(sent.contains(&(field.into(), value.into())), "{sent:?}");
+    }
+    let shown = screen(&app, W, H);
+    assert!(shown.contains("20500"), "{shown}");
+    assert!(shown.contains("SL @ 1600 trg 1495.05"), "{shown}");
+}
+
+#[tokio::test]
+async fn a_gtt_is_reviewed_as_edited_in_the_middle_of_its_numbers() {
+    use KeyCode::{Char, Delete, Enter, Home, Left, Right};
+    let mut app = listed_app();
+    app.on_ws(kiteconnect::ticker::TickerEvent::Connected);
+    app.on_ws(kiteconnect::ticker::TickerEvent::Ticks(vec![ltp_tick(
+        1, 1500.0,
+    )]));
+    app.open_gtt_ticket(
+        Side::Sell,
+        "NSE".into(),
+        "INFY".into(),
+        1,
+        15,
+        None,
+        None,
+        None,
+        None,
+    );
+    edit_ticket(&mut app, |state| {
+        state.gtt_oco = true;
+        state.gtt_trailing = true;
+        state.price = "1400.00".into();
+        state.trigger = "1410.00".into();
+        state.qty2 = "15".into();
+        state.price2 = "1600.00".into();
+        state.trigger2 = "1590.00".into();
+        state.trailing_points = "2.00".into();
+    });
+    let replace_second = |digit| [Home, Right, Delete, Char(digit)];
+    for (field, digit) in [
+        (TicketField::Quantity, '2'),
+        (TicketField::Price, '3'),
+        (TicketField::Trigger, '3'),
+        (TicketField::TargetQuantity, '1'),
+        (TicketField::TargetPrice, '7'),
+        (TicketField::TargetTrigger, '6'),
+    ] {
+        edit_ticket(&mut app, |state| state.focus = field);
+        press(&mut app, &replace_second(digit));
+    }
+    edit_ticket(&mut app, |state| state.focus = TicketField::TrailPoints);
+    press(&mut app, &[Left, Left, Left, Char('5')]);
+
+    press(&mut app, &[Enter]);
+    let (_, condition, orders) = crate::tui::ticket::gtt_wire_form(reviewed(&app));
+    assert_eq!(
+        condition["trigger_values"],
+        serde_json::json!([1310.0, 1690.0])
+    );
+    assert_eq!(condition["trailing_points"][0], 25.0, "{condition}");
+    for (leg, quantity, price) in [(0, 12, 1300.0), (1, 11, 1700.0)] {
+        assert_eq!(orders[leg]["quantity"], quantity);
+        assert_eq!(orders[leg]["price"], price);
+    }
+}
+
+#[tokio::test]
+async fn a_conversion_is_reviewed_as_edited_in_the_middle_of_its_quantity() {
+    use KeyCode::{Char, Enter, Home, Left, Right, Tab};
+    let mut app = test_app();
+    let mut net = position("INFY", 1, 150, 0.0, 100.0, 100.0);
+    net.day_buy_quantity = 150;
+    let state = PositionConversionState::new(&net, 1).expect("a day bucket is convertible");
+    app.modals.push(Modal::PositionConvert(Box::new(state)));
+    press(&mut app, &[Tab, Left, KeyCode::Backspace, Char('2')]);
+    press(&mut app, &[Home, Right, KeyCode::Delete, Enter]);
+    let PendingAction::ConvertPosition { form } = reviewed(&app) else {
+        panic!("not a conversion");
+    };
+    assert!(form.contains(&("quantity".into(), "10".into())), "{form:?}");
+}
+
+#[tokio::test]
+async fn an_alert_is_reviewed_as_edited_in_the_middle_of_its_numbers() {
+    use KeyCode::{Backspace, Char, Delete, Enter, Home, Left, Right, Tab};
+    let mut app = test_app();
+    app.list_contracts_for_test(&[("NSE", "GOLDBEES", 3_693_569)]);
+    app.open_alert_edit(&ato_alert());
+    app.open_ato_item_edit();
+    let item = |app: &mut App, change: &dyn Fn(&mut crate::tui::app::AtoItemFormState)| {
+        let Some(Modal::AtoItem(state)) = app.modals.last_mut() else {
+            panic!("the basket order is not open");
+        };
+        change(state);
+    };
+    item(&mut app, &|state| {
+        state.order_type = 2; // SL
+        state.validity = 2; // TTL
+        state.quantity = "15".into();
+        state.price = "72.00".into();
+        state.trigger = "71.00".into();
+        state.ttl = "15".into();
+        state.focus = AtoItemFocus::Quantity;
+    });
+    press(&mut app, &[Home, Right, Delete, Char('2')]);
+    item(&mut app, &|state| state.focus = AtoItemFocus::Price);
+    press(&mut app, &[Home, Delete, Char('8')]);
+    item(&mut app, &|state| state.focus = AtoItemFocus::Trigger);
+    press(
+        &mut app,
+        &[Left, Left, Backspace, Backspace, Char('0'), Char('.')],
+    );
+    item(&mut app, &|state| state.focus = AtoItemFocus::Ttl);
+    press(&mut app, &[Home, Char('1'), Enter]);
+
+    let Some(Modal::Alert(form)) = app.modals.last_mut() else {
+        panic!(
+            "the order did not go into the basket: {:?}",
+            app.modals.last()
+        );
+    };
+    form.level = "1500.00".into();
+    form.focus = AlertFormFocus::Level;
+    press(&mut app, &[Home, Right, Delete, Char('6'), Tab, Enter]);
+    let Some(Modal::Alert(form)) = app.modals.last() else {
+        panic!("the alert form closed");
+    };
+    assert_eq!(form.stage, AlertFormStage::Review, "{:?}", form.issue);
+    let sent = form.params(form.level.parse().expect("a level"));
+    assert_eq!(sent.rhs_constant.to_string(), "1600");
+    let order = form.draft.items()[0].editable().expect("an editable order");
+    assert_eq!(order.quantity, 12);
+    assert_eq!(order.price.to_string(), "82");
+    assert_eq!(order.trigger_price.to_string(), "70");
+    assert_eq!(order.validity_ttl, 115);
+    let shown = screen(&app, W, H);
+    assert!(shown.contains(">= 1600"), "{shown}");
+    assert!(
+        shown.contains("12 CNC SL 82.00 trigger 70.00 TTL 115"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_moved_cursor_does_not_keep_the_level_of_another_attribute() {
+    let mut app = test_app();
+    app.ticks.insert(1, ltp_tick(1, 1520.0));
+    app.open_alert_form("NSE", "INFY", 1, "NSE");
+    let level = |app: &App| match app.modals.last() {
+        Some(Modal::Alert(state)) => state.level.to_string(),
+        _ => panic!("the alert form is open"),
+    };
+    let focus = |app: &mut App, field| match app.modals.last_mut() {
+        Some(Modal::Alert(state)) => state.focus = field,
+        _ => panic!("the alert form is open"),
+    };
+    focus(&mut app, AlertFormFocus::Level);
+    press(&mut app, &[KeyCode::End]);
+    focus(&mut app, AlertFormFocus::Attribute);
+    press(&mut app, &[KeyCode::Right]);
+    assert_ne!(level(&app), "1520.00", "the level follows the attribute");
+    press(&mut app, &[KeyCode::Left]);
+    focus(&mut app, AlertFormFocus::Level);
+    press(&mut app, &[KeyCode::Char('9')]);
+    assert_eq!(level(&app), "9", "a key replaces the new suggestion");
+}
+
+#[test]
+fn moving_the_cursor_keeps_the_suggested_alert_level() {
+    use KeyCode::{Backspace, Char, Delete, Down, End, Home, Left, Right, Up};
+    for (keys, level) in [
+        (&[Char('9')][..], "9"),
+        (&[Char('x')], "1520.00"),
+        (&[Home, Delete, Char('2')], "2520.00"),
+        (&[Left, Left, Left, Backspace, Char('5')], "1525.00"),
+        (&[Home, End, Char('5')], "1520.005"),
+        (&[Right, Char('5')], "1520.005"),
+        (&[Home, Char('-')], "-1520.00"),
+        (&[Home, Right, Char('-')], "1520.00"),
+        (&[Home, Up], "1520.05"),
+        (&[Home, Down, Backspace], "1519.9"),
+    ] {
+        let mut app = test_app();
+        app.ticks.insert(1, ltp_tick(1, 1520.0));
+        app.open_alert_form("NSE", "INFY", 1, "NSE");
+        let Some(Modal::Alert(state)) = app.modals.last_mut() else {
+            panic!("the alert form is open");
+        };
+        state.focus = AlertFormFocus::Level;
+        press(&mut app, keys);
+        assert!(
+            matches!(app.modals.last(), Some(Modal::Alert(state)) if state.level == level),
+            "{keys:?}: {:?}",
+            app.modals.last()
+        );
     }
 }
 
@@ -848,8 +1093,8 @@ async fn a_rejected_autoslice_slice_is_reported() {
         open_and_review(&mut app, "NSE", "INFY", 408_065, |state| {
             state.autoslice = false;
             state.freeze_quantity = Some(1800);
-            state.qty = "9000".to_string();
-            state.price = "1500".to_string();
+            state.qty = "9000".into();
+            state.price = "1500".into();
         });
         app.on_key(char_key('y'));
         loop {
@@ -872,8 +1117,8 @@ async fn a_rejected_autoslice_slice_is_reported() {
 fn amo_needed(open: impl FnOnce(&mut App)) -> App {
     let mut app = listed_app();
     open_and_review(&mut app, "NSE", "INFY", 1, |state| {
-        state.qty = "1".to_string();
-        state.price = "1500".to_string();
+        state.qty = "1".into();
+        state.price = "1500".into();
     });
     app.on_key(char_key('y'));
     assert!(app.pending_action && app.modals.is_empty());
@@ -973,8 +1218,8 @@ async fn the_first_repeat_of_the_key_that_sent_the_order_does_not_confirm_the_am
         let (events_tx, mut events) = tokio::sync::mpsc::channel(64);
         app.events_tx = events_tx;
         open_and_review(&mut app, "NSE", "INFY", 1, |state| {
-            state.qty = "1".to_string();
-            state.price = "1500".to_string();
+            state.qty = "1".into();
+            state.price = "1500".into();
         });
         render(&app, 100, 30);
         app.on_event(AppEvent::key(char_key('y')));
@@ -1035,8 +1280,8 @@ async fn an_amo_review_never_comes_up_over_something_else() {
     let shown = app.toasts().len();
     app.modals.clear();
     open_and_review(&mut app, "NSE", "INFY", 1, |state| {
-        state.qty = "1".to_string();
-        state.price = "1500".to_string();
+        state.qty = "1".into();
+        state.price = "1500".into();
     });
     app.on_key(char_key('y'));
     app.open_notes();
@@ -1074,8 +1319,8 @@ async fn kite_gets_the_amo_only_after_the_second_review() {
     let (mut app, mut events) = mock_app(&server);
     app.list_contracts_for_test(&[("NSE", "INFY", 408_065)]);
     open_and_review(&mut app, "NSE", "INFY", 408_065, |state| {
-        state.qty = "1".to_string();
-        state.price = "1500".to_string();
+        state.qty = "1".into();
+        state.price = "1500".into();
     });
     let mut reply = async |app: &mut App| loop {
         let event = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv())
@@ -1189,7 +1434,7 @@ fn a_command_changed_in_the_middle_is_read_again() {
     }
     app.on_key(char_key_code(KeyCode::Enter));
     let ticket = open_ticket_state(&app);
-    assert_eq!((ticket.side, ticket.qty.as_str()), (Side::Sell, "5"));
+    assert_eq!((ticket.side, &*ticket.qty), (Side::Sell, "5"));
 }
 
 /// Every view of text that is taller than a terminal of 20 rows, with its first

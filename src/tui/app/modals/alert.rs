@@ -3,6 +3,7 @@ use super::ato::{BasketKey, basket_key};
 use crate::tui::alerts::{self, Attribute, Operator};
 use crate::tui::data::Alert;
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
+use crate::tui::text_input::TextInput;
 use crate::tui::ticket::{NumberEdit, edit_signed_numeric, step_signed_number};
 use crossterm::event::{KeyCode, KeyEvent};
 use kiteconnect::{AlertParams, AlertRhsType, AlertStatus, AlertType, BasketWrite};
@@ -17,6 +18,7 @@ fn alert_lhs_exchange<'a>(exchange: &'a str, segment: &str) -> &'a str {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlertFormFocus {
+    Name,
     Kind,
     Attribute,
     Level,
@@ -26,7 +28,8 @@ pub enum AlertFormFocus {
 }
 
 impl AlertFormFocus {
-    pub const ALL: [AlertFormFocus; 5] = [
+    const ALL: [AlertFormFocus; 6] = [
+        AlertFormFocus::Name,
         AlertFormFocus::Kind,
         AlertFormFocus::Attribute,
         AlertFormFocus::Level,
@@ -34,8 +37,13 @@ impl AlertFormFocus {
         AlertFormFocus::Basket,
     ];
 
+    /// The fields of a form. Only an ATO has a basket, which is last.
+    fn rows(ato: bool) -> &'static [Self] {
+        if ato { &Self::ALL } else { &Self::ALL[..5] }
+    }
+
     fn cycle(self, delta: isize, ato: bool) -> Self {
-        let rows = if ato { &Self::ALL[..] } else { &Self::ALL[..4] };
+        let rows = Self::rows(ato);
         let index = rows
             .iter()
             .position(|focus| *focus == self)
@@ -54,17 +62,27 @@ pub enum AlertFormStage {
     Submitting(crate::tui::data::AlertRequestId),
 }
 
+/// Where the level in the form comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LevelFrom {
+    /// The current value, which follows the attribute. The first key replaces it.
+    Suggestion,
+    /// The same, but the cursor was moved in it, so a key edits it.
+    SuggestionToEdit,
+    User,
+}
+
 #[derive(Debug)]
 pub struct AlertFormState {
     pub exchange: String,
     pub tradingsymbol: String,
 
-    pub name: String,
+    pub name: TextInput,
     pub instrument_token: u32,
     pub attribute: Attribute,
-    pub level: String,
+    pub level: TextInput,
 
-    pub level_edited: bool,
+    pub level_from: LevelFrom,
     pub operator: Operator,
     pub focus: AlertFormFocus,
     pub tick_size: f64,
@@ -91,16 +109,39 @@ pub struct AlertFormState {
 }
 
 impl AlertFormState {
-    /// The first key replaces a suggested level, so it adds to no text.
-    pub fn focused_number(&self) -> Option<(String, NumberEdit)> {
-        (self.stage == AlertFormStage::Edit && self.focus == AlertFormFocus::Level).then(|| {
-            let level = if self.level_edited {
-                self.level.clone()
-            } else {
-                String::new()
-            };
-            (level, edit_signed_numeric as NumberEdit)
-        })
+    pub fn focused_number(&mut self) -> Option<(&mut TextInput, NumberEdit)> {
+        (self.stage == AlertFormStage::Edit && self.focus == AlertFormFocus::Level)
+            .then_some((&mut self.level, edit_signed_numeric as NumberEdit))
+    }
+
+    /// The first character typed replaces a suggested level. A key that moves the
+    /// cursor keeps the level, to edit it.
+    fn edit_level(&mut self, key: KeyEvent) {
+        let mut level = match key.code {
+            KeyCode::Char(_) if self.level_from == LevelFrom::Suggestion => TextInput::default(),
+            _ => self.level.clone(),
+        };
+        if edit_signed_numeric(&mut level, key) {
+            self.clear_issue(AlertFormFocus::Level);
+            self.level = level;
+            self.level_from = LevelFrom::User;
+        } else if matches!(
+            key.code,
+            KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End
+        ) {
+            self.level = level;
+            if self.level_from == LevelFrom::Suggestion {
+                self.level_from = LevelFrom::SuggestionToEdit;
+            }
+        }
+        self.viewport.request_reveal();
+    }
+
+    fn edit_name(&mut self, key: KeyEvent) {
+        if self.name.key(key) {
+            self.clear_issue(AlertFormFocus::Name);
+        }
+        self.viewport.request_reveal();
     }
 
     fn toggle_kind(&mut self) {
@@ -135,11 +176,7 @@ impl AlertFormState {
     }
 
     pub fn visible(&self) -> &'static [AlertFormFocus] {
-        if self.ato {
-            &AlertFormFocus::ALL
-        } else {
-            &AlertFormFocus::ALL[..4]
-        }
+        AlertFormFocus::rows(self.ato)
     }
 
     pub fn clear_issue(&mut self, field: AlertFormFocus) {
@@ -261,12 +298,12 @@ impl App {
         self.modals.push(Modal::Alert(Box::new(AlertFormState {
             exchange: alert_lhs_exchange(exchange, segment).to_string(),
 
-            name: tradingsymbol.to_string(),
+            name: tradingsymbol.into(),
             tradingsymbol: tradingsymbol.to_string(),
             instrument_token: token,
             attribute,
-            level: self.seeded_level(token, attribute, exchange),
-            level_edited: false,
+            level: self.seeded_level(token, attribute, exchange).into(),
+            level_from: LevelFrom::Suggestion,
             operator: Operator::GreaterThanOrEqual,
             focus: AlertFormFocus::Kind,
             tick_size,
@@ -342,15 +379,15 @@ impl App {
             tradingsymbol: alert.lhs_tradingsymbol.clone(),
 
             name: if alert.name.is_empty() {
-                alert.lhs_tradingsymbol.clone()
+                alert.lhs_tradingsymbol.as_str().into()
             } else {
-                alert.name.clone()
+                alert.name.as_str().into()
             },
             instrument_token: token,
             attribute,
-            level: alert.rhs_constant.to_string(),
+            level: alert.rhs_constant.to_string().into(),
 
-            level_edited: true,
+            level_from: LevelFrom::User,
             operator,
             focus: AlertFormFocus::Kind,
             tick_size,
@@ -437,13 +474,14 @@ impl App {
                     .and_then(|tick| state.attribute.current_value(tick))
                     .unwrap_or(0.0);
                 state.level =
-                    step_signed_number(&state.level, state.tick_size, direction, current_value);
-                state.level_edited = true;
+                    step_signed_number(&state.level, state.tick_size, direction, current_value)
+                        .into();
+                state.level_from = LevelFrom::User;
                 state.clear_issue(AlertFormFocus::Level);
                 state.viewport.request_reveal();
             }
             KeyCode::Left | KeyCode::Right | KeyCode::Char(' ')
-                if state.focus != AlertFormFocus::Level =>
+                if !matches!(state.focus, AlertFormFocus::Name | AlertFormFocus::Level) =>
             {
                 let intent = if key.code == KeyCode::Left {
                     ControlIntent::Previous
@@ -453,18 +491,8 @@ impl App {
                 let focus = state.focus;
                 self.select_alert(&mut state, focus, intent);
             }
-            code if state.focus == AlertFormFocus::Level => {
-                if !state.level_edited && matches!(code, KeyCode::Char(_)) {
-                    state.level.clear();
-                }
-                let before = state.level.clone();
-                edit_signed_numeric(&mut state.level, code);
-                if state.level != before {
-                    state.level_edited = true;
-                    state.clear_issue(AlertFormFocus::Level);
-                    state.viewport.request_reveal();
-                }
-            }
+            _ if state.focus == AlertFormFocus::Name => state.edit_name(key),
+            _ if state.focus == AlertFormFocus::Level => state.edit_level(key),
             _ => {}
         }
         self.modals.push(Modal::Alert(state));
@@ -501,6 +529,8 @@ impl App {
         state: &AlertFormState,
     ) -> Result<f64, FormIssue<AlertFormFocus>> {
         self.check_edited_alert(state)?;
+        alerts::validate_name(&state.name)
+            .map_err(|message| FormIssue::at(AlertFormFocus::Name, message))?;
         let level = state
             .level
             .trim()
@@ -508,8 +538,10 @@ impl App {
             .ok()
             .filter(|level| level.is_finite())
             .ok_or_else(|| FormIssue::at(AlertFormFocus::Level, "Level must be a number."))?;
+        // A disabled alert cannot fire, so it may be saved with a condition that is true.
         let current_value = self
             .tick(state.instrument_token)
+            .filter(|_| state.saves_enabled())
             .and_then(|tick| state.attribute.current_value(tick));
 
         alerts::validate_level(
@@ -574,9 +606,11 @@ impl App {
                 };
                 state.attribute = state.attribute.cycle(delta);
 
-                if !state.level_edited {
-                    state.level =
-                        self.seeded_level(state.instrument_token, state.attribute, &state.exchange);
+                if state.level_from != LevelFrom::User {
+                    state.level = self
+                        .seeded_level(state.instrument_token, state.attribute, &state.exchange)
+                        .into();
+                    state.level_from = LevelFrom::Suggestion;
                 }
                 state.clear_issue(AlertFormFocus::Attribute);
             }
@@ -598,17 +632,18 @@ impl App {
                     state.basket_selected = index;
                 }
             }
-            AlertFormFocus::Level => {}
+            AlertFormFocus::Name | AlertFormFocus::Level => {}
         }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::super::super::test_support::{
-        alert_form, ato_alert, char_key, char_key_code, issue_message, master_inst, server_alert,
-        test_app,
+        H, W, alert_form, ato_alert, char_key, char_key_code, issue_message, master_inst, mock_app,
+        screen, server_alert, test_app,
     };
-    use super::super::super::{AlertFormFocus, Modal};
+    use super::super::super::{AlertFormFocus, App, Modal};
+    use super::{AlertFormStage, AlertFormState, LevelFrom};
     use crate::tui::alerts::{self, Attribute, Operator};
 
     use crate::tui::instruments::InstrumentStore;
@@ -668,7 +703,7 @@ mod tests {
         let mut state = alert_form(1, Attribute::LastTradedPrice, Operator::GreaterThanOrEqual);
         state.focus = AlertFormFocus::Level;
         state.level = "1520.55".into();
-        state.level_edited = false;
+        state.level_from = LevelFrom::Suggestion;
         app.modals.push(Modal::Alert(state));
         for (pasted, level) in [("1500-1510", "1520.55"), ("1,500.5", "1500.5")] {
             app.on_paste(pasted);
@@ -945,6 +980,138 @@ mod tests {
             .name,
             "INFY"
         );
+    }
+
+    fn name_form(app: &mut App) -> &mut AlertFormState {
+        let Some(Modal::Alert(state)) = app.modals.last_mut() else {
+            panic!("the alert form is open");
+        };
+        state
+    }
+
+    #[test]
+    fn the_name_field_takes_text_and_every_key_that_chooses_elsewhere() {
+        use KeyCode::{BackTab, Backspace, Char, Delete, End, Home, Left, Right};
+        let mut app = test_app();
+        app.open_alert_form("NSE", "INFY", 408_065, "NSE");
+        assert_eq!(
+            name_form(&mut app).name,
+            "INFY",
+            "the default is the symbol"
+        );
+        app.on_key(char_key_code(BackTab));
+        assert_eq!(name_form(&mut app).focus, AlertFormFocus::Name);
+        for (keys, name) in [
+            (
+                &[Char(' '), Char('h'), Char('l'), Char('a')][..],
+                "INFY hla",
+            ),
+            (&[Left, Left, Delete, Backspace, Backspace], "INFYa"),
+            (&[Home, Right, Char('-')], "I-NFYa"),
+            (&[End, Char('7'), KeyCode::Up], "I-NFYa7"),
+        ] {
+            for key in keys {
+                app.on_key(char_key_code(*key));
+            }
+            assert_eq!(name_form(&mut app).name, name, "{keys:?}");
+        }
+        app.on_paste(" dip\nq");
+        let state = name_form(&mut app);
+        assert_eq!(state.name, "I-NFYa7 dip", "only the first line is pasted");
+        assert!(!state.ato, "a key for the name chose the type");
+    }
+
+    #[tokio::test]
+    async fn a_name_kite_does_not_take_is_refused_on_its_field() {
+        let long = "x".repeat(101);
+        for name in ["", "   ", &long] {
+            for ato in [false, true] {
+                let mut app = test_app();
+                let alert = if ato {
+                    ato_alert()
+                } else {
+                    server_alert("INFY", "NSE", ">=", 110.0)
+                };
+                app.open_alert_edit(&alert);
+                name_form(&mut app).name = name.into();
+                app.on_key(char_key_code(KeyCode::Enter));
+                let state = name_form(&mut app);
+                assert_eq!(state.stage, AlertFormStage::Edit);
+                assert_eq!(state.focus, AlertFormFocus::Name);
+                assert_eq!(
+                    issue_message(state),
+                    Some("alert name must contain 1 to 100 characters")
+                );
+                app.on_key(char_key('a'));
+                assert_eq!(name_form(&mut app).issue, None, "an edit clears it");
+                assert!(!app.has_writes_in_flight());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_name_is_sent_for_simple_and_ato_alerts() {
+        use KeyCode::{BackTab, Char, Delete, Enter, Home};
+        for (edit, ato, method, name) in [
+            (false, false, "POST", "GINFY"),
+            (true, false, "PUT", "Guy gold"),
+            (true, true, "PUT", "Guy gold"),
+        ] {
+            let server = httpmock::MockServer::start_async().await;
+            let write = server
+                .mock_async(|when, then| {
+                    when.method(method)
+                        .form_urlencoded_tuple("name", name)
+                        .form_urlencoded_tuple("type", if ato { "ato" } else { "simple" })
+                        .form_urlencoded_tuple_missing("basket");
+                    then.status(200).body(r#"{"status":"success","data":{}}"#);
+                })
+                .await;
+            let (mut app, mut events) = mock_app(&server);
+            if edit {
+                let mut alert = if ato {
+                    ato_alert()
+                } else {
+                    server_alert("INFY", "NSE", ">=", 110.0)
+                };
+                alert.name = "buy gold".into();
+                if !ato {
+                    alert.status = AlertStatus::Disabled;
+                }
+                app.set_alerts(vec![alert.clone()]);
+                app.open_alert_edit(&alert);
+                let form = name_form(&mut app);
+                assert_eq!(form.name, "buy gold");
+                if !ato {
+                    // It is disabled, so its condition may be true now.
+                    form.instrument_token = 408_065;
+                    app.ticks.insert(
+                        408_065,
+                        crate::tui::app::test_support::ltp_tick(408_065, 200.0),
+                    );
+                }
+            } else {
+                app.open_alert_form("NSE", "INFY", 408_065, "NSE");
+                name_form(&mut app).level = "110".into();
+            }
+            let keys = if edit {
+                &[BackTab, Home, Delete, Char('G'), Enter][..]
+            } else {
+                &[BackTab, Home, Char('G'), Enter]
+            };
+            for key in keys {
+                app.on_key(char_key_code(*key));
+            }
+            if ato {
+                assert_eq!(name_form(&mut app).stage, AlertFormStage::Review);
+                let review = screen(&app, W, H);
+                assert!(review.contains("Name: Guy gold"), "{review}");
+                app.on_key(char_key('y'));
+            }
+            let reply = tokio::time::timeout(std::time::Duration::from_secs(5), events.recv());
+            reply.await.expect("Kite answers").expect("an event");
+            write.assert_calls_async(1).await;
+        }
     }
 
     #[test]

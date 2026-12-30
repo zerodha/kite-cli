@@ -504,8 +504,8 @@ mod tests {
         };
         let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, |state| {
-            state.qty = "10".to_string();
-            state.price = "100".to_string();
+            state.qty = "10".into();
+            state.price = "100".into();
         });
         app.on_key(char_key('y'));
         assert!(app.pending_action, "the order is in flight");

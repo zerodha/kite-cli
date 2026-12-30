@@ -142,7 +142,7 @@ pub(in crate::tui::app) mod tests {
         let mut app = ticket_app();
         if let Some(Modal::Ticket(state)) = app.modals.last_mut() {
             state.focus = TicketField::Product;
-            state.qty = "0".to_string();
+            state.qty = "0".into();
         }
         app.press(KeyCode::Enter);
         let state = open_ticket_state(&app);
@@ -179,8 +179,8 @@ pub(in crate::tui::app) mod tests {
     fn reviewed_ticket() -> super::super::super::App {
         let mut app = ticket_app();
         edit_ticket(&mut app, |state| {
-            state.qty = "10".to_string();
-            state.price = "100".to_string();
+            state.qty = "10".into();
+            state.price = "100".into();
         });
         app.on_key(char_key_code(KeyCode::Enter));
         assert!(
@@ -297,14 +297,14 @@ pub(in crate::tui::app) mod tests {
     async fn a_review_refused_mid_order_stays_open_and_sends_only_on_a_fresh_confirm() {
         let mut app = listed_app();
         open_and_review(&mut app, "NSE", "TCS", 2, |state| {
-            state.qty = "5".to_string();
-            state.price = "200".to_string();
+            state.qty = "5".into();
+            state.price = "200".into();
         });
         let parked = std::mem::take(&mut app.modals);
 
         open_and_review(&mut app, "NSE", "INFY", 1, |state| {
-            state.qty = "10".to_string();
-            state.price = "100".to_string();
+            state.qty = "10".into();
+            state.price = "100".into();
         });
         app.on_key(char_key('y'));
         assert!(app.pending_action, "the first order is in flight");
@@ -348,8 +348,8 @@ pub(in crate::tui::app) mod tests {
     async fn a_review_refused_by_expired_auth_stays_open() {
         let mut app = listed_app();
         open_and_review(&mut app, "NSE", "INFY", 1, |state| {
-            state.qty = "10".to_string();
-            state.price = "100".to_string();
+            state.qty = "10".into();
+            state.price = "100".into();
         });
         app.on_ws(TickerEvent::Closed(kiteconnect::CloseReason::AuthRejected(
             "TokenException".to_string(),

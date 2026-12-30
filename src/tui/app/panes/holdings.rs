@@ -617,7 +617,7 @@ mod tests {
             app.set_holdings_mtf(mtf_only);
             app.on_key(char_key(key));
             match app.modals.pop() {
-                Some(Modal::Ticket(ticket)) => Ok(ticket.qty),
+                Some(Modal::Ticket(ticket)) => Ok(ticket.qty.to_string()),
                 None => Err(app.visible_toast().expect("a reason").text.clone()),
                 other => panic!("unexpected {other:?}"),
             }

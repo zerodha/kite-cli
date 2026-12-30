@@ -801,11 +801,7 @@ pub(in crate::tui::app) mod tests {
         } else {
             let ticket = open_ticket_state(app);
             assert_eq!(
-                (
-                    ticket.tradingsymbol.as_str(),
-                    ticket.side,
-                    ticket.qty.as_str()
-                ),
+                (ticket.tradingsymbol.as_str(), ticket.side, &*ticket.qty),
                 (symbol, side, quantity),
                 "{context}"
             );
@@ -815,7 +811,7 @@ pub(in crate::tui::app) mod tests {
         app.on_key(char_key('c'));
         match app.modals.last() {
             Some(Modal::PositionConvert(form)) => assert_eq!(
-                (form.tradingsymbol.as_str(), form.qty.as_str()),
+                (form.tradingsymbol.as_str(), &*form.qty),
                 (symbol, quantity),
                 "{context}"
             ),

@@ -1,5 +1,5 @@
 use super::super::{App, Modal};
-use super::alert::{AlertFormFocus, AlertFormStage, AlertFormState};
+use super::alert::{AlertFormFocus, AlertFormStage, AlertFormState, LevelFrom};
 use crate::tui::data;
 use crate::tui::form::FormIssue;
 
@@ -22,8 +22,8 @@ impl App {
             ));
         }
 
-        state.level = format!("{level}");
-        state.level_edited = true;
+        state.level = level.to_string().into();
+        state.level_from = LevelFrom::User;
         state.stage = AlertFormStage::Review;
         state.viewport.set_drawn(false);
         // The form and an earlier review share the viewport.
@@ -132,7 +132,7 @@ mod tests {
         region_of, render, server_alert, test_app,
     };
     use super::super::super::{App, Modal, ui};
-    use super::super::alert::{AlertFormFocus, AlertFormStage};
+    use super::super::alert::{AlertFormFocus, AlertFormStage, LevelFrom};
     use crate::tui::alerts::{Attribute, Operator};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -396,7 +396,7 @@ mod tests {
             &ato_alert().basket.expect("a basket").items,
         );
         form.level = "1500".into();
-        form.level_edited = true;
+        form.level_from = LevelFrom::User;
         app.modals.push(Modal::Alert(form));
         app.on_key(char_key_code(KeyCode::Enter));
         assert_eq!(stage(&app), AlertFormStage::Review);
@@ -454,10 +454,11 @@ mod tests {
     #[tokio::test]
     async fn an_edit_is_not_sent_over_a_change_made_elsewhere() {
         type Change = fn(&mut crate::tui::data::Alert);
-        let changes: [(&str, Change, bool); 7] = [
+        let changes: [(&str, Change, bool); 8] = [
             ("nothing", |_| {}, true),
             ("a count", |alert| alert.alert_count += 1, true),
             ("the level", |alert| alert.rhs_constant = 120.0, false),
+            ("the name", |alert| alert.name = "other".into(), false),
             ("the operator", |alert| alert.operator = "<=".into(), false),
             (
                 "it fired",

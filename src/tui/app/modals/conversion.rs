@@ -55,8 +55,9 @@ impl App {
                     (ConversionField::Bucket, Some(intent)) => state.select(field, intent),
 
                     (ConversionField::Quantity, _) => {
-                        edit_quantity(&mut state.qty, code);
-                        state.clear_issue(ConversionField::Quantity);
+                        if edit_quantity(&mut state.qty, key) {
+                            state.clear_issue(ConversionField::Quantity);
+                        }
                         state.viewport.request_reveal();
                     }
                     _ => {}

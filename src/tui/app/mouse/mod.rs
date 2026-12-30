@@ -467,8 +467,8 @@ mod tests {
         };
         let mut app = ticket_app();
         edit_ticket(&mut app, |state| {
-            state.qty = "10".to_string();
-            state.price = "1523.40".to_string();
+            state.qty = "10".into();
+            state.price = "1523.40".into();
         });
         render(&app, W, H);
         let button = region_of(&app, enter);

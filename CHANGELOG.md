@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Instrument search, the command palette and the theme filter in the TUI have a cursor: `←`, `→`, `Home`, `End` and `Delete` work, and typing goes in at the cursor. Only `Backspace` at the end worked. `Delete` works in the note editor too.
 - A long text in the TUI instrument search or command palette scrolls sideways, so the cursor stays in view. It ran out of the box.
+- A number pasted into a TUI ticket or form replaces what is in the field. It went after it, so `10` pasted over the suggested quantity `1` became `110`, and `1520.50` was refused after a suggested price.
 - The installer picks the native build on Apple Silicon when the terminal runs under Rosetta. It picked the Intel build, and `kite upgrade` kept it. Run the installer again to switch at once.
 
 ## [0.3.2] - 2026-12-29

@@ -1,5 +1,5 @@
 use super::super::{App, Modal};
-use super::alert::{AlertFormFocus, AlertFormStage, AlertFormState};
+use super::alert::{AlertFormFocus, AlertFormStage, AlertFormState, LevelFrom};
 use crate::tui::data;
 use crate::tui::form::FormIssue;
 
@@ -23,7 +23,7 @@ impl App {
         }
 
         state.level = level.to_string().into();
-        state.level_edited = true;
+        state.level_from = LevelFrom::User;
         state.stage = AlertFormStage::Review;
         state.viewport.set_drawn(false);
         // The form and an earlier review share the viewport.
@@ -132,7 +132,7 @@ mod tests {
         region_of, render, server_alert, test_app,
     };
     use super::super::super::{App, Modal, ui};
-    use super::super::alert::{AlertFormFocus, AlertFormStage};
+    use super::super::alert::{AlertFormFocus, AlertFormStage, LevelFrom};
     use crate::tui::alerts::{Attribute, Operator};
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -396,7 +396,7 @@ mod tests {
             &ato_alert().basket.expect("a basket").items,
         );
         form.level = "1500".into();
-        form.level_edited = true;
+        form.level_from = LevelFrom::User;
         app.modals.push(Modal::Alert(form));
         app.on_key(char_key_code(KeyCode::Enter));
         assert_eq!(stage(&app), AlertFormStage::Review);

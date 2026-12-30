@@ -401,7 +401,7 @@ pub(in crate::tui::app) fn alert_form(
         instrument_token: token,
         attribute,
         level: "".into(),
-        level_edited: false,
+        level_from: super::LevelFrom::Suggestion,
         operator,
         focus: AlertFormFocus::Attribute,
         tick_size: 0.05,

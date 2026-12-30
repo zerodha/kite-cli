@@ -339,8 +339,8 @@ Press `g` on a Watch or Holdings row to open the Good Till Triggered (GTT) ticke
 - Choose the `Attribute`, `Operator`, and `Level`. Use `↑`/`↓` to step the level by tick size, `Space` or `←`/`→` to change selector values, `Enter` to save, and `Esc` to cancel.
   - For a **Simple** alert, pressing `Enter` creates or updates the alert on your account immediately without a separate confirmation screen.
   - For an **ATO** alert, pressing `Enter` opens a mandatory review screen first (see [Alert to order (ATO)](#alert-to-order-ato)).
-- The `Level` field initialises to the attribute's current value and tracks live ticks until you edit it; typing a digit replaces the pre-filled number. Move the cursor first to correct that number instead.
-- A level that the market already satisfies is refused locally because it would fire immediately. The TUI checks it when you press `Enter`, and again when you send a reviewed ATO. It needs a live price for that, which it may not have for an alert you edit.
+- The `Level` field initialises to the attribute's current value when the form opens; typing a digit replaces the pre-filled number. Move the cursor first to correct that number instead.
+- A level that the market already satisfies is refused locally because it would fire immediately, unless the alert is disabled. The TUI checks it when you press `Enter`, and again when you send a reviewed ATO. It needs a live price for that, which it may not have for an alert you edit.
 - If an alert changes on Kite while you edit it, for example because it fires, the TUI refuses to save over that. Close the form and edit the alert again.
 - Alerts on indices (such as `NIFTY 50`) are submitted under the `INDICES` exchange as required by Kite.
 

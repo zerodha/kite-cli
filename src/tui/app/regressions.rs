@@ -301,6 +301,30 @@ async fn an_alert_is_reviewed_as_edited_in_the_middle_of_its_numbers() {
 }
 
 #[test]
+fn a_moved_cursor_does_not_keep_the_level_of_another_attribute() {
+    let mut app = test_app();
+    app.ticks.insert(1, ltp_tick(1, 1520.0));
+    app.open_alert_form("NSE", "INFY", 1, "NSE");
+    let level = |app: &App| match app.modals.last() {
+        Some(Modal::Alert(state)) => state.level.to_string(),
+        _ => panic!("the alert form is open"),
+    };
+    let focus = |app: &mut App, field| match app.modals.last_mut() {
+        Some(Modal::Alert(state)) => state.focus = field,
+        _ => panic!("the alert form is open"),
+    };
+    focus(&mut app, AlertFormFocus::Level);
+    press(&mut app, &[KeyCode::End]);
+    focus(&mut app, AlertFormFocus::Attribute);
+    press(&mut app, &[KeyCode::Right]);
+    assert_ne!(level(&app), "1520.00", "the level follows the attribute");
+    press(&mut app, &[KeyCode::Left]);
+    focus(&mut app, AlertFormFocus::Level);
+    press(&mut app, &[KeyCode::Char('9')]);
+    assert_eq!(level(&app), "9", "a key replaces the new suggestion");
+}
+
+#[test]
 fn moving_the_cursor_keeps_the_suggested_alert_level() {
     use KeyCode::{Backspace, Char, Delete, Down, End, Home, Left, Right, Up};
     for (keys, level) in [

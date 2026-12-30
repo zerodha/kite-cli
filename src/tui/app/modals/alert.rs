@@ -62,6 +62,16 @@ pub enum AlertFormStage {
     Submitting(crate::tui::data::AlertRequestId),
 }
 
+/// Where the level in the form comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LevelFrom {
+    /// The current value, which follows the attribute. The first key replaces it.
+    Suggestion,
+    /// The same, but the cursor was moved in it, so a key edits it.
+    SuggestionToEdit,
+    User,
+}
+
 #[derive(Debug)]
 pub struct AlertFormState {
     pub exchange: String,
@@ -72,9 +82,7 @@ pub struct AlertFormState {
     pub attribute: Attribute,
     pub level: TextInput,
 
-    /// Whether the level is no longer the suggested one, which follows the attribute
-    /// and gives way to the first key typed.
-    pub level_edited: bool,
+    pub level_from: LevelFrom,
     pub operator: Operator,
     pub focus: AlertFormFocus,
     pub tick_size: f64,
@@ -110,21 +118,21 @@ impl AlertFormState {
     /// cursor keeps the level, to edit it.
     fn edit_level(&mut self, key: KeyEvent) {
         let mut level = match key.code {
-            KeyCode::Char(_) if !self.level_edited => TextInput::default(),
+            KeyCode::Char(_) if self.level_from == LevelFrom::Suggestion => TextInput::default(),
             _ => self.level.clone(),
         };
-        let changed = edit_signed_numeric(&mut level, key);
-        if changed {
+        if edit_signed_numeric(&mut level, key) {
             self.clear_issue(AlertFormFocus::Level);
-        }
-        if changed
-            || matches!(
-                key.code,
-                KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End
-            )
-        {
             self.level = level;
-            self.level_edited = true;
+            self.level_from = LevelFrom::User;
+        } else if matches!(
+            key.code,
+            KeyCode::Left | KeyCode::Right | KeyCode::Home | KeyCode::End
+        ) {
+            self.level = level;
+            if self.level_from == LevelFrom::Suggestion {
+                self.level_from = LevelFrom::SuggestionToEdit;
+            }
         }
         self.viewport.request_reveal();
     }
@@ -295,7 +303,7 @@ impl App {
             instrument_token: token,
             attribute,
             level: self.seeded_level(token, attribute, exchange).into(),
-            level_edited: false,
+            level_from: LevelFrom::Suggestion,
             operator: Operator::GreaterThanOrEqual,
             focus: AlertFormFocus::Kind,
             tick_size,
@@ -379,7 +387,7 @@ impl App {
             attribute,
             level: alert.rhs_constant.to_string().into(),
 
-            level_edited: true,
+            level_from: LevelFrom::User,
             operator,
             focus: AlertFormFocus::Kind,
             tick_size,
@@ -468,7 +476,7 @@ impl App {
                 state.level =
                     step_signed_number(&state.level, state.tick_size, direction, current_value)
                         .into();
-                state.level_edited = true;
+                state.level_from = LevelFrom::User;
                 state.clear_issue(AlertFormFocus::Level);
                 state.viewport.request_reveal();
             }
@@ -530,8 +538,10 @@ impl App {
             .ok()
             .filter(|level| level.is_finite())
             .ok_or_else(|| FormIssue::at(AlertFormFocus::Level, "Level must be a number."))?;
+        // A disabled alert cannot fire, so it may be saved with a condition that is true.
         let current_value = self
             .tick(state.instrument_token)
+            .filter(|_| state.saves_enabled())
             .and_then(|tick| state.attribute.current_value(tick));
 
         alerts::validate_level(
@@ -596,10 +606,11 @@ impl App {
                 };
                 state.attribute = state.attribute.cycle(delta);
 
-                if !state.level_edited {
+                if state.level_from != LevelFrom::User {
                     state.level = self
                         .seeded_level(state.instrument_token, state.attribute, &state.exchange)
                         .into();
+                    state.level_from = LevelFrom::Suggestion;
                 }
                 state.clear_issue(AlertFormFocus::Attribute);
             }
@@ -632,7 +643,7 @@ mod tests {
         screen, server_alert, test_app,
     };
     use super::super::super::{AlertFormFocus, App, Modal};
-    use super::{AlertFormStage, AlertFormState};
+    use super::{AlertFormStage, AlertFormState, LevelFrom};
     use crate::tui::alerts::{self, Attribute, Operator};
 
     use crate::tui::instruments::InstrumentStore;
@@ -692,7 +703,7 @@ mod tests {
         let mut state = alert_form(1, Attribute::LastTradedPrice, Operator::GreaterThanOrEqual);
         state.focus = AlertFormFocus::Level;
         state.level = "1520.55".into();
-        state.level_edited = false;
+        state.level_from = LevelFrom::Suggestion;
         app.modals.push(Modal::Alert(state));
         for (pasted, level) in [("1500-1510", "1520.55"), ("1,500.5", "1500.5")] {
             app.on_paste(pasted);
@@ -1064,9 +1075,21 @@ mod tests {
                     server_alert("INFY", "NSE", ">=", 110.0)
                 };
                 alert.name = "buy gold".into();
+                if !ato {
+                    alert.status = AlertStatus::Disabled;
+                }
                 app.set_alerts(vec![alert.clone()]);
                 app.open_alert_edit(&alert);
-                assert_eq!(name_form(&mut app).name, "buy gold");
+                let form = name_form(&mut app);
+                assert_eq!(form.name, "buy gold");
+                if !ato {
+                    // It is disabled, so its condition may be true now.
+                    form.instrument_token = 408_065;
+                    app.ticks.insert(
+                        408_065,
+                        crate::tui::app::test_support::ltp_tick(408_065, 200.0),
+                    );
+                }
             } else {
                 app.open_alert_form("NSE", "INFY", 408_065, "NSE");
                 name_form(&mut app).level = "110".into();

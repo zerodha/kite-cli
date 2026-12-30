@@ -257,7 +257,7 @@ mod render_tests {
             instrument_token: 408_065,
             attribute: Attribute::LastTradedPrice,
             level: "".into(),
-            level_edited: true,
+            level_from: crate::tui::app::LevelFrom::User,
             operator: Operator::GreaterThanOrEqual,
             focus: AlertFormFocus::Level,
             tick_size: 0.05,

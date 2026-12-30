@@ -7,7 +7,7 @@ use crate::tui::text_input::TextInput;
 use crate::tui::ui;
 use anyhow::{Context, Result, bail};
 use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 use kiteconnect::Error;
 use ratatui::Frame;
 use ratatui::backend::CrosstermBackend;
@@ -15,7 +15,9 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
+use std::collections::VecDeque;
 use std::io::{self, IsTerminal};
+use tokio::sync::mpsc;
 
 const CARD_WIDTH: u16 = 56;
 const CARD_HEIGHT: u16 = 12;
@@ -106,7 +108,7 @@ pub async fn run_login(rt: &Runtime, reason: LoginReason) -> Result<()> {
         );
     }
 
-    let (shutdown_tx, mut shutdown_rx) = tokio::sync::mpsc::channel(1);
+    let (shutdown_tx, shutdown_rx) = mpsc::channel(1);
     let shutdown_task = crate::tui::event::spawn_shutdown_events(shutdown_tx)?;
     let mut terminal = match super::setup_terminal() {
         Ok(terminal) => terminal,
@@ -115,20 +117,68 @@ pub async fn run_login(rt: &Runtime, reason: LoginReason) -> Result<()> {
             return Err(error);
         }
     };
-    let outcome = run_event_loop(rt, reason, &mut terminal, &mut shutdown_rx).await;
+    let input = Input {
+        events: EventStream::new(),
+        held: VecDeque::new(),
+        shutdown: shutdown_rx,
+    };
+    let outcome = run_event_loop(rt, reason, &mut terminal, input).await;
     shutdown_task.abort();
     super::restore_terminal(&mut terminal);
     outcome
+}
+
+/// The keys and signals of the sign-in screen.
+struct Input<S> {
+    events: S,
+    /// What was typed while a request was pending, for the screen that follows.
+    held: VecDeque<Event>,
+    shutdown: mpsc::Receiver<crate::tui::event::AppEvent>,
+}
+
+impl<S: Stream<Item = io::Result<Event>> + Unpin> Input<S> {
+    /// The next event. Fails when a signal or a key cancels the sign-in.
+    async fn next(&mut self) -> Result<Event> {
+        match self.held.pop_front() {
+            Some(event) => Ok(event),
+            None => self.arrival().await,
+        }
+    }
+
+    async fn arrival(&mut self) -> Result<Event> {
+        let event = tokio::select! {
+            _ = self.shutdown.recv() => bail!("login cancelled"),
+            event = self.events.next() => event,
+        };
+        match event {
+            Some(Ok(event)) if is_abort(&event) => bail!("login cancelled"),
+            Some(Ok(event)) => Ok(event),
+            Some(Err(err)) => Err(err).context("terminal event stream failed"),
+            None => bail!("terminal event stream ended unexpectedly"),
+        }
+    }
+
+    /// Waits for `request`, and drops it when the sign-in is cancelled.
+    async fn during<T>(&mut self, request: impl Future<Output = T>) -> Result<T> {
+        tokio::pin!(request);
+        loop {
+            tokio::select! {
+                result = &mut request => return Ok(result),
+                event = self.arrival() => {
+                    let event = event?;
+                    self.held.push_back(event);
+                }
+            }
+        }
+    }
 }
 
 async fn run_event_loop(
     rt: &Runtime,
     reason: LoginReason,
     terminal: &mut ratatui::Terminal<CrosstermBackend<io::Stdout>>,
-    shutdown: &mut tokio::sync::mpsc::Receiver<crate::tui::event::AppEvent>,
+    mut input: Input<EventStream>,
 ) -> Result<()> {
-    let mut term_events = EventStream::new();
-
     terminal.draw(draw_connecting)?;
     let credentials = rt.resolve_credentials()?;
     let auth = TrustedAuth::new(
@@ -143,23 +193,15 @@ async fn run_event_loop(
     loop {
         terminal.draw(|frame| draw(frame, &screen, reason))?;
 
-        let next_event = tokio::select! {
-            _ = shutdown.recv() => bail!("login cancelled"),
-            event = term_events.next() => event,
-        };
-        let event = match next_event {
-            Some(Ok(event)) => event,
-            Some(Err(err)) => return Err(err).context("terminal event stream failed"),
-            None => bail!("terminal event stream ended unexpectedly"),
-        };
+        let event = input.next().await?;
         if let Event::Paste(text) = &event {
-            let input = match &mut screen {
+            let field = match &mut screen {
                 Stage::Credentials(state) => active_creds_field(state),
                 Stage::Totp(state) => &mut state.otp,
             };
             let line = text.split(['\r', '\n']).next().unwrap_or_default();
             for character in line.chars().filter(|character| !character.is_control()) {
-                input.insert(character);
+                field.insert(character);
             }
             continue;
         }
@@ -167,9 +209,6 @@ async fn run_event_loop(
         let key = crate::tui::event::normalize_key(key);
         if key.kind == KeyEventKind::Release {
             continue;
-        }
-        if is_abort_key(key) {
-            bail!("login cancelled");
         }
 
         screen = match screen {
@@ -179,10 +218,10 @@ async fn run_event_loop(
                     state.busy = true;
                     state.error = None;
                     terminal.draw(|frame| draw_credentials(frame, &state, reason))?;
-                    match auth.login(&user_id, &password).await {
+                    match input.during(auth.login(&user_id, &password)).await? {
                         Ok(challenge) => {
                             let mut totp = TotpState::new(challenge);
-                            request_sms_code(&auth, &mut totp).await;
+                            input.during(request_sms_code(&auth, &mut totp)).await?;
                             Stage::Totp(totp)
                         }
                         Err(err) => {
@@ -198,7 +237,7 @@ async fn run_event_loop(
             {
                 state.busy = true;
                 terminal.draw(|frame| draw_totp(frame, &state, reason))?;
-                select_next_method(&auth, &mut state).await;
+                input.during(select_next_method(&auth, &mut state)).await?;
                 state.busy = false;
                 Stage::Totp(state)
             }
@@ -208,10 +247,8 @@ async fn run_event_loop(
                     state.busy = true;
                     state.error = None;
                     terminal.draw(|frame| draw_totp(frame, &state, reason))?;
-                    match auth
-                        .twofa(&state.challenge, &state.challenge.twofa_type, &otp)
-                        .await
-                    {
+                    let request = auth.twofa(&state.challenge, &state.challenge.twofa_type, &otp);
+                    match input.during(request).await? {
                         Ok(session) => {
                             rt.save_session(&session)?;
                             return Ok(());
@@ -226,6 +263,14 @@ async fn run_event_loop(
             },
         };
     }
+}
+
+fn is_abort(event: &Event) -> bool {
+    let Event::Key(key) = event else {
+        return false;
+    };
+    let key = crate::tui::event::normalize_key(*key);
+    key.kind != KeyEventKind::Release && is_abort_key(key)
 }
 
 fn is_abort_key(key: KeyEvent) -> bool {
@@ -527,6 +572,58 @@ mod tests {
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    fn input(
+        events: Vec<Event>,
+    ) -> (
+        Input<impl Stream<Item = io::Result<Event>> + Unpin>,
+        mpsc::Sender<crate::tui::event::AppEvent>,
+    ) {
+        let (signal, shutdown) = mpsc::channel(1);
+        let events = futures_util::stream::iter(events.into_iter().map(Ok))
+            .chain(futures_util::stream::pending());
+        let input = Input {
+            events: Box::pin(events),
+            held: VecDeque::new(),
+            shutdown,
+        };
+        (input, signal)
+    }
+
+    #[tokio::test]
+    async fn a_pending_request_can_be_cancelled() {
+        let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        for abort in [key(KeyCode::Esc), ctrl_c] {
+            let typed = Event::Key(key(KeyCode::Char('1')));
+            let (mut input, _signal) = input(vec![typed, Event::Key(abort)]);
+            let error = input.during(std::future::pending::<()>()).await;
+            assert_eq!(error.unwrap_err().to_string(), "login cancelled");
+        }
+
+        let (mut input, signal) = input(Vec::new());
+        signal
+            .send(crate::tui::event::AppEvent::Shutdown)
+            .await
+            .unwrap();
+        let error = input.during(std::future::pending::<()>()).await;
+        assert_eq!(error.unwrap_err().to_string(), "login cancelled");
+    }
+
+    #[tokio::test]
+    async fn keys_typed_during_a_request_reach_the_next_screen_in_order() {
+        let typed: Vec<_> = "123"
+            .chars()
+            .map(|digit| Event::Key(key(KeyCode::Char(digit))))
+            .collect();
+        let (mut input, _signal) = input(typed.clone());
+        let request = tokio::time::sleep(std::time::Duration::from_millis(50));
+        input.during(request).await.unwrap();
+        // A second request, as for an SMS code, keeps them too.
+        input.during(tokio::task::yield_now()).await.unwrap();
+        for expected in typed {
+            assert_eq!(input.next().await.unwrap(), expected);
+        }
     }
 
     #[test]

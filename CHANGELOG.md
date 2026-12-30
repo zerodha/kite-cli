@@ -11,6 +11,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `Esc`, `Ctrl-C` and a stop signal cancel the TUI sign-in while it waits for Kite. They did nothing until the request ended or timed out.
+- `kite auth login` sends the password as typed. It dropped spaces at the start and the end, so such a password was refused.
 - The number fields of the TUI order ticket and of the GTT, alert, basket order and position conversion forms have a cursor: `←`, `→`, `Home`, `End` and `Delete` work, and typing goes in at the cursor. Only `Backspace` at the end worked, so a wrong first digit meant typing the whole number again. The hints name what the arrow keys do in the field you are in.
 - Notes saved in one TUI window stay when another window saves, and the second window then shows them too. A note changed in both is kept in both versions. The last window to save wrote its own list over the file, so new notes were lost and deleted ones came back.
 - Each folio of a mutual fund can be selected in the TUI. With two folios of one scheme, the cursor went back to the first. The same goes for two corporate actions of one company in Bids.

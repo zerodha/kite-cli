@@ -246,6 +246,8 @@ pub struct App {
     pub started_at: Instant,
     pub ticks: HashMap<u32, Tick>,
     stale_ltps: HashSet<u32>,
+    /// The last trade seen of a weekend session, for each exchange.
+    weekend_trades: HashMap<String, u64>,
     /// When the ticker was last connected, if it dropped.
     ticker_lost_at: Option<Instant>,
     /// When the last polled price taken for each instrument was asked for.

@@ -810,6 +810,39 @@ mod chart_instance_tests {
     }
 
     #[test]
+    fn a_trade_at_a_weekend_extends_the_chart_and_an_old_price_does_not() {
+        // Sunday sessions of NSE: the budget, and Muhurat trading.
+        for (last, traded, opened) in [
+            ("2026-01-30 15:25:00", 1_769_923_800, "2026-02-01 11:00:00"),
+            ("2026-11-06 15:25:00", 1_794_128_400, "2026-11-08 14:30:00"),
+        ] {
+            let mut app = test_app();
+            app.instruments = Some(Arc::new(InstrumentStore::new(vec![master_inst(
+                "NSE", "NSE", "INFY", INFY,
+            )])));
+            let five = SeriesKey::new(INFY, ChartInterval::M5);
+            app.candles.insert(five, vec![bar(last, 100.0)]);
+            let starts = |app: &App| -> Vec<String> {
+                let bars = app.candle_store().candles(five).unwrap();
+                bars.iter()
+                    .map(crate::tui::data::candle_timestamp)
+                    .collect()
+            };
+
+            // Kite sends the last price of Friday again to a new subscriber.
+            let mut old = ltp_tick(INFY, 100.0);
+            old.last_trade_time = Some(traded - 86_400 * 2);
+            app.on_ws(TickerEvent::Ticks(vec![old]));
+            assert!(!starts(&app).iter().any(|start| start == opened));
+
+            let mut trade = ltp_tick(INFY, 105.0);
+            trade.last_trade_time = Some(traded);
+            app.on_ws(TickerEvent::Ticks(vec![trade]));
+            assert_eq!(starts(&app).last().unwrap(), opened);
+        }
+    }
+
+    #[test]
     fn a_charts_memo_follows_its_own_series_generation() {
         let mut store = CandleStore::default();
         let five = SeriesKey::new(INFY, ChartInterval::M5);

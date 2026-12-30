@@ -332,6 +332,11 @@ pub fn check_modify(
     let order_type = params.order_type;
     if let Some(order_type) = order_type.or_else(|| existing.map(|order| order.order_type)) {
         check_unused(variety, order_type, params)?;
+    } else if positive(params.price) && params.market_protection.is_some() {
+        return Err(OrderIssue::new(
+            OrderField::Protection,
+            "no order type takes both a price and market protection",
+        ));
     }
     let broken = |value: Option<f64>, needed: fn(OrderType) -> bool| {
         let required = existing.is_some() && order_type.is_some_and(needed);
@@ -733,6 +738,16 @@ mod tests {
             Some(OrderField::Trigger)
         );
         assert_eq!(field(Variety::Co, &params, open(OrderType::Limit)), None);
+
+        // No type takes both, so the open order need not be known.
+        let mut both = OrderParams::new();
+        both.price = Some(100.0);
+        assert_eq!(field(Variety::Regular, &both, None), None);
+        both.market_protection = Some(-1.0);
+        assert_eq!(
+            field(Variety::Regular, &both, None),
+            Some(OrderField::Protection)
+        );
 
         // The new type decides, not the one the order has now.
         params.order_type = Some(OrderType::Limit);

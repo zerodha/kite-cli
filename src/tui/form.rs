@@ -127,7 +127,8 @@ impl FormViewport {
 
     pub fn scroll_by(&self, delta: isize) {
         let max = self.max_scroll();
-        let next = (i64::from(self.scroll.get()) + delta as i64).clamp(0, i64::from(max));
+        let from = self.scroll.get().min(max);
+        let next = (i64::from(from) + delta as i64).clamp(0, i64::from(max));
         self.scroll
             .set(u16::try_from(next).expect("bounded TUI value fits u16"));
         self.reveal.set(false);

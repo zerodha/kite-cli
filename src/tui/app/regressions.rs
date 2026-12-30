@@ -1189,6 +1189,10 @@ fn a_view_taller_than_the_terminal_scrolls_to_its_last_row() {
             for key in *down {
                 app.on_key(char_key_code(*key));
             }
+            // A key may come before the next draw.
+            app.on_key(char_key_code(up[0]));
+            assert!(!screen(&app, 80, 20).contains(last), "{name} {:?}", up[0]);
+            app.on_key(char_key_code(down[0]));
             let end = screen(&app, 80, 20);
             assert!(end.contains(last), "{name} {:?}: {end}", down[0]);
             app.on_key(char_key_code(up[0]));
@@ -1198,6 +1202,37 @@ fn a_view_taller_than_the_terminal_scrolls_to_its_last_row() {
             }
             assert_eq!(screen(&app, 80, 20), top, "{name} {:?}", up[0]);
         }
+    }
+}
+
+#[test]
+fn a_tall_popup_leaves_its_hints_in_view_and_clickable() {
+    for size in [(80, 24), (80, 20), (60, 15)] {
+        for (name, mut app, ..) in tall_views() {
+            if app.modals.is_empty() {
+                continue;
+            }
+            let shown = screen(&app, size.0, size.1);
+            let hints = shown.lines().last().unwrap();
+            let at = hints.find("Esc:close").expect(name);
+            let column = u16::try_from(hints[..at].chars().count()).unwrap();
+            super::test_support::click(&mut app, size.0, size.1, column, size.1 - 1);
+            assert!(app.modals.is_empty(), "{name} at {size:?}: {shown}");
+        }
+    }
+}
+
+#[test]
+fn order_detail_shows_the_first_step_of_a_long_history() {
+    let (_, mut app, ..) = tall_views().pop().unwrap();
+    assert!(screen(&app, 80, 60).contains("STEP 0"));
+    let mut seen = String::new();
+    for _ in 0..20 {
+        seen += &screen(&app, 80, 20);
+        app.on_key(char_key('j'));
+    }
+    for step in 0..9 {
+        assert!(seen.contains(&format!("STEP {step}")), "step {step}");
     }
 }
 

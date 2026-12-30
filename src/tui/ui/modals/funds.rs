@@ -1,8 +1,7 @@
-use super::layout::{draw_scrolled_body, modal_block};
+use super::layout::{draw_scrolled_body, modal_block, text_area};
 use crate::tui::app::App;
 use crate::tui::form::FormViewport;
 use crate::tui::format;
-use crate::tui::ui::centered;
 use ratatui::Frame;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -161,8 +160,7 @@ pub(super) fn funds_title(app: &App) -> String {
 pub(super) fn draw_funds(frame: &mut Frame, view: &FormViewport, app: &App) {
     let lines = funds_lines(app);
     let box_width: u16 = FUNDS_LABEL_W + FUNDS_VAL_W + 2 + FUNDS_VAL_W + 2;
-    let height = (u16::try_from(lines.len()).unwrap_or(u16::MAX) + 2).min(frame.area().height);
-    let area = centered(frame.area(), box_width, height);
+    let area = text_area(frame.area(), box_width, lines.len());
     let inner = modal_block(
         frame,
         app,

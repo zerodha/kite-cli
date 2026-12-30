@@ -1,9 +1,8 @@
-use super::layout::{draw_scrolled_body, modal_block};
+use super::layout::{draw_scrolled_body, modal_block, text_area};
 use crate::tui::app::{App, OrderDetailState};
 use crate::tui::data::Order;
 
 use crate::tui::format;
-use crate::tui::ui::centered;
 use crate::tui::ui::text::wrap_prose;
 use ratatui::Frame;
 use ratatui::style::Style;
@@ -15,10 +14,7 @@ pub(super) fn draw_order_detail(frame: &mut Frame, state: &OrderDetailState, app
     let order = &state.order;
     let box_width: u16 = 58.min(frame.area().width);
     let lines = order_lines(state, app.privacy, box_width.saturating_sub(2));
-
-    let rows = u16::try_from(lines.len()).unwrap_or(u16::MAX);
-    let height = rows.saturating_add(2).min(frame.area().height);
-    let area = centered(frame.area(), box_width, height);
+    let area = text_area(frame.area(), box_width, lines.len());
     let inner = modal_block(
         frame,
         app,

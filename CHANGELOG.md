@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-30
+
 ### Added
 
 - Install `kite` on macOS and Linux with Homebrew: `brew install zerodha/tap/kite`.

@@ -31,14 +31,24 @@ impl TextInput {
             KeyCode::Delete => {
                 self.remove(self.cursor, next_grapheme_column(&self.text, self.cursor));
             }
-            KeyCode::Char(character) if is_text_key(key) => {
-                self.text
-                    .insert(byte_of(&self.text, self.cursor), character);
-                self.cursor = next_grapheme_column(&self.text, self.cursor);
-            }
+            KeyCode::Char(character) if is_text_key(key) => self.insert(character),
             _ => {}
         }
         self.text.len() != before
+    }
+
+    pub fn insert(&mut self, character: char) {
+        self.text
+            .insert(byte_of(&self.text, self.cursor), character);
+        self.cursor = next_grapheme_column(&self.text, self.cursor);
+    }
+
+    /// The same input with a dot for every character, for a password.
+    pub fn masked(&self) -> Self {
+        Self {
+            text: "•".repeat(self.text.chars().count()),
+            cursor: self.cursor,
+        }
     }
 
     fn remove(&mut self, from: usize, to: usize) {
@@ -182,6 +192,13 @@ mod tests {
         assert_eq!(input, "a👩‍💻");
         press(&mut input, &[Home, KeyCode::Right, Delete]);
         assert_eq!(input, "a");
+    }
+
+    #[test]
+    fn a_masked_text_keeps_its_length_and_cursor() {
+        let mut input = TextInput::from("hunter2");
+        press(&mut input, &[KeyCode::Left; 2]);
+        assert_eq!(drawn(&input.masked(), 20), "•••••[•]• ");
     }
 
     #[test]

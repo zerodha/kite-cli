@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Notes saved in one TUI window stay when another window saves, and the second window then shows them too. A note changed in both is kept in both versions. The last window to save wrote its own list over the file, so new notes were lost and deleted ones came back.
 - Each folio of a mutual fund can be selected in the TUI. With two folios of one scheme, the cursor went back to the first. The same goes for two corporate actions of one company in Bids.
 - On IPO & Bids in the TUI, the applications table has a highlighted row only when it has the focus. It followed the cursor of the IPO table above it, so two rows looked selected.
+- `kite` uses the last saved instrument list, up to a week old, when today's cannot be downloaded, and says so. Search, alerts, streams and the option chain failed, though a usable list was on disk. The TUI uses it too until the download works.
+- `kite alerts create` and `kite alerts modify` accept `INDICES:NIFTY 50`, the name `kite alerts list` shows. So do `kite watchlist add` and `kite stream ticks`.
+- `kite stream ticks` says what ends the stream. With `--limit 0` it said "runs until interrupted" and stopped after 30 seconds.
+- The put-call ratio of `kite options chain` counts strikes that list only a call or only a put. One such strike left it empty.
 - `kite orders place` and `kite orders modify` refuse a value the order type does not use: a trigger price or market protection on a `LIMIT` order, or a price on a `MARKET` order. Kite ignores it, so a `LIMIT` order meant as a stop went out as a plain one.
 - `j`/`k`, the arrow keys, `g`/`G` and `Home`/`End` scroll a TUI review or confirmation that is taller than the terminal, and the popup names the keys. Only `PgUp`, `PgDn` and the mouse wheel did.
 - `PgUp`/`PgDn` and the mouse wheel scroll the text of the selected note in the TUI, and `g`/`G` and `Home`/`End` go to the first and last note. A long note was cut off after two lines. The event log takes `Home`, `End` and the wheel over its message too.

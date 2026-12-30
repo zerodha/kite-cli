@@ -9,8 +9,8 @@ pub(crate) use cache::last_publication_cutoff;
 #[cfg(test)]
 pub(crate) use cache::load_from;
 pub use cache::{
-    CacheInfo, cache_info, cache_is_fresh, cache_path, clear_cache, load, load_store_from_path,
-    refresh,
+    CacheInfo, cache_info, cache_is_fresh, cache_path, clear_cache, load, load_recent,
+    load_store_from_path, refresh,
 };
 pub use chain::{OptionChain, OptionLeg, OptionRow};
 pub use store::{Instrument, InstrumentStore};

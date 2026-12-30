@@ -593,7 +593,11 @@ pub(crate) fn today_ist() -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    let (y, m, d) = date_ist(now);
+    date_ist_string(now)
+}
+
+pub(crate) fn date_ist_string(unix_secs: u64) -> String {
+    let (y, m, d) = date_ist(unix_secs);
     format!("{y:04}-{m:02}-{d:02}")
 }
 

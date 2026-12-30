@@ -2,6 +2,7 @@ use crate::app::runtime::Runtime;
 use crate::app_api::trusted::{TrustedAuth, TwofaChallenge, twofa_hint, twofa_label};
 use crate::tui::format;
 use crate::tui::settings;
+use crate::tui::text_input::TextInput;
 use crate::tui::ui;
 use anyhow::{Context, Result, bail};
 use crossterm::event::{Event, EventStream, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -44,8 +45,8 @@ enum CredsField {
 
 #[derive(Debug, Default)]
 struct CredsState {
-    user_id: String,
-    password: String,
+    user_id: TextInput,
+    password: TextInput,
     field: CredsField,
     error: Option<String>,
     busy: bool,
@@ -59,7 +60,7 @@ impl CredsState {
             .filter(|id| !id.is_empty());
         match remembered {
             Some(user_id) => Self {
-                user_id,
+                user_id: user_id.into(),
                 field: CredsField::Password,
                 remembered: true,
                 ..Default::default()
@@ -72,7 +73,7 @@ impl CredsState {
 #[derive(Debug)]
 struct TotpState {
     challenge: TwofaChallenge,
-    otp: String,
+    otp: TextInput,
     error: Option<String>,
     busy: bool,
 }
@@ -81,7 +82,7 @@ impl TotpState {
     fn new(challenge: TwofaChallenge) -> Self {
         Self {
             challenge,
-            otp: String::new(),
+            otp: TextInput::default(),
             error: None,
             busy: false,
         }
@@ -151,16 +152,13 @@ async fn run_event_loop(
             None => bail!("terminal event stream ended unexpectedly"),
         };
         if let Event::Paste(text) = &event {
-            let text: String = text
-                .split(['\r', '\n'])
-                .next()
-                .unwrap_or_default()
-                .chars()
-                .filter(|character| !character.is_control())
-                .collect();
-            match &mut screen {
-                Stage::Credentials(state) => active_creds_field(state).push_str(&text),
-                Stage::Totp(state) => state.otp.push_str(&text),
+            let input = match &mut screen {
+                Stage::Credentials(state) => active_creds_field(state),
+                Stage::Totp(state) => &mut state.otp,
+            };
+            let line = text.split(['\r', '\n']).next().unwrap_or_default();
+            for character in line.chars().filter(|character| !character.is_control()) {
+                input.insert(character);
             }
             continue;
         }
@@ -237,8 +235,8 @@ fn is_abort_key(key: KeyEvent) -> bool {
 fn apply_creds_key(state: &mut CredsState, key: KeyEvent) -> Option<(String, String)> {
     if key.code == KeyCode::Char('u') && key.modifiers == KeyModifiers::CONTROL {
         state.remembered = false;
-        state.user_id.clear();
-        state.password.clear();
+        state.user_id = TextInput::default();
+        state.password = TextInput::default();
         state.field = CredsField::UserId;
         state.error = None;
         return None;
@@ -250,14 +248,6 @@ fn apply_creds_key(state: &mut CredsState, key: KeyEvent) -> Option<(String, Str
         }
         KeyCode::BackTab | KeyCode::Up if !state.remembered => {
             state.field = CredsField::UserId;
-            None
-        }
-        KeyCode::Backspace => {
-            active_creds_field(state).pop();
-            None
-        }
-        KeyCode::Char(c) if crate::tui::event::is_text_key(key) => {
-            active_creds_field(state).push(c);
             None
         }
         KeyCode::Enter => match state.field {
@@ -276,14 +266,17 @@ fn apply_creds_key(state: &mut CredsState, key: KeyEvent) -> Option<(String, Str
                     state.error = Some("password is required".to_string());
                     return None;
                 }
-                Some((user_id, state.password.clone()))
+                Some((user_id, state.password.to_string()))
             }
         },
-        _ => None,
+        _ => {
+            active_creds_field(state).key(key);
+            None
+        }
     }
 }
 
-fn active_creds_field(state: &mut CredsState) -> &mut String {
+fn active_creds_field(state: &mut CredsState) -> &mut TextInput {
     match state.field {
         CredsField::UserId => &mut state.user_id,
         CredsField::Password => &mut state.password,
@@ -291,25 +284,16 @@ fn active_creds_field(state: &mut CredsState) -> &mut String {
 }
 
 fn apply_totp_key(state: &mut TotpState, key: KeyEvent) -> Option<String> {
-    match key.code {
-        KeyCode::Backspace => {
-            state.otp.pop();
-            None
-        }
-        KeyCode::Char(c) if crate::tui::event::is_text_key(key) => {
-            state.otp.push(c);
-            None
-        }
-        KeyCode::Enter => {
-            let otp = state.otp.trim().to_string();
-            if otp.is_empty() {
-                state.error = Some(format!("{} is required", state.label()));
-                return None;
-            }
-            Some(otp)
-        }
-        _ => None,
+    if key.code != KeyCode::Enter {
+        state.otp.key(key);
+        return None;
     }
+    let otp = state.otp.trim().to_string();
+    if otp.is_empty() {
+        state.error = Some(format!("{} is required", state.label()));
+        return None;
+    }
+    Some(otp)
 }
 
 async fn select_next_method(auth: &TrustedAuth, state: &mut TotpState) {
@@ -319,7 +303,7 @@ async fn select_next_method(auth: &TrustedAuth, state: &mut TotpState) {
         .position(|kind| kind == &state.challenge.twofa_type)
         .unwrap_or(0);
     state.challenge.twofa_type = types[(current + 1) % types.len()].clone();
-    state.otp.clear();
+    state.otp = TextInput::default();
     state.error = None;
     request_sms_code(auth, state).await;
 }
@@ -339,10 +323,6 @@ fn describe_error(err: &anyhow::Error) -> String {
         Some(Error::Api(error)) => sanitize_error(&error.message),
         _ => sanitize_error(&err.to_string()),
     }
-}
-
-fn mask(value: &str) -> String {
-    "•".repeat(value.chars().count())
 }
 
 fn draw(frame: &mut Frame, screen: &Stage, reason: LoginReason) {
@@ -372,27 +352,29 @@ fn draw_credentials(frame: &mut Frame, state: &CredsState, reason: LoginReason) 
         Line::default(),
     ];
 
-    let password_mask = mask(&state.password);
+    let password_mask = state.password.masked();
     let hint = if state.remembered {
         lines.push(Line::from(vec![
             Span::styled("User ID: ", format::dim()),
-            Span::raw(state.user_id.clone()),
+            Span::raw(state.user_id.to_string()),
             Span::styled("  (Ctrl-U: change user)", format::dim()),
         ]));
         lines.push(Line::default());
-        lines.push(field_line("Password", &password_mask, true));
+        lines.push(field_line("Password", &password_mask, true, inner.width));
         "Enter confirm · Ctrl-U change user · Esc cancel"
     } else {
         lines.push(field_line(
             "User ID",
             &state.user_id,
             state.field == CredsField::UserId,
+            inner.width,
         ));
         lines.push(Line::default());
         lines.push(field_line(
             "Password",
             &password_mask,
             state.field == CredsField::Password,
+            inner.width,
         ));
         "Enter next/confirm · Tab switch field · Esc cancel"
     };
@@ -437,7 +419,7 @@ fn draw_totp(frame: &mut Frame, state: &TotpState, reason: LoginReason) {
         Line::default(),
         Line::from(Span::styled(greeting, format::dim())),
         methods,
-        field_line(state.label(), &state.otp, true),
+        field_line(state.label(), &state.otp, true, inner.width),
         Line::from(Span::styled(
             twofa_hint(&state.challenge.twofa_type).unwrap_or_default(),
             format::dim(),
@@ -461,19 +443,16 @@ fn draw_totp(frame: &mut Frame, state: &TotpState, reason: LoginReason) {
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
-fn field_line<'a>(label: &str, value: &'a str, active: bool) -> Line<'a> {
-    let prefix = if active {
-        Span::styled("❯ ", Style::default().fg(format::accent()))
-    } else {
-        Span::raw("  ")
-    };
-    let mut spans = vec![
-        Span::styled(format!("{label:<8} "), format::dim()),
-        prefix,
-        Span::raw(value),
-    ];
+fn field_line(label: &str, input: &TextInput, active: bool, width: u16) -> Line<'static> {
+    let mut spans = vec![Span::styled(format!("{label:<8} "), format::dim())];
     if active {
-        spans.push(Span::styled("▏", Style::default().fg(format::accent())));
+        spans.push(Span::styled("❯ ", Style::default().fg(format::accent())));
+        let used: usize = spans.iter().map(Span::width).sum();
+        let room = usize::from(width).saturating_sub(used);
+        spans.extend(input.spans(u16::try_from(room).unwrap_or(width)));
+    } else {
+        spans.push(Span::raw("  "));
+        spans.push(Span::raw(input.to_string()));
     }
     Line::from(spans)
 }
@@ -532,12 +511,6 @@ mod tests {
 
     fn key(code: KeyCode) -> KeyEvent {
         KeyEvent::new(code, KeyModifiers::NONE)
-    }
-
-    #[test]
-    fn masks_by_char_count() {
-        assert_eq!(mask(""), "");
-        assert_eq!(mask("hunter2"), "•••••••");
     }
 
     #[test]
@@ -667,9 +640,62 @@ mod tests {
     }
 
     #[test]
+    fn every_sign_in_field_is_edited_at_its_cursor() {
+        let edit = [KeyCode::Home, KeyCode::Delete, KeyCode::Char('Z')];
+        let mut state = CredsState {
+            user_id: "AB1234".into(),
+            password: "hunter2".into(),
+            ..Default::default()
+        };
+        for code in edit {
+            apply_creds_key(&mut state, key(code));
+        }
+        apply_creds_key(&mut state, key(KeyCode::Tab));
+        for code in edit {
+            apply_creds_key(&mut state, key(code));
+        }
+        assert_eq!(state.user_id, "ZB1234");
+        assert_eq!(state.password, "Zunter2");
+
+        let mut state = TotpState::new(totp_challenge());
+        state.otp = "123456".into();
+        for code in edit {
+            apply_totp_key(&mut state, key(code));
+        }
+        assert_eq!(state.otp, "Z23456");
+    }
+
+    #[test]
+    fn a_long_password_stays_masked_and_keeps_its_cursor_in_view() {
+        let mut state = CredsState::new(Some("AB1234".into()));
+        state.password = "hunter2 ".repeat(20).into();
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 20)).unwrap();
+        for code in [KeyCode::Right, KeyCode::Home] {
+            apply_creds_key(&mut state, key(code));
+            terminal
+                .draw(|frame| draw_credentials(frame, &state, LoginReason::FirstRun))
+                .unwrap();
+            let buffer = terminal.backend().buffer();
+            let text: String = buffer
+                .content()
+                .iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect();
+            assert!(!text.contains("hunter"), "{text}");
+            let cursor = format::filled_style(format::accent()).bg;
+            let cells = buffer
+                .content()
+                .iter()
+                .filter(|cell| Some(cell.bg) == cursor);
+            assert_eq!(cells.count(), 1, "{code:?}");
+        }
+    }
+
+    #[test]
     fn enter_on_user_id_moves_focus_without_submitting() {
         let mut state = CredsState {
-            user_id: "AB1234".to_string(),
+            user_id: "AB1234".into(),
             ..Default::default()
         };
         let result = apply_creds_key(&mut state, key(KeyCode::Enter));
@@ -680,8 +706,8 @@ mod tests {
     #[test]
     fn enter_on_password_submits_when_both_filled() {
         let mut state = CredsState {
-            user_id: "  AB1234  ".to_string(),
-            password: "hunter2".to_string(),
+            user_id: "  AB1234  ".into(),
+            password: "hunter2".into(),
             field: CredsField::Password,
             ..Default::default()
         };
@@ -692,7 +718,7 @@ mod tests {
     #[test]
     fn submit_with_empty_user_id_errors_and_refocuses() {
         let mut state = CredsState {
-            password: "hunter2".to_string(),
+            password: "hunter2".into(),
             field: CredsField::Password,
             ..Default::default()
         };
@@ -705,7 +731,7 @@ mod tests {
     #[test]
     fn submit_with_empty_password_errors_in_place() {
         let mut state = CredsState {
-            user_id: "AB1234".to_string(),
+            user_id: "AB1234".into(),
             field: CredsField::Password,
             ..Default::default()
         };
@@ -729,7 +755,7 @@ mod tests {
             twofa_type: "totp".to_string(),
             twofa_types: vec!["totp".to_string()],
             user_name: Some("Test User".to_string()),
-            user_id: "AB1234".to_string(),
+            user_id: "AB1234".into(),
         }
     }
 

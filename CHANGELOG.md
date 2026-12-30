@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Instrument search, the command palette and the theme filter in the TUI have a cursor: `←`, `→`, `Home`, `End` and `Delete` work, and typing goes in at the cursor. Only `Backspace` at the end worked. `Delete` works in the note editor too.
+- The fields of the TUI sign-in screen have the same cursor, so you can correct a user ID, password or code in the middle.
 - A long text in the TUI instrument search or command palette scrolls sideways, so the cursor stays in view. It ran out of the box.
 - Hindi, flags and some emoji typed or pasted into the middle of a TUI note stay in order. Parts of them went in after the next character.
 - `j`/`k`, the arrow keys, `g`/`G` and the mouse wheel scroll the TUI Indices and Funds panes. On a small terminal the last rows could not be reached: the wheel scrolled only Funds, and the keys neither, though the hints named them.

@@ -736,13 +736,42 @@ mod marketwatch_tests {
         app.instruments = Some(std::sync::Arc::new(InstrumentStore::new(vec![
             contract.clone(),
         ])));
+        app.select_or_add_watch(PaneId::TradingWatch, &contract);
+        assert_eq!(app.watch.pending(), Some("adding"));
+    }
+
+    #[tokio::test]
+    async fn an_order_from_the_palette_leaves_the_watchlist_alone() {
+        let server = MockServer::start();
+        let writes = server.mock(|when, then| {
+            when.method(POST).path("/api/marketwatch/W1/items");
+            then.status(200)
+                .body(json!({"status": "success", "data": {}}).to_string());
+        });
+        let (mut app, _events_rx) = watch_app(&server);
+        open_first_watch(&mut app, four_rows());
+        let mut unlisted = wipro();
+        unlisted.tradingsymbol = "HDFCBANK".into();
+        unlisted.instrument_token = 341_249;
+        app.instruments = Some(std::sync::Arc::new(InstrumentStore::new(vec![
+            unlisted.clone(),
+        ])));
+        let rows = app.watch_items().len();
+
         app.exec_palette(crate::tui::app::ExecItem::Order {
             side: crate::tui::app::Side::Buy,
-            instrument: contract,
+            instrument: unlisted,
             qty: None,
             price: None,
         });
-        assert_eq!(app.watch.pending(), Some("adding"));
+
+        assert!(matches!(
+            app.modals.last(),
+            Some(crate::tui::app::Modal::Ticket(ticket)) if ticket.instrument_token == 341_249
+        ));
+        assert_eq!(app.watch.pending(), None);
+        assert_eq!(app.watch_items().len(), rows);
+        writes.assert_calls(0);
     }
 
     #[tokio::test]

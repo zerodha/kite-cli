@@ -54,6 +54,8 @@ impl App {
             return;
         }
         self.review_ticket(ticket, TicketReview::Amo);
+        // The ticket was closed while the order was on its way.
+        self.sync_subscriptions();
         if let Some(Modal::Confirm(review)) = self.modals.last() {
             review.viewport.opened_by_itself();
         }

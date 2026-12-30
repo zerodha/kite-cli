@@ -966,7 +966,7 @@ mod tests {
     fn a_json_file_can_start_with_a_byte_order_mark() {
         let path = std::env::temp_dir().join(format!("kite-bom-{}.json", std::process::id()));
         std::fs::write(&path, "\u{feff}[{\"quantity\":1}]").unwrap();
-        let value = super::read_json_file(&path);
+        let value = super::read_json_file::<serde_json::Value>(&path);
         std::fs::remove_file(&path).unwrap();
         assert_eq!(value.unwrap(), serde_json::json!([{"quantity": 1}]));
     }

@@ -461,7 +461,11 @@ mod tests {
             (SATURDAY_1100 + EVENING, Some(SATURDAY_1100), false),
             (SATURDAY_1100 + 86_400, Some(SATURDAY_1100), false),
         ] {
-            assert_eq!(in_session_now("NSE", now, last_trade), open, "{now} {last_trade:?}");
+            assert_eq!(
+                in_session_now("NSE", now, last_trade),
+                open,
+                "{now} {last_trade:?}"
+            );
         }
     }
 }

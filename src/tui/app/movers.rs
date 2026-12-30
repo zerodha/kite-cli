@@ -61,6 +61,7 @@ impl App {
     fn clear_movers_rows(&mut self) {
         self.movers = None;
         self.movers_failed = None;
+        self.movers_view.scroll_to_top();
     }
 
     /// Clears the rows of the old preset or universe and loads the new ones.
@@ -359,8 +360,10 @@ mod tests {
         app.settings_path = Some(path.clone());
         assert_eq!(app.movers_universe, MoversUniverse::Nifty50);
         app.movers = Some(movers("LGEINDIA"));
+        app.movers_view.scroll_to_end();
 
         app.cycle_movers_universe();
+        assert_eq!(app.movers_view.resolve(10, 2, None), 0, "back to the top");
         let saved: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&path).expect("read settings")).unwrap();
         assert_eq!(saved["movers_universe"], "nifty100");

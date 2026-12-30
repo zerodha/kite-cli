@@ -8,7 +8,6 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Paragraph, Wrap};
 
 pub(super) fn history_height(area_h: u16, state: &AlertHistoryState) -> u16 {
     let triggers = match &state.triggers {
@@ -25,7 +24,12 @@ const TRIGGER_LINES: u16 = 3;
 const MIN_HISTORY_H: u16 = 3;
 const TRIGGER_INDENT: &str = "  ";
 
-pub(super) fn draw_alert_history(frame: &mut Frame, area: Rect, state: &AlertHistoryState) {
+pub(super) fn draw_alert_history(
+    frame: &mut Frame,
+    area: Rect,
+    state: &AlertHistoryState,
+    focused: bool,
+) {
     let count = match &state.triggers {
         Some(Ok(triggers)) => format!(" · {} ", plural_triggers(triggers.len())),
         _ => " ".to_string(),
@@ -34,37 +38,39 @@ pub(super) fn draw_alert_history(frame: &mut Frame, area: Rect, state: &AlertHis
         Some(len) => format!(" · ATO {len} order(s)"),
         None => String::new(),
     };
-    let block = ui::panel(format!(
+    let mut block = ui::panel(format!(
         " Trigger history · {}{kind}{count}",
         state.label.trim()
     ));
     let inner = block.inner(area);
-    frame.render_widget(block, area);
-
     let lines = match &state.triggers {
-        None => vec![prose("loading trigger history…")],
-        Some(Err(err)) => vec![prose(&format!(
-            "history unavailable, Enter to retry ({err})"
-        ))],
-        Some(Ok(triggers)) if triggers.is_empty() => {
-            vec![prose(
-                "not triggered yet, no triggers recorded for this alert",
-            )]
-        }
-        Some(Ok(triggers)) => {
-            let room = (inner.height / TRIGGER_LINES).max(1) as usize;
-            triggers
-                .iter()
-                .take(room)
-                .flat_map(|trigger| trigger_lines(trigger, inner.width))
-                .collect()
-        }
+        None => prose("loading trigger history…", inner.width),
+        Some(Err(err)) => prose(
+            &format!("history unavailable, Enter to retry ({err})"),
+            inner.width,
+        ),
+        Some(Ok(triggers)) if triggers.is_empty() => prose(
+            "not triggered yet, no triggers recorded for this alert",
+            inner.width,
+        ),
+        Some(Ok(triggers)) => triggers
+            .iter()
+            .flat_map(|trigger| trigger_lines(trigger, inner.width))
+            .collect(),
     };
-    frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
+    if focused && lines.len() > usize::from(inner.height) {
+        let keys = Span::styled(" PgUp/PgDn scroll ", format::dim());
+        block = block.title_bottom(Line::from(keys).right_aligned());
+    }
+    frame.render_widget(block, area);
+    ui::text::draw_scrolled(frame, inner, lines, &state.view);
 }
 
-fn prose(text: &str) -> Line<'static> {
-    Line::from(Span::styled(format!(" {text}"), format::dim()))
+fn prose(text: &str, width: u16) -> Vec<Line<'static>> {
+    ui::text::wrap_prose(text, usize::from(width.saturating_sub(1)))
+        .into_iter()
+        .map(|row| Line::from(Span::styled(format!(" {row}"), format::dim())))
+        .collect()
 }
 
 fn plural_triggers(count: usize) -> String {
@@ -76,17 +82,16 @@ fn plural_triggers(count: usize) -> String {
 }
 
 fn trigger_lines(trigger: &AlertTrigger, width: u16) -> Vec<Line<'static>> {
-    let mut lines = vec![
-        Line::from(vec![
-            Span::styled("▸ ", format::dim()),
-            Span::styled(trigger.created_at.to_string(), format::bold()),
-        ]),
-        Line::from(vec![
-            Span::raw(TRIGGER_INDENT),
-            Span::styled(trigger.condition.clone(), Style::default()),
-        ]),
-    ];
     let budget = width.saturating_sub(u16::try_from(TRIGGER_INDENT.len()).unwrap_or(u16::MAX));
+    let mut lines = vec![Line::from(vec![
+        Span::styled("▸ ", format::dim()),
+        Span::styled(trigger.created_at.to_string(), format::bold()),
+    ])];
+    lines.extend(
+        ui::text::wrap_prose(&trigger.condition, usize::from(budget))
+            .into_iter()
+            .map(|row| Line::from(format!("{TRIGGER_INDENT}{row}"))),
+    );
     let mut spans = vec![Span::raw(TRIGGER_INDENT)];
     spans.extend(trigger_quote_spans(trigger, budget));
     lines.push(Line::from(spans));
@@ -174,6 +179,7 @@ mod alert_history_tests {
     use super::{draw_alert_history, trigger_quote_spans};
     use crate::tui::app::AlertHistoryState;
     use crate::tui::data::AlertTrigger;
+    use crate::tui::form::FormViewport;
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
@@ -217,7 +223,7 @@ mod alert_history_tests {
 
     fn history_rows(state: &AlertHistoryState, width: u16, height: u16) -> Vec<String> {
         rows_of(width, height, |frame, area| {
-            draw_alert_history(frame, area, state);
+            draw_alert_history(frame, area, state, true);
         })
     }
 
@@ -228,6 +234,7 @@ mod alert_history_tests {
             label: "NIFTY upper".to_string(),
             triggers,
             basket_len: None,
+            view: FormViewport::default(),
         }
     }
 

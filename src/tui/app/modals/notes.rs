@@ -1,4 +1,5 @@
 use super::super::{App, Modal, ToastLevel, holding_key, now_epoch, position_key};
+use super::key_list_with_detail;
 use crate::tui::notes::{self, NoteEditor, NoteInstrument, NotesState, Persist};
 use crate::tui::pane_state::ChartBinding;
 use crate::tui::ticket::{ConfirmState, PendingAction};
@@ -69,20 +70,14 @@ impl App {
         let blocked = self.notes.blocked();
         let ids = self.notes.ids_newest_first();
 
-        state.selected = state.selected.min(ids.len().saturating_sub(1));
+        let last = ids.len().saturating_sub(1);
+        state.selected = state.selected.min(last);
         let selected = ids.get(state.selected).copied();
         match key.code {
             KeyCode::Esc | KeyCode::Char('q') => {
                 self.persist_notes();
                 return;
             }
-            KeyCode::Char('j') | KeyCode::Down => {
-                state.selected = (state.selected + 1).min(ids.len().saturating_sub(1));
-            }
-            KeyCode::Char('k') | KeyCode::Up => {
-                state.selected = state.selected.saturating_sub(1);
-            }
-
             KeyCode::Char('n') => state.editor = Some(NoteEditor::draft(state.attach.clone())),
 
             KeyCode::Char('N') => state.editor = Some(NoteEditor::draft(None)),
@@ -101,6 +96,7 @@ impl App {
                         ("Written".to_string(), notes::stamp(note.created)),
                         ("Instrument".to_string(), note.instrument_label()),
                     ];
+                    state.detail.scroll_to_top();
                     self.modals.push(Modal::Notes(state));
                     self.modals
                         .push(Modal::Confirm(Box::new(ConfirmState::plain(
@@ -111,7 +107,11 @@ impl App {
                     return;
                 }
             }
-            _ => {}
+            code => key_list_with_detail(code, &mut state.selected, &state.detail, last),
+        }
+        if state.editor.is_some() {
+            // The row can hold another note once this one is saved.
+            state.detail.scroll_to_top();
         }
         self.modals.push(Modal::Notes(state));
     }

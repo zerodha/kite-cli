@@ -1,5 +1,5 @@
+use super::super::modals::select_with_detail;
 use super::super::{App, Modal, ui};
-use crate::tui::form::FormViewport;
 use crate::tui::workspace::PaneId;
 use crossterm::event::KeyCode;
 
@@ -68,18 +68,15 @@ impl App {
             ui::HitList::EventLog => {
                 let max_row = self.toasts.len().saturating_sub(1);
                 if let Some(Modal::EventLog(state)) = self.modals.last_mut() {
-                    let index = index.min(max_row);
-                    if state.selected != index {
-                        state.selected = index;
-
-                        state.detail = FormViewport::default();
-                    }
+                    let row = index.min(max_row);
+                    select_with_detail(&mut state.selected, &state.detail, row);
                 }
             }
             ui::HitList::Notes => {
                 let max_row = self.notes.ids_newest_first().len().saturating_sub(1);
                 if let Some(Modal::Notes(state)) = self.modals.last_mut() {
-                    state.selected = index.min(max_row);
+                    let row = index.min(max_row);
+                    select_with_detail(&mut state.selected, &state.detail, row);
                 }
             }
         }

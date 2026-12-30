@@ -16,13 +16,16 @@ const BACK: forms::FormAction = forms::FormAction {
     kind: forms::ActionKind::Secondary,
 };
 
+/// Shown first, while the review is taller than its popup.
+const SCROLL_HELP: &str = "j/k Scroll";
+
 const DRAFT_HELP: &str = "n/Esc returns to the draft. Estimates can change.";
 
 macro_rules! confirm_footer {
     ($help:expr, $label:literal, $hint:literal, $kind:ident) => {
         const {
             &forms::FormFooter {
-                help: &[$help],
+                help: &[SCROLL_HELP, $help],
                 actions: &[
                     forms::FormAction {
                         key: "y/Enter",
@@ -487,8 +490,8 @@ pub(super) fn draw_confirm(frame: &mut Frame, state: &ConfirmState, app: &App) {
     };
     draw_review_body(frame, app, &layout, &lines, &state.viewport);
     let mut footer = *confirm_footer(state);
-    if gtt.is_some() && rows > layout.body.height {
-        footer.help = &["PgUp/PgDn Scroll"];
+    if rows <= layout.body.height {
+        footer.help = &footer.help[1..];
     }
     forms::draw_footer(frame, app, &layout, &footer);
 }

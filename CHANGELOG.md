@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `kite orders place` and `kite orders modify` refuse a value the order type does not use: a trigger price or market protection on a `LIMIT` order, or a price on a `MARKET` order. Kite ignores it, so a `LIMIT` order meant as a stop went out as a plain one.
+
 ## [0.3.3] - 2026-12-30
 
 ### Added

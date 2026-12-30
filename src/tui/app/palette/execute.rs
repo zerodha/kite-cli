@@ -40,9 +40,6 @@ impl App {
                 }
 
                 let token = instrument.instrument_token;
-                if !self.watch_items().iter().any(|item| item.is(&instrument)) {
-                    self.add_watch_item(PaneId::TradingWatch, &instrument);
-                }
                 self.open_ticket(
                     side,
                     instrument.exchange.clone(),

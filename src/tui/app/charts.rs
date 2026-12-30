@@ -249,13 +249,27 @@ fn interval_secs(interval: ChartInterval) -> u64 {
     }
 }
 
-pub(in crate::tui::app) fn candle_tick_epoch(tick: &Tick, wall_epoch: u64) -> u64 {
+/// When the tick's price was made, if its packet says so. Only full packets do.
+pub(in crate::tui::app) fn tick_event_epoch(tick: &Tick) -> Option<u64> {
     let event_time = if tick.is_index {
         tick.exchange_time.or(tick.last_trade_time)
     } else {
         tick.last_trade_time.or(tick.exchange_time)
     };
-    event_time.map_or(wall_epoch, u64::from)
+    event_time.map(u64::from)
+}
+
+/// Whether a price without a time was made in a session. It counts as made `now`.
+/// At a weekend something must have traded that day, `last_trade` on the exchange,
+/// as Kite sends the last price again to every new subscriber.
+pub(in crate::tui::app) fn in_session_now(
+    exchange: &str,
+    now: u64,
+    last_trade: Option<u64>,
+) -> bool {
+    format::exchange_session_open(exchange, now)
+        || format::exchange_hours_contain(exchange, now)
+            && last_trade.is_some_and(|trade| format::date_ist(trade) == format::date_ist(now))
 }
 
 /// Intraday candles count from the exchange's open, as Kite's do: 60-minute
@@ -415,19 +429,43 @@ mod tests {
 
     #[test]
     fn candle_tick_time_uses_trade_time_for_scrips_and_exchange_time_for_indices() {
-        use super::candle_tick_epoch;
+        use super::tick_event_epoch;
         use kiteconnect::ticker::Tick;
 
         let mut regular = Tick::default();
         regular.last_trade_time = Some(100);
         regular.exchange_time = Some(200);
-        assert_eq!(candle_tick_epoch(&regular, 300), 100);
+        assert_eq!(tick_event_epoch(&regular), Some(100));
 
         let mut index = Tick::default();
         index.is_index = true;
         index.last_trade_time = Some(100);
         index.exchange_time = Some(200);
-        assert_eq!(candle_tick_epoch(&index, 300), 200);
-        assert_eq!(candle_tick_epoch(&Tick::default(), 300), 300);
+        assert_eq!(tick_event_epoch(&index), Some(200));
+        assert_eq!(tick_event_epoch(&Tick::default()), None);
+    }
+
+    #[test]
+    fn a_price_without_a_time_counts_at_a_weekend_once_the_exchange_trades() {
+        use super::in_session_now;
+        const FRIDAY_1100: u64 = 1_783_661_400;
+        const SATURDAY_1100: u64 = FRIDAY_1100 + 86_400;
+        const EVENING: u64 = 9 * 3_600;
+
+        for (now, last_trade, open) in [
+            (FRIDAY_1100, None, true),
+            (FRIDAY_1100 + EVENING, None, false),
+            (SATURDAY_1100, None, false),
+            (SATURDAY_1100, Some(FRIDAY_1100), false),
+            (SATURDAY_1100, Some(SATURDAY_1100 - 60), true),
+            (SATURDAY_1100 + EVENING, Some(SATURDAY_1100), false),
+            (SATURDAY_1100 + 86_400, Some(SATURDAY_1100), false),
+        ] {
+            assert_eq!(
+                in_session_now("NSE", now, last_trade),
+                open,
+                "{now} {last_trade:?}"
+            );
+        }
     }
 }

@@ -1,5 +1,5 @@
 use super::charts::now_epoch;
-use super::{App, Modal, ToastLevel};
+use super::{AlertFormFocus, AlertFormStage, App, Modal, ToastLevel};
 use crate::tui::data;
 use crate::tui::form::FormViewport;
 use crate::tui::ticket::{NumberEdit, pasted_number};
@@ -38,10 +38,14 @@ impl App {
             }
             return;
         }
-        if matches!(
-            self.modals.last(),
-            Some(Modal::Search(_) | Modal::Palette(_) | Modal::ThemePicker(_))
-        ) {
+        let takes_text = match self.modals.last() {
+            Some(Modal::Search(_) | Modal::Palette(_) | Modal::ThemePicker(_)) => true,
+            Some(Modal::Alert(state)) => {
+                state.stage == AlertFormStage::Edit && state.focus == AlertFormFocus::Name
+            }
+            _ => false,
+        };
+        if takes_text {
             for character in text
                 .split(['\r', '\n'])
                 .next()

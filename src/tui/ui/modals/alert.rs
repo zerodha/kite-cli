@@ -91,10 +91,10 @@ pub(in crate::tui::ui) fn alert_footer(state: &AlertFormState) -> &'static forms
             }
         };
     }
-    let keys = if state.focus == AlertFormFocus::Level {
-        FieldKeys::Number
-    } else {
-        FieldKeys::Choice
+    let keys = match state.focus {
+        AlertFormFocus::Name => FieldKeys::Text,
+        AlertFormFocus::Level => FieldKeys::Number,
+        _ => FieldKeys::Choice,
     };
     if state.ato {
         field_footer!(
@@ -270,6 +270,16 @@ fn alert_edit_items(state: &AlertFormState, wide: bool) -> Vec<forms::FormItem> 
     let mut items = Vec::new();
     let focus = state.focus;
     let issue_for = |field: AlertFormFocus| forms::issue_for(state.issue.as_ref(), field);
+    items.push(forms::FormItem::Row(
+        forms::FormRow::well(
+            ModalField::Alert(AlertFormFocus::Name),
+            "Name",
+            &state.name,
+            focus == AlertFormFocus::Name,
+        )
+        .wide()
+        .issue(issue_for(AlertFormFocus::Name)),
+    ));
     items.push(forms::FormItem::Section("Condition".to_string()));
     let ineligible = state.ato_ineligible_reason();
     items.push(forms::FormItem::Row(
@@ -368,7 +378,7 @@ mod render_tests {
     };
     use super::draw_alert;
     use crate::tui::app::{AlertFormFocus, AlertFormStage, AlertFormState};
-    use crate::tui::form::ModalField;
+    use crate::tui::form::{FormIssue, ModalField};
     use crate::tui::ui::{ControlIntent, HitAction};
 
     #[test]
@@ -381,6 +391,7 @@ mod render_tests {
 +- Alert NSE:INFY / Edit ----------------------------------------------+
 | Current Last price 1,500.00 | server alert                           |
 +----------------------------------------------------------------------+
+|           Name  [INFY                                              ] |
 | Condition                                                            |
 |           Type  [*Simple | ATO ]                                     |
 |      Attribute  [< Last price >]                                     |
@@ -396,7 +407,7 @@ mod render_tests {
 +----------------------------------------------------------------------+
 ",
         );
-        assert_eq!(rect_tuple(modal_rect(&app)), (4, 4, 72, 16));
+        assert_eq!(rect_tuple(modal_rect(&app)), (4, 3, 72, 17));
 
         assert_mockup(
             &modal_ascii(120, 35, |frame| draw_alert(frame, &state, &app)),
@@ -404,6 +415,7 @@ mod render_tests {
 +- Alert NSE:INFY / Edit --------------------------------------------------------------+
 | Current Last price 1,500.00 | server alert                                           |
 +--------------------------------------------------------------------------------------+
+|           Name  [INFY                                                              ] |
 | Condition                                                                            |
 |           Type  [*Simple | ATO ]                                                     |
 |      Attribute  [< Last price >]                                                     |
@@ -420,7 +432,35 @@ mod render_tests {
 +--------------------------------------------------------------------------------------+
 ",
         );
-        assert_eq!(rect_tuple(modal_rect(&app)), (16, 9, 88, 17));
+        assert_eq!(rect_tuple(modal_rect(&app)), (16, 8, 88, 18));
+    }
+
+    #[test]
+    fn a_long_name_and_its_refusal_fit_the_form() {
+        let app = mockup_app();
+        let state = AlertFormState {
+            name: format!("{}buy the dip", "x".repeat(90)).as_str().into(),
+            focus: AlertFormFocus::Name,
+            issue: Some(FormIssue::at(
+                AlertFormFocus::Name,
+                crate::tui::alerts::validate_name("").unwrap_err(),
+            )),
+            ..mockup_alert()
+        };
+        let text = modal_ascii(80, 24, |frame| draw_alert(frame, &state, &app));
+        assert!(text.contains("xxbuy the dip ]"), "{text}");
+        assert!(
+            text.contains("! alert name must contain 1 to 100 characters"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Kite keeps watching after you close the terminal."),
+            "the form no longer fits: {text}"
+        );
+        assert!(
+            text.contains("Tab/Shift-Tab Field  Left/Right/Home/End Cursor "),
+            "{text}"
+        );
     }
 
     #[test]
@@ -433,6 +473,7 @@ mod render_tests {
 +- ATO NSE:INFY / Edit basket -----------------------------------------+
 | Current Last price 1,500.00 | server alert with orders               |
 +----------------------------------------------------------------------+
+|           Name  [INFY                                              ] |
 | Condition                                                            |
 |           Type  [ Simple |*ATO ]                                     |
 |      Attribute  [< Last price >]                                     |
@@ -444,7 +485,6 @@ mod render_tests {
 |     ! This form cannot edit this saved order.                        |
 | Tab returns to fields; Enter there reviews the save.                 |
 | Saving can arm orders on your Kite account.                          |
-|                                                                      |
 |                                                                      |
 |                                                                      |
 |                                                                      |
@@ -462,6 +502,7 @@ mod render_tests {
 +- ATO NSE:INFY / Edit basket ---------------------------------------------------------+
 | Current Last price 1,500.00 | server alert with orders                               |
 +--------------------------------------------------------------------------------------+
+|           Name  [INFY                                                              ] |
 | Condition                                                                            |
 |           Type  [ Simple |*ATO ]                                                     |
 |      Attribute  [< Last price >]                                                     |
@@ -476,7 +517,6 @@ mod render_tests {
 |                                                                                      |
 | Order count includes preserved items.                                                |
 | Review lists every armed and removed order.                                          |
-|                                                                                      |
 |                                                                                      |
 |                                                                                      |
 |                                                                                      |

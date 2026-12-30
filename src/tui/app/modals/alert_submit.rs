@@ -439,10 +439,11 @@ mod tests {
     #[tokio::test]
     async fn an_edit_is_not_sent_over_a_change_made_elsewhere() {
         type Change = fn(&mut crate::tui::data::Alert);
-        let changes: [(&str, Change, bool); 7] = [
+        let changes: [(&str, Change, bool); 8] = [
             ("nothing", |_| {}, true),
             ("a count", |alert| alert.alert_count += 1, true),
             ("the level", |alert| alert.rhs_constant = 120.0, false),
+            ("the name", |alert| alert.name = "other".into(), false),
             ("the operator", |alert| alert.operator = "<=".into(), false),
             (
                 "it fired",

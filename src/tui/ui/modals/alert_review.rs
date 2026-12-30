@@ -49,6 +49,7 @@ pub(super) fn alert_review_lines(state: &AlertFormState, wide: bool) -> Vec<form
             "Saving as Simple DELETES the order basket on your Kite account.".to_string(),
         ));
     }
+    items.push(forms::FormItem::Note(format!("Name: {}", &*state.name)));
     if state.ato && state.draft.baseline_unavailable() {
         items.push(forms::FormItem::Section("Orders".to_string()));
         items.push(forms::FormItem::Warning(
@@ -160,6 +161,7 @@ mod render_tests {
         let mut draft = crate::tui::alerts::AtoBasketDraft::from_fetched(&items);
         draft.remove(2);
         AlertFormState {
+            name: "buy the dip".into(),
             stage: AlertFormStage::Review,
             draft,
             ..mockup_ato()
@@ -176,6 +178,7 @@ mod render_tests {
 +- Review ATO / NSE:INFY ----------------------------------------------+
 | Last price >= 1510.00 | status enabled | edited alert                |
 +----------------------------------------------------------------------+
+| Name: buy the dip                                                    |
 | Orders armed (2)                                                     |
 | 1 NSE:INFY  BUY 10 CNC LIMIT 1505.00 DAY                             |
 | 2 NSE:TCS   BUY 1 CNC MARKET DAY                                     |
@@ -191,7 +194,7 @@ mod render_tests {
 +----------------------------------------------------------------------+
 ",
         );
-        assert_eq!(rect_tuple(modal_rect(&app)), (4, 4, 72, 16));
+        assert_eq!(rect_tuple(modal_rect(&app)), (4, 3, 72, 17));
 
         assert_mockup(
             &modal_ascii(120, 35, |frame| draw_alert(frame, &state, &app)),
@@ -199,6 +202,7 @@ mod render_tests {
 +- Review ATO / NSE:INFY --------------------------------------------------------------+
 | Last price >= 1510.00 | status enabled | edited alert                                |
 +--------------------------------------------------------------------------------------+
+| Name: buy the dip                                                                    |
 | Orders armed (2)                                                                     |
 | 1 NSE:INFY  BUY 10 CNC LIMIT 1505.00 DAY                                             |
 | 2 NSE:TCS   BUY 1 CNC MARKET DAY                                                     |
@@ -216,7 +220,23 @@ mod render_tests {
 +--------------------------------------------------------------------------------------+
 ",
         );
-        assert_eq!(rect_tuple(modal_rect(&app)), (16, 8, 88, 18));
+        assert_eq!(rect_tuple(modal_rect(&app)), (16, 8, 88, 19));
+    }
+
+    #[test]
+    fn a_review_shows_the_whole_name() {
+        let app = mockup_app();
+        for ato in [true, false] {
+            let state = AlertFormState {
+                name: format!("start {}end", "word ".repeat(18)).as_str().into(),
+                ato,
+                stage: AlertFormStage::Review,
+                ..mockup_ato()
+            };
+            let text = rendered_text(80, 24, |frame| draw_alert(frame, &state, &app));
+            assert!(text.contains("Name: start word"), "{text}");
+            assert!(text.contains("word end"), "{text}");
+        }
     }
 
     #[test]

@@ -244,6 +244,14 @@ impl FormRow {
         }
     }
 
+    /// Makes a well as wide as the form, for text.
+    pub fn wide(mut self) -> Self {
+        if let Control::Well { width, .. } = &mut self.control {
+            *width = u16::MAX;
+        }
+        self
+    }
+
     pub fn segments(
         field: ModalField,
         label: &'static str,

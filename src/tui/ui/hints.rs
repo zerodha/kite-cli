@@ -241,7 +241,7 @@ pub(super) fn hints_for(
             modals::theme_picker_footer(!state.results.is_empty()).hints
         }
         Some(Modal::Ticket(state)) => modals::ticket_footer(state).hints,
-        Some(Modal::PositionConvert(_)) => modals::conversion_footer().hints,
+        Some(Modal::PositionConvert(state)) => modals::conversion_footer(state.focus).hints,
         Some(Modal::Confirm(state)) => modals::confirm_footer(state).hints,
         Some(Modal::OrderDetail(_)) => {
             const { &[nav(&["j/k:scroll"]), always(&["Enter/Esc:close"])] }

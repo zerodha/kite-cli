@@ -186,7 +186,7 @@ mod tests {
                 panic!("expected a ticket");
             };
             state.focus = TicketField::Trigger;
-            state.trigger = "99.00".to_string();
+            state.trigger = "99.00".into();
         }
         let left = crate::tui::ticket::build_confirm(open_ticket_state(&clicked), None, 0).unwrap();
         let right = crate::tui::ticket::build_confirm(open_ticket_state(&walked), None, 0).unwrap();

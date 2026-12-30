@@ -4,6 +4,7 @@ use super::super::{
 use crate::tui::alerts;
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
 use crate::tui::instruments::Instrument;
+use crate::tui::text_input::TextInput;
 use crate::tui::ticket::{NumberEdit, edit_numeric, edit_quantity, step_price, tick_price};
 use crossterm::event::{KeyCode, KeyEvent};
 use kiteconnect::BasketOrderParams;
@@ -21,6 +22,13 @@ pub enum AtoItemFocus {
 }
 
 impl AtoItemFocus {
+    pub fn is_choice(self) -> bool {
+        matches!(
+            self,
+            Self::Side | Self::Product | Self::OrderType | Self::Validity
+        )
+    }
+
     pub fn rows(order_type: &str, validity: &str) -> Vec<Self> {
         let mut rows = vec![Self::Side, Self::Quantity, Self::Product, Self::OrderType];
         if order_type != "MARKET" {
@@ -61,10 +69,10 @@ pub struct AtoItemFormState {
     pub order_type: usize,
 
     pub validity: usize,
-    pub quantity: String,
-    pub price: String,
-    pub trigger: String,
-    pub ttl: String,
+    pub quantity: TextInput,
+    pub price: TextInput,
+    pub trigger: TextInput,
+    pub ttl: TextInput,
     pub focus: AtoItemFocus,
     pub lot_size: u32,
     pub tick_size: f64,
@@ -80,7 +88,7 @@ impl AtoItemFormState {
         format!("{}:{}", self.exchange, self.tradingsymbol)
     }
 
-    pub fn focused_number(&mut self) -> Option<(&mut String, NumberEdit)> {
+    pub fn focused_number(&mut self) -> Option<(&mut TextInput, NumberEdit)> {
         Some(match self.focus {
             AtoItemFocus::Quantity => (&mut self.quantity, edit_quantity),
             AtoItemFocus::Price => (&mut self.price, edit_numeric),
@@ -329,13 +337,13 @@ impl App {
             product: index_of(products, &params.product),
             order_type: index_of(&alerts::ATO_ORDER_TYPES, &params.order_type),
             validity: index_of(&alerts::ATO_VALIDITIES, &params.validity),
-            quantity: params.quantity.to_string(),
-            price: tick_price(params.price, tick_size),
-            trigger: tick_price(params.trigger_price, tick_size),
+            quantity: params.quantity.to_string().into(),
+            price: tick_price(params.price, tick_size).into(),
+            trigger: tick_price(params.trigger_price, tick_size).into(),
             ttl: if params.validity_ttl > 0 {
-                params.validity_ttl.to_string()
+                params.validity_ttl.to_string().into()
             } else {
-                "1".to_string()
+                "1".into()
             },
             focus: AtoItemFocus::Side,
             lot_size,
@@ -380,12 +388,13 @@ impl App {
             product: 0,
             order_type: 1,
             validity: 0,
-            quantity: lot_size.max(1).to_string(),
+            quantity: lot_size.max(1).to_string().into(),
             price: ltp
                 .map(|price| tick_price(price, tick_size))
-                .unwrap_or_default(),
-            trigger: String::new(),
-            ttl: "1".to_string(),
+                .unwrap_or_default()
+                .into(),
+            trigger: TextInput::default(),
+            ttl: "1".into(),
             focus: AtoItemFocus::Side,
             lot_size,
             tick_size,
@@ -400,7 +409,7 @@ impl App {
         key: KeyEvent,
         mut state: Box<AtoItemFormState>,
     ) {
-        let numeric_focus = state.focused_number().is_some();
+        let numeric_focus = !state.focus.is_choice();
         match key.code {
             KeyCode::Esc => return,
             KeyCode::Tab => {
@@ -445,22 +454,25 @@ impl App {
                         let lot = state.lot_size.max(1);
                         let current: i64 = state.quantity.trim().parse().unwrap_or(0);
                         let next = current + i64::from(direction) * i64::from(lot);
-                        state.quantity = next.max(i64::from(lot)).to_string();
+                        state.quantity = next.max(i64::from(lot)).to_string().into();
                     }
                     AtoItemFocus::Price => {
                         let ltp = self.live_ltp(state.instrument_token).unwrap_or(0.0);
-                        state.price = step_price(&state.price, state.tick_size, direction, ltp);
+                        state.price =
+                            step_price(&state.price, state.tick_size, direction, ltp).into();
                     }
                     AtoItemFocus::Trigger => {
                         let ltp = self.live_ltp(state.instrument_token).unwrap_or(0.0);
-                        state.trigger = step_price(&state.trigger, state.tick_size, direction, ltp);
+                        state.trigger =
+                            step_price(&state.trigger, state.tick_size, direction, ltp).into();
                     }
                     AtoItemFocus::Ttl => {
                         let (low, high) = alerts::ATO_TTL_MINUTES;
                         let current: i64 = state.ttl.trim().parse().unwrap_or(i64::from(low));
                         state.ttl = (current + i64::from(direction))
                             .clamp(i64::from(low), i64::from(high))
-                            .to_string();
+                            .to_string()
+                            .into();
                     }
                     _ => {}
                 }
@@ -468,17 +480,15 @@ impl App {
                 state.clear_issue(focus);
                 state.viewport.request_reveal();
             }
-            code if numeric_focus => {
+            _ if numeric_focus => {
                 let focus = state.focus;
-                let changed = state.focused_number().is_some_and(|(field, edit)| {
-                    let before = field.clone();
-                    edit(field, code);
-                    *field != before
-                });
-                if changed {
+                if state
+                    .focused_number()
+                    .is_some_and(|(input, edit)| edit(input, key))
+                {
                     state.clear_issue(focus);
-                    state.viewport.request_reveal();
                 }
+                state.viewport.request_reveal();
             }
             _ => {}
         }
@@ -600,14 +610,14 @@ mod tests {
                     panic!("the item editor must stay open");
                 };
                 item.focus = focus;
-                *item.focused_number().unwrap().0 = start.to_string();
+                *item.focused_number().unwrap().0 = start.to_string().into();
                 for _ in 0..3 {
                     app.on_key(char_key_code(KeyCode::Down));
                 }
                 let Some(Modal::AtoItem(item)) = app.modals.last_mut() else {
                     panic!("the item editor must stay open");
                 };
-                assert_eq!(item.focused_number().unwrap().0, "0.00", "{focus:?}");
+                assert_eq!(*item.focused_number().unwrap().0, "0.00", "{focus:?}");
             }
         }
     }

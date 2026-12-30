@@ -76,6 +76,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
+#[cfg(test)]
+pub use modals::alert::LevelFrom;
 pub use modals::alert::{AlertFormFocus, AlertFormStage, AlertFormState};
 pub use modals::ato::{AtoItemFocus, AtoItemFormState};
 pub use modals::events::EventLogState;

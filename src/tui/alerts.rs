@@ -78,6 +78,13 @@ pub fn value_text(attribute: Attribute, value: f64, exchange: &str) -> String {
     crate::tui::format::exchange_price(value, exchange)
 }
 
+pub fn validate_name(name: &str) -> Result<(), &'static str> {
+    if name.trim().is_empty() || name.chars().count() > 100 {
+        return Err("alert name must contain 1 to 100 characters");
+    }
+    Ok(())
+}
+
 pub fn validate_level(
     attribute: Attribute,
     operator: Operator,

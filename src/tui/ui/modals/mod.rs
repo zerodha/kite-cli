@@ -72,7 +72,57 @@ pub(super) fn side_color(side: Side) -> Color {
     }
 }
 
-const FIELD_HELP: &[&str] = &["Tab/Shift-Tab Field", "Up/Down Step", "Left/Right Choice"];
+/// What the keys do in the focused field of a form.
+#[derive(Clone, Copy)]
+enum FieldKeys {
+    Choice,
+    Number,
+    /// Text, or a number with no steps.
+    Text,
+}
+
+/// The footer of a form while a field of it takes these keys.
+macro_rules! field_footer {
+    ($keys:expr, $actions:expr, $always:expr) => {
+        match $keys {
+            FieldKeys::Choice => {
+                const {
+                    &forms::FormFooter {
+                        help: &["Tab/Shift-Tab Field", "Left/Right Choice"],
+                        actions: $actions,
+                        hints: &[nav(&["Tab:field", "←→/space:choose"]), always($always)],
+                    }
+                }
+            }
+            FieldKeys::Number => {
+                const {
+                    &forms::FormFooter {
+                        help: &[
+                            "Tab/Shift-Tab Field",
+                            "Up/Down Step",
+                            "Left/Right/Home/End Cursor",
+                        ],
+                        actions: $actions,
+                        hints: &[
+                            nav(&["Tab:field", "↑↓:step", "←→/Home/End:cursor"]),
+                            always($always),
+                        ],
+                    }
+                }
+            }
+            FieldKeys::Text => {
+                const {
+                    &forms::FormFooter {
+                        help: &["Tab/Shift-Tab Field", "Left/Right/Home/End Cursor"],
+                        actions: $actions,
+                        hints: &[nav(&["Tab:field", "←→/Home/End:cursor"]), always($always)],
+                    }
+                }
+            }
+        }
+    };
+}
+use field_footer;
 
 const CANCEL: forms::FormAction = forms::FormAction {
     key: "Esc",
@@ -206,8 +256,8 @@ mod render_tests {
             name: "INFY".into(),
             instrument_token: 408_065,
             attribute: Attribute::LastTradedPrice,
-            level: String::new(),
-            level_edited: true,
+            level: "".into(),
+            level_from: crate::tui::app::LevelFrom::User,
             operator: Operator::GreaterThanOrEqual,
             focus: AlertFormFocus::Level,
             tick_size: 0.05,
@@ -295,7 +345,7 @@ mod render_tests {
             validity: 2,
             quantity: "10".into(),
             price: "1505.00".into(),
-            trigger: String::new(),
+            trigger: "".into(),
             ttl: "5".into(),
             focus: AtoItemFocus::Quantity,
             lot_size: 1,

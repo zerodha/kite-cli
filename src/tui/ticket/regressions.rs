@@ -1,11 +1,12 @@
 use super::*;
+use crate::tui::text_input::TextInput;
 use crate::tui::ticket::GttSeed;
 
 #[test]
 fn switching_order_type_preserves_hidden_price_and_trigger() {
     let mut state = ticket();
     state.order_type = OrderType::Sl; // SL
-    state.trigger = "1500.00".to_string();
+    state.trigger = "1500.00".into();
     state.market_protection = true;
     state.select(TicketField::OrderType, ControlIntent::Option(0), NO_SEED);
     assert_eq!(state.price, "1523.40");
@@ -29,18 +30,18 @@ fn a_mode_change_that_hides_the_focus_leaves_it_on_the_controlling_row() {
 #[test]
 fn a_field_issue_survives_tab_and_clears_on_a_relevant_edit() {
     let mut state = ticket();
-    state.qty = "0".to_string();
+    state.qty = "0".into();
     let issue = build_confirm(&state, None, 0).unwrap_err();
     assert_eq!(issue.field, Some(TicketField::Quantity));
     state.issue = Some(issue);
     state.move_focus(1);
     assert!(state.issue.is_some(), "Tab alone does not clear a failure");
-    state.edit(TicketField::Price, KeyCode::Char('1'));
+    state.edit(TicketField::Price, KeyCode::Char('1').into());
     assert!(
         state.issue.is_some(),
         "another field's edit does not clear it either"
     );
-    state.edit(TicketField::Quantity, KeyCode::Char('5'));
+    state.edit(TicketField::Quantity, KeyCode::Char('5').into());
     assert!(state.issue.is_none());
 }
 
@@ -48,7 +49,7 @@ fn a_field_issue_survives_tab_and_clears_on_a_relevant_edit() {
 fn a_controlling_row_clears_the_failure_it_makes_moot() {
     let mut state = ticket();
     state.order_type = OrderType::Sl; // SL, which needs a trigger
-    state.trigger = String::new();
+    state.trigger = "".into();
     let issue = build_confirm(&state, None, 0).unwrap_err();
     assert_eq!(issue.field, Some(TicketField::Trigger));
     state.issue = Some(issue);
@@ -62,14 +63,14 @@ fn every_validator_names_the_row_that_failed() {
     let cases: Vec<(TicketState, F)> = vec![
         (
             TicketState {
-                qty: "0".to_string(),
+                qty: "0".into(),
                 ..ticket()
             },
             F::Quantity,
         ),
         (
             TicketState {
-                price: "1523.43".to_string(),
+                price: "1523.43".into(),
                 ..ticket()
             },
             F::Price,
@@ -77,7 +78,7 @@ fn every_validator_names_the_row_that_failed() {
         (
             TicketState {
                 order_type: OrderType::Sl, // SL
-                trigger: "0".to_string(),
+                trigger: "0".into(),
                 ..ticket()
             },
             F::Trigger,
@@ -85,8 +86,8 @@ fn every_validator_names_the_row_that_failed() {
         (
             TicketState {
                 variety: 1, // iceberg
-                iceberg_legs: "99".to_string(),
-                qty: "100".to_string(),
+                iceberg_legs: "99".into(),
+                qty: "100".into(),
                 ..ticket()
             },
             F::Legs,
@@ -117,7 +118,7 @@ fn a_conversion_bucket_change_reseeds_the_quantity_but_a_reselect_does_not() {
         .expect("the fixture has convertible buckets");
     let first = state.qty.clone();
     state.select(ConversionField::Quantity, ControlIntent::Focus);
-    state.qty = "3".to_string();
+    state.qty = "3".into();
     state.select(ConversionField::Bucket, ControlIntent::Option(0));
     assert_eq!(state.qty, "3");
     state.select(ConversionField::Bucket, ControlIntent::Next);
@@ -130,7 +131,7 @@ fn a_conversion_bucket_change_reseeds_the_quantity_but_a_reselect_does_not() {
 fn a_conversion_issue_names_its_row_and_clears_on_that_edit() {
     let mut state = PositionConversionState::new(&conversion_position(), 1)
         .expect("the fixture has convertible buckets");
-    state.qty = "0".to_string();
+    state.qty = "0".into();
     let issue = build_position_conversion_confirm(&state).unwrap_err();
     assert_eq!(issue.field, Some(ConversionField::Quantity));
     state.issue = Some(issue);
@@ -158,9 +159,9 @@ fn tab_walks_every_visible_row_in_both_directions() {
 #[test]
 fn a_long_value_is_stored_whole_however_the_well_shows_it() {
     let mut state = ticket();
-    state.qty = String::new();
+    state.qty = "".into();
     for digit in "1234567890".chars() {
-        state.edit(TicketField::Quantity, KeyCode::Char(digit));
+        state.edit(TicketField::Quantity, KeyCode::Char(digit).into());
     }
     assert_eq!(
         state.qty, "1234567890",
@@ -203,8 +204,8 @@ fn a_target_limit_moved_by_a_side_change_is_not_replaced() {
     let seed = |ltp| GttSeed { ltp, percent: 5.0 };
     let mut state = gtt_ticket();
     state.side = Side::Buy;
-    state.price = String::new();
-    state.trigger = String::new();
+    state.price = "".into();
+    state.trigger = "".into();
     state.gtt_price_is_default = true;
     state.select(TicketField::GttType, ControlIntent::Option(1), seed(None));
     state.price2 = "97.00".into();
@@ -248,7 +249,7 @@ fn a_single_gtt_keeps_its_leg_through_oco_and_back() {
             modify: Some(501.into()),
         };
         state.side = side;
-        [state.trigger, state.price, state.qty] = single.map(String::from);
+        [state.trigger, state.price, state.qty] = single.map(TextInput::from);
         for _ in 0..2 {
             state.select(TicketField::GttType, ControlIntent::Next, seed);
             assert_eq!(legs(&state), oco, "{side:?} {single:?}");
@@ -266,7 +267,7 @@ fn an_oco_leg_left_on_the_wrong_side_is_suggested_again() {
     };
     let mut state = gtt_ticket();
     state.side = Side::Sell;
-    [state.trigger, state.price] = ["1650.00", "1645.00"].map(String::from);
+    [state.trigger, state.price] = ["1650.00", "1645.00"].map(TextInput::from);
     state.select(TicketField::GttType, ControlIntent::Option(1), seed);
     state.trigger = "1450.00".into();
     state.select(TicketField::GttType, ControlIntent::Option(0), seed);
@@ -275,12 +276,29 @@ fn an_oco_leg_left_on_the_wrong_side_is_suggested_again() {
 
     // The single leg moves below the LTP, where the edited stop loss was.
     state.select(TicketField::GttType, ControlIntent::Option(0), seed);
-    [state.trigger, state.price] = ["1400.00", "1395.00"].map(String::from);
+    [state.trigger, state.price] = ["1400.00", "1395.00"].map(TextInput::from);
     state.select(TicketField::GttType, ControlIntent::Option(1), seed);
     assert_eq!(
         legs(&state).map(|[trigger, price, _]| [trigger, price]),
         [["1400.00", "1395.00"], ["1575.00", "1575.00"]]
     );
+}
+
+#[test]
+fn a_suggested_price_does_not_take_the_cursor_of_its_trigger() {
+    let seed = GttSeed {
+        ltp: Some(1500.0),
+        percent: 5.0,
+    };
+    let mut state = gtt_ticket();
+    state.side = Side::Sell;
+    state.trigger = "1450.00".into();
+    state.gtt_price_is_default = true;
+    state.edit(TicketField::Trigger, KeyCode::Home.into());
+    state.select(TicketField::GttType, ControlIntent::Option(1), seed);
+    assert_eq!(state.price, "1450.00");
+    state.edit(TicketField::Price, KeyCode::Char('5').into());
+    assert_eq!(state.price, "1450.005", "typing appends");
 }
 
 #[test]
@@ -291,11 +309,11 @@ fn a_cleared_quantity_is_not_filled_from_the_other_leg() {
     };
     let mut state = gtt_ticket();
     state.side = Side::Sell;
-    [state.trigger, state.price] = ["1650.00", "1645.00"].map(String::from);
+    [state.trigger, state.price] = ["1650.00", "1645.00"].map(TextInput::from);
     state.select(TicketField::GttType, ControlIntent::Option(1), seed);
     state.qty = "200".into();
     state.select(TicketField::GttType, ControlIntent::Option(0), seed);
-    state.qty.clear();
+    state.qty = TextInput::default();
     for choice in [1, 0] {
         state.select(TicketField::GttType, ControlIntent::Option(choice), seed);
         assert!(build_confirm(&state, Some(1500.0), 0).is_err());
@@ -303,7 +321,7 @@ fn a_cleared_quantity_is_not_filled_from_the_other_leg() {
     assert_eq!(state.qty, "");
 }
 
-type Clear = fn(&mut TicketState) -> &mut String;
+type Clear = fn(&mut TicketState) -> &mut TextInput;
 
 #[test]
 fn a_cleared_trigger_or_limit_stays_empty_through_single_and_back() {
@@ -318,8 +336,9 @@ fn a_cleared_trigger_or_limit_stays_empty_through_single_and_back() {
         };
         state.side = Side::Sell;
         state.gtt_oco = true;
-        [state.trigger, state.price, state.qty] = ["1000.00", "995.00", "100"].map(String::from);
-        [state.trigger2, state.price2, state.qty2] = ["1150.00", "1155.00", "50"].map(String::from);
+        [state.trigger, state.price, state.qty] = ["1000.00", "995.00", "100"].map(TextInput::from);
+        [state.trigger2, state.price2, state.qty2] =
+            ["1150.00", "1155.00", "50"].map(TextInput::from);
         state
     };
     let single: [Clear; 2] = [|state| &mut state.trigger, |state| &mut state.price];
@@ -328,19 +347,19 @@ fn a_cleared_trigger_or_limit_stays_empty_through_single_and_back() {
         for clear in single {
             let mut state = saved();
             state.select(TicketField::GttType, ControlIntent::Option(0), seed(ltp));
-            clear(&mut state).clear();
+            *clear(&mut state) = TextInput::default();
             state.select(TicketField::GttType, ControlIntent::Option(1), seed(ltp));
-            assert_eq!(clear(&mut state), "");
+            assert_eq!(*clear(&mut state), "");
             assert!(build_confirm(&state, Some(ltp), 0).is_err());
         }
         for clear in other {
             let mut state = saved();
-            clear(&mut state).clear();
+            *clear(&mut state) = TextInput::default();
             for choice in [1, 0, 1] {
                 let choice = ControlIntent::Option(choice);
                 state.select(TicketField::GttType, choice, seed(ltp));
             }
-            assert_eq!(clear(&mut state), "");
+            assert_eq!(*clear(&mut state), "");
             assert!(build_confirm(&state, Some(ltp), 0).is_err());
         }
     }
@@ -412,8 +431,8 @@ fn leaving_a_cover_order_brings_back_the_order_it_replaced() {
         let mut state = ticket();
         state.side = Side::Sell;
         state.order_type = order_type;
-        state.price = "98.00".to_string();
-        state.trigger = "99.00".to_string();
+        state.price = "98.00".into();
+        state.trigger = "99.00".into();
         state.product = product_label_index(product);
         state.validity = validity;
         state.autoslice = validity == 0;
@@ -433,8 +452,8 @@ fn leaving_a_cover_order_brings_back_the_order_it_replaced() {
 
         pick(&mut state, TicketField::Variety, Previous);
         assert!(state.variety_is_co());
-        state.trigger = "99.50".to_string();
-        state.price = "98.50".to_string();
+        state.trigger = "99.50".into();
+        state.price = "98.50".into();
         let cover = sent(&state);
         for (key, value) in [("product", "MIS"), ("trigger_price", "99.5")] {
             let pair = (key.to_string(), value.to_string());
@@ -451,7 +470,7 @@ fn leaving_a_cover_order_brings_back_the_order_it_replaced() {
 fn an_order_type_picked_in_a_cover_order_is_kept() {
     let mut state = ticket();
     state.order_type = OrderType::Sl;
-    state.trigger = "99.00".to_string();
+    state.trigger = "99.00".into();
     state.product = product_label_index("CNC");
     pick(&mut state, TicketField::Variety, ControlIntent::Previous);
     pick(&mut state, TicketField::OrderType, ControlIntent::Option(0));

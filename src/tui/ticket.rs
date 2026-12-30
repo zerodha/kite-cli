@@ -7,8 +7,9 @@ use crate::tui::app::{
 use crate::tui::data::{CancelOrderTarget, Gtt, MarginPreview, Order, Position};
 use crate::tui::form::{ControlIntent, FormIssue, FormViewport};
 use crate::tui::pane_state::{HoldingKey, PositionKey};
+use crate::tui::text_input::TextInput;
 use crate::util::wire_value;
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyEvent};
 use kiteconnect::{
     Exchange, GttParams, GttTrigger, GttTriggerParams, OrderParams, OrderType, Product,
     TransactionType, Validity, Variety,
@@ -122,7 +123,7 @@ pub struct BeforeCover {
     /// Whether someone picked the order type of the cover order.
     type_picked: bool,
     order_type: OrderType,
-    trigger: String,
+    trigger: TextInput,
     market_protection: bool,
     product: usize,
     validity: usize,
@@ -248,7 +249,7 @@ pub struct PositionConversionState {
     pub old_product: String,
     pub choices: Vec<PositionConversionChoice>,
     pub selected: usize,
-    pub qty: String,
+    pub qty: TextInput,
     pub focus: ConversionField,
     pub lot_size: u32,
     pub issue: Option<ConversionIssue>,
@@ -268,7 +269,7 @@ impl PositionConversionState {
             old_product: position.product.clone(),
             choices,
             selected: 0,
-            qty,
+            qty: qty.into(),
             focus: ConversionField::Bucket,
             lot_size: lot_size.max(1),
             issue: None,
@@ -280,7 +281,7 @@ impl PositionConversionState {
         self.choices.get(self.selected).copied()
     }
 
-    pub fn focused_number(&mut self) -> Option<(&mut String, NumberEdit)> {
+    pub fn focused_number(&mut self) -> Option<(&mut TextInput, NumberEdit)> {
         (self.focus == ConversionField::Quantity)
             .then_some((&mut self.qty, edit_quantity as NumberEdit))
     }
@@ -312,7 +313,7 @@ impl PositionConversionState {
         };
         self.selected = next;
         if let Some(choice) = self.choice() {
-            self.qty = choice.signed_quantity.unsigned_abs().to_string();
+            self.qty = choice.signed_quantity.unsigned_abs().to_string().into();
         }
         self.clear_issue(ConversionField::Quantity);
     }
@@ -401,19 +402,19 @@ pub struct TicketState {
     pub instrument_token: u32,
     pub modify: Option<ModifyTarget>,
     pub kind: TicketKind,
-    pub qty: String,
-    pub price: String,
-    pub trigger: String,
+    pub qty: TextInput,
+    pub price: TextInput,
+    pub trigger: TextInput,
     /// Only an untouched suggestion follows its trigger when switching to OCO.
     pub gtt_price_is_default: bool,
     pub gtt_oco: bool,
     /// Whether the single GTT's own leg is the target of the OCO, not its stop loss.
     pub gtt_single_is_target: bool,
     pub gtt_trailing: bool,
-    pub trailing_points: String,
-    pub trigger2: String,
-    pub price2: String,
-    pub qty2: String,
+    pub trailing_points: TextInput,
+    pub trigger2: TextInput,
+    pub price2: TextInput,
+    pub qty2: TextInput,
     pub order_type: OrderType,
     pub product: usize,
     pub validity: usize,
@@ -429,7 +430,7 @@ pub struct TicketState {
     pub market_protection: bool,
     pub variety: usize,
     pub before_cover: Option<BeforeCover>,
-    pub iceberg_legs: String,
+    pub iceberg_legs: TextInput,
     /// Where the sent quantity is kept, when it should be.
     pub fno_quantity_key: Option<String>,
     pub closing: Option<Closing>,
@@ -835,7 +836,7 @@ impl TicketState {
     }
 
     /// The trigger, limit and quantity of the stop loss or the target.
-    fn gtt_leg(&mut self, target: bool) -> [&mut String; 3] {
+    fn gtt_leg(&mut self, target: bool) -> [&mut TextInput; 3] {
         if target {
             [&mut self.trigger2, &mut self.price2, &mut self.qty2]
         } else {
@@ -856,14 +857,14 @@ impl TicketState {
         if !self.gtt_oco {
             return;
         }
-        let single_qty = self.gtt_leg(self.gtt_single_is_target)[2].clone();
+        let single_qty = self.gtt_leg(self.gtt_single_is_target)[2].to_string();
         let [trigger, price, qty] = self.gtt_leg(!self.gtt_single_is_target);
         let unset = trigger.trim().is_empty() && price.trim().is_empty();
         if was_oco && !unset {
             return;
         }
         if !was_oco && unset && qty.trim().is_empty() {
-            *qty = single_qty;
+            *qty = single_qty.into();
         }
         let Some(ltp) = seed.ltp else { return };
         let below = self.side == Side::Sell;
@@ -893,9 +894,9 @@ impl TicketState {
         if std::mem::take(&mut self.gtt_price_is_default) {
             let [trigger, price, _] = self.gtt_leg(single);
             if trigger.trim().is_empty() {
-                *trigger = suggest(single);
+                *trigger = suggest(single).into();
             }
-            price.clone_from(trigger);
+            *price = trigger.to_string().into();
         }
         let other = !single;
         let [trigger, price, _] = self.gtt_leg(other);
@@ -904,13 +905,13 @@ impl TicketState {
             .parse::<f64>()
             .is_ok_and(|trigger| is_target(trigger) != other);
         if misplaced || (trigger.trim().is_empty() && price.trim().is_empty()) {
-            *trigger = suggest(other);
-            price.clone_from(trigger);
+            *trigger = suggest(other).into();
+            *price = trigger.to_string().into();
         }
     }
 
     /// The text of a number field, and how a key changes it.
-    fn number_mut(&mut self, field: TicketField) -> Option<(&mut String, NumberEdit)> {
+    fn number_mut(&mut self, field: TicketField) -> Option<(&mut TextInput, NumberEdit)> {
         Some(match field {
             TicketField::Quantity => (&mut self.qty, edit_quantity),
             TicketField::TargetQuantity => (&mut self.qty2, edit_quantity),
@@ -924,20 +925,20 @@ impl TicketState {
         })
     }
 
-    pub fn focused_number(&mut self) -> Option<(&mut String, NumberEdit)> {
+    pub fn focused_number(&mut self) -> Option<(&mut TextInput, NumberEdit)> {
         self.number_mut(self.focused())
     }
 
-    pub fn edit(&mut self, field: TicketField, code: KeyCode) {
-        let Some((buffer, edit)) = self.number_mut(field) else {
+    pub fn edit(&mut self, field: TicketField, key: KeyEvent) {
+        let Some((input, edit)) = self.number_mut(field) else {
             return;
         };
-        let len = buffer.len();
-        edit(buffer, code);
-        if field == TicketField::Price && buffer.len() != len {
-            self.gtt_price_is_default = false;
+        if edit(input, key) {
+            if field == TicketField::Price {
+                self.gtt_price_is_default = false;
+            }
+            self.clear_issue(field);
         }
-        self.clear_issue(field);
         self.viewport.request_reveal();
     }
 
@@ -946,22 +947,22 @@ impl TicketState {
         let lot = self.lot_size;
         match field {
             TicketField::Price => {
-                self.price = step_price(&self.price, tick, dir, ltp);
+                self.price = step_price(&self.price, tick, dir, ltp).into();
                 self.gtt_price_is_default = false;
             }
-            TicketField::Quantity => self.qty = step_qty(&self.qty, lot, dir),
-            TicketField::TargetQuantity => self.qty2 = step_qty(&self.qty2, lot, dir),
-            TicketField::Legs => self.iceberg_legs = step_legs(&self.iceberg_legs, dir),
+            TicketField::Quantity => self.qty = step_qty(&self.qty, lot, dir).into(),
+            TicketField::TargetQuantity => self.qty2 = step_qty(&self.qty2, lot, dir).into(),
+            TicketField::Legs => self.iceberg_legs = step_legs(&self.iceberg_legs, dir).into(),
             TicketField::TtlMinutes => {
                 self.validity_ttl = (self.validity_ttl.cast_signed() + isize::from(dir))
                     .rem_euclid(TTL_MINUTES.len().cast_signed())
                     as usize;
             }
             TicketField::TrailPoints => {
-                self.trailing_points = step_price(&self.trailing_points, tick, dir, tick);
+                self.trailing_points = step_price(&self.trailing_points, tick, dir, tick).into();
             }
             _ => match self.number_mut(field) {
-                Some((buffer, _)) => *buffer = step_price(buffer, tick, dir, ltp),
+                Some((input, _)) => *input = step_price(input, tick, dir, ltp).into(),
                 None => return,
             },
         }
@@ -978,7 +979,7 @@ impl TicketState {
         };
         self.gtt_trailing = next == 1;
         if self.gtt_trailing && self.trailing_points.is_empty() {
-            self.trailing_points = "2.00".to_string();
+            self.trailing_points = "2.00".into();
         }
     }
 }
@@ -1108,16 +1109,17 @@ impl ConfirmState {
     }
 }
 
-/// How a key changes the text of a number field. It ignores a key the field does not take.
-pub type NumberEdit = fn(&mut String, KeyCode);
+/// Takes a key that edits a number field or moves its cursor. It ignores a character
+/// that the field does not take there. Says whether the text changed.
+pub type NumberEdit = fn(&mut TextInput, KeyEvent) -> bool;
 
 /// The keys that enter pasted text into an empty number field, or `None` when
 /// the field cannot take all of it. Dropping the rest would enter another number.
 pub fn pasted_number(edit: NumberEdit, text: &str) -> Option<String> {
     let number = plain_number(text)?;
-    let mut entered = String::new();
+    let mut entered = TextInput::default();
     for digit in number.chars() {
-        edit(&mut entered, KeyCode::Char(digit));
+        edit(&mut entered, KeyCode::Char(digit).into());
     }
     // A quantity drops its leading zeros.
     (entered.trim_start_matches('0') == number.trim_start_matches('0')).then_some(number)
@@ -1163,56 +1165,56 @@ fn plain_number(text: &str) -> Option<String> {
     ))
 }
 
-pub fn edit_numeric(buffer: &mut String, code: KeyCode) {
-    match code {
-        KeyCode::Backspace => {
-            buffer.pop();
-        }
-        KeyCode::Char(c) if c.is_ascii_digit() => buffer.push(c),
-        KeyCode::Char('.') if !buffer.contains('.') => buffer.push('.'),
-        _ => {}
+/// Edits the text, unless that types a character it does not take. A character can
+/// always be removed, so no text gets stuck.
+fn edit_number(input: &mut TextInput, key: KeyEvent, takes: fn(&str) -> bool) -> bool {
+    let mut next = input.clone();
+    let changed = next.key(key);
+    if matches!(key.code, KeyCode::Char(_)) && !takes(&next) {
+        return false;
     }
+    *input = next;
+    changed
 }
 
-pub fn edit_signed_numeric(buffer: &mut String, code: KeyCode) {
-    if code == KeyCode::Char('-') && buffer.is_empty() {
-        buffer.push('-');
-    } else {
-        edit_numeric(buffer, code);
-    }
+fn is_digits(text: &str) -> bool {
+    text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn is_unsigned(text: &str) -> bool {
+    let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
+    is_digits(whole) && is_digits(fraction)
+}
+
+pub fn edit_numeric(input: &mut TextInput, key: KeyEvent) -> bool {
+    edit_number(input, key, is_unsigned)
+}
+
+pub fn edit_signed_numeric(input: &mut TextInput, key: KeyEvent) -> bool {
+    edit_number(input, key, |text| {
+        is_unsigned(text.strip_prefix('-').unwrap_or(text))
+    })
 }
 
 const MAX_QTY_DIGITS: usize = 10;
 
-pub fn edit_quantity(buffer: &mut String, code: KeyCode) {
-    match code {
-        KeyCode::Backspace => {
-            buffer.pop();
+/// Typing drops the zeros before the cursor, but not those after it. They are the
+/// rest of a number whose first digits are being replaced.
+pub fn edit_quantity(input: &mut TextInput, key: KeyEvent) -> bool {
+    let mut next = input.clone();
+    if next.key(key) && matches!(key.code, KeyCode::Char(_)) {
+        next.trim_start('0');
+        if !is_digits(&next) || next.len() > MAX_QTY_DIGITS || next.parse::<u32>().is_err() {
+            return false;
         }
-        KeyCode::Char(c) if c.is_ascii_digit() => {
-            if buffer.len() >= MAX_QTY_DIGITS {
-                return;
-            }
-            let mut candidate = buffer.clone();
-            candidate.push(c);
-            let collapsed = candidate.trim_start_matches('0');
-            let collapsed = if collapsed.is_empty() { "0" } else { collapsed };
-            if collapsed.parse::<u32>().is_ok() {
-                *buffer = collapsed.to_string();
-            }
-        }
-        _ => {}
     }
+    let changed = *next != **input;
+    *input = next;
+    changed
 }
 
-fn edit_legs(buffer: &mut String, code: KeyCode) {
-    match code {
-        KeyCode::Backspace => {
-            buffer.pop();
-        }
-        KeyCode::Char(c) if c.is_ascii_digit() && buffer.chars().count() < 2 => buffer.push(c),
-        _ => {}
-    }
+fn edit_legs(input: &mut TextInput, key: KeyEvent) -> bool {
+    edit_number(input, key, |text| is_digits(text) && text.len() <= 2)
 }
 
 pub fn seed_qty(qty: i64, lot_size: u32) -> String {

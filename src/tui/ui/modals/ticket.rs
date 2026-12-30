@@ -1,7 +1,8 @@
-use super::{CANCEL, FIELD_HELP, TOO_SMALL, side_color};
+use super::{CANCEL, FieldKeys, TOO_SMALL, field_footer, side_color};
 use crate::tui::app::{App, ORDER_TYPES, PRODUCTS, Side, TTL_MINUTES, VALIDITIES};
 use crate::tui::form::ModalField;
 use crate::tui::format;
+use crate::tui::text_input::TextInput;
 use crate::tui::ticket::{TicketField, TicketKind, TicketState, ticket_varieties};
 use crate::tui::ui::forms;
 use crate::tui::ui::{always, nav};
@@ -9,48 +10,39 @@ use ratatui::Frame;
 use ratatui::style::{Modifier, Style};
 
 pub(in crate::tui::ui) fn ticket_footer(state: &TicketState) -> &'static forms::FormFooter {
-    if state.is_gtt() {
-        return const {
-            &forms::FormFooter {
-                help: FIELD_HELP,
-                actions: &[
-                    forms::FormAction {
-                        key: "Enter",
-                        label: "Review GTT",
-                        kind: forms::ActionKind::Primary,
-                    },
-                    CANCEL,
-                ],
-                hints: &[
-                    nav(&["Tab:field", "↑↓:step", "←→/space:choose"]),
-                    always(&["Enter:review GTT", "Esc:cancel"]),
-                ],
-            }
-        };
-    }
-    if state.is_auction() {
-        return const {
-            &forms::FormFooter {
-                help: FIELD_HELP,
-                actions: &[
-                    forms::FormAction {
-                        key: "Enter",
-                        label: "Review auction",
-                        kind: forms::ActionKind::Primary,
-                    },
-                    CANCEL,
-                ],
-                hints: &[
-                    nav(&["Tab:field", "↑↓:step", "←→/space:choose"]),
-                    always(&["Enter:review auction", "Esc:cancel"]),
-                ],
-            }
-        };
-    }
-    const {
-        &forms::FormFooter {
-            help: FIELD_HELP,
-            actions: &[
+    let keys = if state.focused().is_choice() {
+        FieldKeys::Choice
+    } else {
+        FieldKeys::Number
+    };
+    match state.kind {
+        TicketKind::Gtt { .. } => field_footer!(
+            keys,
+            &[
+                forms::FormAction {
+                    key: "Enter",
+                    label: "Review GTT",
+                    kind: forms::ActionKind::Primary,
+                },
+                CANCEL,
+            ],
+            &["Enter:review GTT", "Esc:cancel"]
+        ),
+        TicketKind::Auction { .. } => field_footer!(
+            keys,
+            &[
+                forms::FormAction {
+                    key: "Enter",
+                    label: "Review auction",
+                    kind: forms::ActionKind::Primary,
+                },
+                CANCEL,
+            ],
+            &["Enter:review auction", "Esc:cancel"]
+        ),
+        TicketKind::Regular => field_footer!(
+            keys,
+            &[
                 forms::FormAction {
                     key: "Enter",
                     label: "Review",
@@ -58,11 +50,8 @@ pub(in crate::tui::ui) fn ticket_footer(state: &TicketState) -> &'static forms::
                 },
                 CANCEL,
             ],
-            hints: &[
-                nav(&["Tab:field", "↑↓:step", "←→/space:choose"]),
-                always(&["Enter:review", "Esc:cancel"]),
-            ],
-        }
+            &["Enter:review", "Esc:cancel"]
+        ),
     }
 }
 
@@ -133,7 +122,7 @@ fn well(
     state: &TicketState,
     field: TicketField,
     label: &'static str,
-    value: &str,
+    value: &TextInput,
 ) -> forms::FormItem {
     forms::FormItem::Row(
         forms::FormRow::well(
@@ -324,7 +313,7 @@ fn regular_ticket_items(state: &TicketState, wide: bool) -> Vec<forms::FormItem>
     if state.quantity_editable() {
         items.push(well(state, TicketField::Quantity, "Quantity", &state.qty));
     } else {
-        items.push(fixed("Quantity", state.qty.clone(), "fixed on modify"));
+        items.push(fixed("Quantity", state.qty.to_string(), "fixed on modify"));
     }
     if visible.contains(&TicketField::OrderType) {
         let entry_types = if co && !modify { 2 } else { ORDER_TYPES.len() };
@@ -519,17 +508,17 @@ mod render_tests {
             instrument_token: 1,
             modify: None,
             kind: TicketKind::Regular,
-            qty: "1".to_string(),
-            price: "100.00".to_string(),
-            trigger: String::new(),
+            qty: "1".into(),
+            price: "100.00".into(),
+            trigger: "".into(),
             gtt_price_is_default: false,
             gtt_oco: false,
             gtt_single_is_target: false,
             gtt_trailing: false,
-            trailing_points: String::new(),
-            trigger2: String::new(),
-            price2: String::new(),
-            qty2: String::new(),
+            trailing_points: "".into(),
+            trigger2: "".into(),
+            price2: "".into(),
+            qty2: "".into(),
             order_type: kiteconnect::OrderType::Limit,
             product: 2,
             validity,
@@ -545,7 +534,7 @@ mod render_tests {
             market_protection: false,
             variety: 0,
             before_cover: None,
-            iceberg_legs: "2".to_string(),
+            iceberg_legs: "2".into(),
             fno_quantity_key: None,
             closing: None,
         }
@@ -559,17 +548,17 @@ mod render_tests {
             instrument_token: 408_065,
             modify: None,
             kind: TicketKind::Regular,
-            qty: "10".to_string(),
-            price: "1500.00".to_string(),
-            trigger: String::new(),
+            qty: "10".into(),
+            price: "1500.00".into(),
+            trigger: "".into(),
             gtt_price_is_default: false,
             gtt_oco: false,
             gtt_single_is_target: false,
             gtt_trailing: false,
-            trailing_points: String::new(),
-            trigger2: String::new(),
-            price2: String::new(),
-            qty2: String::new(),
+            trailing_points: "".into(),
+            trigger2: "".into(),
+            price2: "".into(),
+            qty2: "".into(),
             order_type: kiteconnect::OrderType::Limit, // LIMIT
             product: 0,                                // CNC
             validity: 0,                               // DAY
@@ -585,7 +574,7 @@ mod render_tests {
             market_protection: false,
             variety: 0,
             before_cover: None,
-            iceberg_legs: "2".to_string(),
+            iceberg_legs: "2".into(),
             fno_quantity_key: None,
             closing: None,
         }
@@ -598,12 +587,12 @@ mod render_tests {
             gtt_oco: true,
             gtt_single_is_target: false,
             gtt_trailing: true,
-            trailing_points: "5.00".to_string(),
-            price: "1449.95".to_string(),
-            trigger: "1450.00".to_string(),
-            price2: "1600.00".to_string(),
-            qty2: "5".to_string(),
-            trigger2: "1599.95".to_string(),
+            trailing_points: "5.00".into(),
+            price: "1449.95".into(),
+            trigger: "1450.00".into(),
+            price2: "1600.00".into(),
+            qty2: "5".into(),
+            trigger2: "1599.95".into(),
             focus: TicketField::Trigger,
             ..mockup_ticket()
         }
@@ -659,9 +648,31 @@ mod render_tests {
             !state.visible_fields().contains(&TicketField::Autoslice),
             "a forced value is not a focus target"
         );
-        state.qty = "1".to_string();
+        state.qty = "1".into();
         let text = modal_ascii(80, 24, |frame| draw_ticket(frame, &state, &app));
         assert!(text.contains("|      Autoslice  [*Off | On ]"), "{text}");
+    }
+
+    #[test]
+    fn the_footer_names_what_the_arrow_keys_do_in_the_focused_field() {
+        let mut state = mockup_ticket();
+        for (field, help, hint) in [
+            (
+                TicketField::Price,
+                "Tab/Shift-Tab Field  Up/Down Step  Left/Right/Home/End Cursor",
+                "Tab:field ↑↓:step ←→/Home/End:cursor",
+            ),
+            (
+                TicketField::OrderType,
+                "Tab/Shift-Tab Field  Left/Right Choice",
+                "Tab:field ←→/space:choose",
+            ),
+        ] {
+            state.focus = field;
+            let footer = ticket_footer(&state);
+            assert_eq!(footer.help.join("  "), help);
+            assert_eq!(footer.hints[0].hints.join(" "), hint);
+        }
     }
 
     #[test]
@@ -670,7 +681,7 @@ mod render_tests {
         let mut state = mockup_ticket();
         state.variety = 2; // co
         state.product = 1; // MIS
-        state.trigger = "1490.00".to_string();
+        state.trigger = "1490.00".into();
         let text = modal_ascii(80, 24, |frame| draw_ticket(frame, &state, &app));
         for row in [
             "|        Product  MIS (cover order)",
@@ -688,7 +699,7 @@ mod render_tests {
         let mut state = mockup_ticket();
         state.autoslice = true;
         state.variety = 1; // iceberg
-        state.iceberg_legs = "2".to_string();
+        state.iceberg_legs = "2".into();
         let text = modal_ascii(80, 24, |frame| draw_ticket(frame, &state, &app));
         assert!(
             text.contains("|      Autoslice  Off (iceberg legs)"),
@@ -876,7 +887,7 @@ mod render_tests {
 |        Variety  [*regular | iceberg | co ]                           |
 | No order is sent until you confirm the review.                       |
 +----------------------------------------------------------------------+
-| Tab/Shift-Tab Field  Up/Down Step  Left/Right Choice                 |
+| Tab/Shift-Tab Field  Up/Down Step  Left/Right/Home/End Cursor        |
 | [Enter Review]  [Esc Cancel]                                         |
 +----------------------------------------------------------------------+
 ",
@@ -901,7 +912,7 @@ mod render_tests {
 | No order is sent until you confirm the review.                                       |
 | Quantity steps by lot; Price steps by tick.                                          |
 +--------------------------------------------------------------------------------------+
-| Tab/Shift-Tab Field  Up/Down Step  Left/Right Choice                                 |
+| Tab/Shift-Tab Field  Up/Down Step  Left/Right/Home/End Cursor                        |
 | [Enter Review]  [Esc Cancel]                                                         |
 +--------------------------------------------------------------------------------------+
 ",
@@ -935,7 +946,7 @@ mod render_tests {
 |      Trail pts  [5.00          ]                                     |
 | Creates stored LIMIT orders when triggers fire.                      |
 +----------------------------------------------------------------------+
-| Tab/Shift-Tab Field  Up/Down Step  Left/Right Choice                 |
+| Tab/Shift-Tab Field  Up/Down Step  Left/Right/Home/End Cursor        |
 | [Enter Review GTT]  [Esc Cancel]                                     |
 +----------------------------------------------------------------------+
 ",
@@ -965,7 +976,7 @@ mod render_tests {
 | Creates stored LIMIT orders when triggers fire.                                      |
 | SELL OCO: stop loss below LTP, target above.                                         |
 +--------------------------------------------------------------------------------------+
-| Tab/Shift-Tab Field  Up/Down Step  Left/Right Choice                                 |
+| Tab/Shift-Tab Field  Up/Down Step  Left/Right/Home/End Cursor                        |
 | [Enter Review GTT]  [Esc Cancel]                                                     |
 +--------------------------------------------------------------------------------------+
 ",

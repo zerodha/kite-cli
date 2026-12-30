@@ -45,6 +45,12 @@ impl Note {
             .map_or_else(|| GENERAL.to_string(), NoteInstrument::label)
     }
 
+    pub fn says_the_same(&self, other: &Self) -> bool {
+        self.created == other.created
+            && self.body == other.body
+            && self.instrument == other.instrument
+    }
+
     pub fn preview(&self) -> String {
         self.body
             .lines()
@@ -148,7 +154,57 @@ impl Notes {
         let pos = self.notes.iter().position(|note| note.id == id)?;
         Some(self.notes.remove(pos))
     }
+
+    /// Puts what this window changed since `base` on top of `theirs`, the notes
+    /// on disk. A note that both windows changed is kept in both versions, and
+    /// an edit wins over a delete. The note on disk keeps its id, because the
+    /// other window still uses it.
+    fn merged(base: &Self, ours: &Self, theirs: &Self) -> (Self, Option<&'static str>) {
+        let mut used: Vec<u64> = [base, ours, theirs]
+            .iter()
+            .flat_map(|notes| notes.notes.iter().map(|note| note.id))
+            .collect();
+        let mut notes = Vec::with_capacity(theirs.len() + ours.len());
+        let mut notice = None;
+        for their in &theirs.notes {
+            let was = base.get(their.id);
+            // A deleted id can go to a new note, so the id alone is not enough.
+            let same_note = was.is_some_and(|was| was.created == their.created);
+            match ours.get(their.id) {
+                None if was == Some(their) => {}
+                None => {
+                    if same_note {
+                        notice = Some(KEPT_DELETED);
+                    }
+                    notes.push(their.clone());
+                }
+                Some(our) if was == Some(our) || our.says_the_same(their) => {
+                    notes.push(their.clone());
+                }
+                Some(our) if was == Some(their) => notes.push(our.clone()),
+                Some(our) => {
+                    if same_note && our.created == their.created {
+                        notice = Some(KEPT_BOTH);
+                    }
+                    let id = unused_id(&used);
+                    used.push(id);
+                    notes.push(their.clone());
+                    notes.push(Note { id, ..our.clone() });
+                }
+            }
+        }
+        notes.extend(
+            ours.notes
+                .iter()
+                .filter(|our| theirs.get(our.id).is_none() && base.get(our.id) != Some(*our))
+                .cloned(),
+        );
+        (Self { notes }, notice)
+    }
 }
+
+const KEPT_BOTH: &str = "another window changed this note too, both versions are kept";
+const KEPT_DELETED: &str = "another window changed the note you deleted, so it is kept";
 
 fn unused_id(used: &[u64]) -> u64 {
     let highest = used.iter().copied().max().unwrap_or(0);
@@ -177,7 +233,7 @@ pub type Pad = Guarded<Notes>;
 
 impl Pad {
     pub fn persist(&mut self, path: &Path) -> Persist {
-        self.persist_with(|notes| save_to(path, notes))
+        self.persist_with(path, from_json, Notes::merged, |notes| save_to(path, notes))
     }
 }
 
@@ -522,6 +578,192 @@ mod tests {
         pad.upsert(None, "typed into the empty-looking pad", None, 200);
         assert_eq!(pad.persist(&path), Persist::Skipped);
         assert_eq!(fingerprint(&path), before);
+    }
+
+    fn two_windows(name: &str, notes: &Notes) -> (PathBuf, Pad, Pad) {
+        let path = scratch(name).join("notes.json");
+        save_to(&path, notes).expect("save");
+        let (one, other) = (load_from(&path), load_from(&path));
+        (path, one, other)
+    }
+
+    fn bodies(notes: &Notes) -> Vec<&str> {
+        let mut bodies: Vec<&str> = notes.notes.iter().map(|note| note.body.as_str()).collect();
+        bodies.sort_unstable();
+        bodies
+    }
+
+    fn assert_unique_ids(notes: &Notes) {
+        let mut ids = notes.ids_newest_first();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), notes.len(), "two notes share an id");
+    }
+
+    #[test]
+    fn adds_edits_and_deletes_from_two_windows_all_survive() {
+        let start = Notes::from_vec(vec![
+            note(1, "a", 1),
+            note(2, "b", 2),
+            note(3, "c", 3),
+            note(4, "d", 4),
+        ]);
+        let (path, mut one, mut other) = two_windows("merge", &start);
+        one.upsert(Some(1), "a edited", None, 10);
+        one.remove(2);
+        one.upsert(None, "from one", None, 10);
+        assert_eq!(one.persist(&path), Persist::Written);
+
+        other.upsert(Some(3), "c edited", None, 11);
+        other.remove(4);
+        other.upsert(None, "from other", None, 11);
+        assert_eq!(other.persist(&path), Persist::Written);
+
+        let expected = ["a edited", "c edited", "from one", "from other"];
+        assert_eq!(
+            bodies(&other),
+            expected,
+            "the window shows the merged notes"
+        );
+        assert_eq!(bodies(&load_from(&path)), expected);
+        assert_unique_ids(&other);
+        assert_eq!(other.persist(&path), Persist::Skipped);
+
+        one.upsert(Some(1), "a edited twice", None, 12);
+        assert_eq!(one.persist(&path), Persist::Written);
+        let expected = ["a edited twice", "c edited", "from one", "from other"];
+        assert_eq!(bodies(&one), expected);
+        assert_eq!(bodies(&load_from(&path)), expected);
+    }
+
+    #[test]
+    fn a_note_edited_in_two_windows_keeps_both_texts() {
+        let (path, mut one, mut other) = two_windows("both-edit", &with_note("draft", 1));
+        one.upsert(Some(1), "one's text", None, 10);
+        other.upsert(Some(1), "other's text", None, 11);
+        assert_eq!(one.persist(&path), Persist::Written);
+        assert_eq!(other.persist(&path), Persist::Merged(super::KEPT_BOTH));
+        assert_eq!(bodies(&load_from(&path)), ["one's text", "other's text"]);
+        assert_unique_ids(&other);
+        assert_eq!(
+            other.get(1).map(|note| note.body.as_str()),
+            Some("one's text"),
+            "the first window still knows its note by this id"
+        );
+    }
+
+    #[test]
+    fn the_same_edit_in_two_windows_stays_one_note() {
+        let (path, mut one, mut other) = two_windows("same-edit", &with_note("draft", 1));
+        one.upsert(Some(1), "agreed", None, 10);
+        other.upsert(Some(1), "agreed", None, 11);
+        assert_eq!(one.persist(&path), Persist::Written);
+        assert_eq!(other.persist(&path), Persist::Written);
+        assert_eq!(bodies(&load_from(&path)), ["agreed"]);
+    }
+
+    #[test]
+    fn an_edit_wins_over_a_delete_in_another_window() {
+        let (path, mut deleter, mut editor) = two_windows("delete-edit", &with_note("draft", 1));
+        deleter.remove(1);
+        editor.upsert(Some(1), "still needed", None, 10);
+        assert_eq!(deleter.persist(&path), Persist::Written);
+        assert_eq!(editor.persist(&path), Persist::Written);
+        assert_eq!(bodies(&load_from(&path)), ["still needed"]);
+
+        let (path, mut deleter, mut editor) = two_windows("edit-delete", &with_note("draft", 1));
+        deleter.remove(1);
+        editor.upsert(Some(1), "still needed", None, 10);
+        assert_eq!(editor.persist(&path), Persist::Written);
+        assert_eq!(deleter.persist(&path), Persist::Merged(super::KEPT_DELETED));
+        assert_eq!(bodies(&deleter), ["still needed"]);
+        assert_eq!(bodies(&load_from(&path)), ["still needed"]);
+    }
+
+    #[test]
+    fn an_id_reused_after_a_delete_does_not_mix_two_notes() {
+        let (path, mut one, mut other) = two_windows("reused-id", &with_note("old", 1));
+        one.remove(1);
+        assert_eq!(one.upsert(None, "new", None, 10), Some(1), "id 1 is reused");
+        other.upsert(Some(1), "old, edited", None, 11);
+        assert_eq!(one.persist(&path), Persist::Written);
+        assert_eq!(other.persist(&path), Persist::Written);
+        assert_eq!(bodies(&load_from(&path)), ["new", "old, edited"]);
+        assert_unique_ids(&other);
+    }
+
+    #[test]
+    fn a_file_that_became_unreadable_is_left_alone_until_it_is_fixed() {
+        let (path, mut pad, _) = two_windows("broken-later", &with_note("kept", 1));
+        std::fs::write(&path, "{\"notes\": [{\"body\": \"half").expect("break the file");
+        let before = fingerprint(&path);
+        pad.upsert(None, "typed after", None, 10);
+        assert_eq!(pad.persist(&path), Persist::Blocked);
+        assert_eq!(fingerprint(&path), before);
+        assert_eq!(bodies(&pad), ["kept", "typed after"]);
+
+        save_to(&path, &with_note("kept", 1)).expect("fix the file");
+        assert_eq!(pad.persist(&path), Persist::Written);
+        assert_eq!(bodies(&load_from(&path)), ["kept", "typed after"]);
+    }
+
+    #[test]
+    fn a_removed_or_emptied_file_does_not_delete_the_notes() {
+        let (path, mut pad, _) = two_windows("removed", &with_note("kept", 1));
+        std::fs::remove_file(&path).expect("remove the file");
+        pad.upsert(None, "second", None, 10);
+        assert_eq!(pad.persist(&path), Persist::Written);
+        assert_eq!(bodies(&load_from(&path)), ["kept", "second"]);
+
+        std::fs::write(&path, "").expect("empty the file");
+        pad.upsert(None, "third", None, 11);
+        assert_eq!(pad.persist(&path), Persist::Written);
+        assert_eq!(bodies(&load_from(&path)), ["kept", "second", "third"]);
+
+        std::fs::write(&path, "{\n}\n").expect("empty the file");
+        pad.upsert(Some(1), "kept, edited", None, 12);
+        assert_eq!(pad.persist(&path), Persist::Written);
+        let expected = ["kept, edited", "second", "third"];
+        assert_eq!(bodies(&load_from(&path)), expected);
+    }
+
+    #[test]
+    fn a_save_does_not_write_while_another_window_is_saving() {
+        let (path, mut pad, _) = two_windows("locked", &with_note("kept", 1));
+        let lock = std::fs::File::create(path.with_file_name(".notes.json.lock")).expect("lock");
+        lock.lock().expect("lock");
+        let before = fingerprint(&path);
+        pad.upsert(None, "second", None, 10);
+        assert!(matches!(pad.persist(&path), Persist::Failed(_)));
+        assert_eq!(fingerprint(&path), before);
+
+        drop(lock);
+        assert_eq!(pad.persist(&path), Persist::Written);
+        assert_eq!(bodies(&load_from(&path)), ["kept", "second"]);
+    }
+
+    #[test]
+    fn a_save_holds_the_lock_from_its_read_to_its_write() {
+        let (path, mut pad, _) = two_windows("lock-span", &with_note("kept", 1));
+        let locked = || {
+            let lock = std::fs::File::open(path.with_file_name(".notes.json.lock")).expect("lock");
+            matches!(lock.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+        };
+        pad.upsert(None, "second", None, 10);
+        let outcome = pad.persist_with(
+            &path,
+            |raw| {
+                assert!(locked(), "another window can save after this read");
+                from_json(raw)
+            },
+            Notes::merged,
+            |notes| {
+                assert!(locked(), "another window can save before this write");
+                save_to(&path, notes)
+            },
+        );
+        assert_eq!(outcome, Persist::Written);
+        assert!(!locked(), "the next save can start");
     }
 
     #[test]

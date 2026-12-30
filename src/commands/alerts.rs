@@ -6,7 +6,7 @@ use crate::cli::{AlertWriteArgs, AlertsCommands};
 use crate::instruments::InstrumentStore;
 use crate::tui::alerts::{
     AtoBasketDraft, AtoReview, Attribute, Operator, ato_ineligible_reason, lhs_matches,
-    validate_level,
+    validate_level, validate_name,
 };
 use crate::util::wire_value;
 use anyhow::{Context, Result, bail};
@@ -282,9 +282,7 @@ async fn condition(
         .as_deref()
         .or_else(|| current.map(|alert| alert.name.as_str()))
         .context("--name is required")?;
-    if name.trim().is_empty() || name.chars().count() > 100 {
-        bail!("alert name must contain 1 to 100 characters");
-    }
+    validate_name(name).map_err(anyhow::Error::msg)?;
     let (exchange, symbol) = if let Some(lhs) = &args.lhs {
         resolve_instrument(rt, store, lhs).await?
     } else {

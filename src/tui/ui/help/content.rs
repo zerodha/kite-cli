@@ -116,11 +116,11 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                     b("Tab / Shift-Tab", "next / previous field in a form"),
                     b(
                         "← / →",
-                        "in a search, command or note: move the cursor; Delete removes the character under it",
+                        "in text or a number: move the cursor; Delete removes the character under it",
                     ),
                     b(
                         "Home / End",
-                        "in a search, command or note: start / end of the line; in a list or a text to scroll: first / last row",
+                        "in text or a number: start / end of the line; in a list or a text to scroll: first / last row",
                     ),
                     b(
                         "PgUp / PgDn",
@@ -693,11 +693,13 @@ mod tests {
     }
 
     fn form_footer_hints() -> Vec<&'static str> {
+        use crate::tui::ticket::ConversionField;
         use crate::tui::ui::modals;
         let footers = [
             modals::theme_picker_footer(false),
             modals::theme_picker_footer(true),
-            modals::conversion_footer(),
+            modals::conversion_footer(ConversionField::Bucket),
+            modals::conversion_footer(ConversionField::Quantity),
             modals::event_log_footer(),
             modals::notes_footer(false, false),
             modals::notes_footer(false, true),

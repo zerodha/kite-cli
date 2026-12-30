@@ -173,7 +173,7 @@ mod tests {
         H, W, char_key_code, edit_ticket, hint_of, holdings_app, region_of, render, screen,
         ticket_app,
     };
-    use super::super::{App, Modal, ui};
+    use super::super::{AlertFormFocus, App, Modal, ui};
     use crate::tui::event::{AppEvent, SessionChange};
     use crate::tui::marketwatch::{State, WatchItem};
     use crate::tui::workspace::PaneId;
@@ -193,8 +193,8 @@ mod tests {
         let (events_tx, events) = mpsc::channel(64);
         app.events_tx = events_tx;
         edit_ticket(&mut app, |state| {
-            state.qty = "10".to_string();
-            state.price = "100".to_string();
+            state.qty = "10".into();
+            state.price = "100".into();
         });
         Session {
             app,
@@ -414,7 +414,7 @@ mod tests {
         let mut app = reviewable_ticket();
         edit_ticket(&mut app, |state| {
             state.order_type = order_type;
-            state.trigger = "99".to_string();
+            state.trigger = "99".into();
         });
         render(&app, width, height);
         let review = button(&app, ENTER);
@@ -501,7 +501,12 @@ mod tests {
             .filter(|cell| at(&app, KeyCode::Char('d'), *cell))
             .collect();
         app.on_key(char_key_code(KeyCode::Char('a')));
-        assert!(matches!(app.modals.last(), Some(Modal::Alert(_))));
+        // The hints of an ATO basket have `Esc` where the pane has `d`.
+        app.on_key(char_key_code(KeyCode::Right));
+        let Some(Modal::Alert(state)) = app.modals.last_mut() else {
+            panic!("a opens the alert form");
+        };
+        state.focus = AlertFormFocus::Basket;
         render(&app, width, height);
         let cell = remove
             .into_iter()

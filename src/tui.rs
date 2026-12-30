@@ -611,8 +611,8 @@ mod tests {
         let Some(Modal::Ticket(ticket)) = app.modals.last_mut() else {
             panic!("a ticket opens");
         };
-        ticket.qty = "10".to_string();
-        ticket.price = "100".to_string();
+        ticket.qty = "10".into();
+        ticket.price = "100".into();
         ticket.order_type = kiteconnect::OrderType::Limit;
         key(&events_tx, KeyCode::Enter, KeyModifiers::NONE);
         key(&events_tx, KeyCode::Enter, KeyModifiers::NONE);
@@ -650,8 +650,8 @@ mod tests {
             let Some(Modal::Ticket(ticket)) = app.modals.last_mut() else {
                 panic!("a ticket opens");
             };
-            ticket.qty = "10".to_string();
-            ticket.price = "100".to_string();
+            ticket.qty = "10".into();
+            ticket.price = "100".into();
             ticket.order_type = kiteconnect::OrderType::Limit;
             app.on_event(AppEvent::key(KeyEvent::new(
                 KeyCode::Enter,
@@ -676,8 +676,8 @@ mod tests {
         let Some(Modal::Ticket(ticket)) = app.modals.last_mut() else {
             panic!("a ticket opens");
         };
-        ticket.qty = "10".to_string();
-        ticket.price = "100".to_string();
+        ticket.qty = "10".into();
+        ticket.price = "100".into();
         ticket.order_type = kiteconnect::OrderType::Limit;
         app.on_event(AppEvent::key(KeyEvent::new(
             KeyCode::Enter,

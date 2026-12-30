@@ -1,5 +1,6 @@
 use super::super::{App, cmp_desc};
 use crate::tui::data::{MfHolding, fund_display_name};
+use crate::tui::pane_state::MfKey;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum MfSort {
@@ -32,8 +33,11 @@ impl MfSort {
     }
 }
 
-pub(in crate::tui::app) fn mf_key(holding: &MfHolding) -> String {
-    holding.tradingsymbol.clone()
+pub(in crate::tui::app) fn mf_key(holding: &MfHolding) -> MfKey {
+    MfKey {
+        folio: holding.folio.clone(),
+        symbol: holding.tradingsymbol.clone(),
+    }
 }
 
 pub fn mf_order(holdings: &[MfHolding], mode: MfSort) -> Vec<usize> {
@@ -78,8 +82,14 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::super::super::MfSort;
+    use super::super::super::test_support::{
+        H, W, char_key, press_at, region_of, render, test_app,
+    };
+    use super::super::super::ui;
     use super::mf_order;
+    use crate::tui::app::Book;
     use crate::tui::data::MfHolding;
+    use crate::tui::workspace::PaneId;
 
     fn mf(name: &str, qty: f64, nav: f64, day_change: f64) -> MfHolding {
         {
@@ -93,6 +103,51 @@ mod tests {
             row.day_change_percentage = Some(0.0);
             row
         }
+    }
+
+    fn two_folios() -> Vec<MfHolding> {
+        ["111", "222"]
+            .map(|folio| {
+                let mut row = mf("INF205K01NT8", 1.0, 110.0, 1.0);
+                row.folio = Some(folio.into());
+                row
+            })
+            .to_vec()
+    }
+
+    #[test]
+    fn each_folio_of_a_scheme_can_be_selected() {
+        let mut app = test_app();
+        app.set_pane(PaneId::PortfolioMf);
+        app.mf_holdings = Some(two_folios());
+        app.on_key(char_key('j'));
+        assert_eq!(app.pane_row(PaneId::PortfolioMf), 1);
+
+        app.reconcile_book(Book::Mf);
+        assert_eq!(app.pane_row(PaneId::PortfolioMf), 1, "a refresh keeps it");
+        app.on_key(char_key('k'));
+        assert_eq!(app.pane_row(PaneId::PortfolioMf), 0);
+    }
+
+    #[test]
+    fn a_click_does_nothing_once_the_folios_changed_places() {
+        let mut app = test_app();
+        app.set_pane(PaneId::PortfolioMf);
+        app.mf_holdings = Some(two_folios());
+        render(&app, W, H);
+        let rows = region_of(&app, |action| {
+            matches!(
+                action,
+                ui::HitAction::Rows {
+                    list: ui::HitList::Pane(PaneId::PortfolioMf),
+                    ..
+                }
+            )
+        });
+        app.mf_holdings.as_mut().expect("funds").reverse();
+        app.mf_gen += 1;
+        press_at(&mut app, rows.rect.x + 2, rows.rect.y + 1);
+        assert_eq!(app.pane_row(PaneId::PortfolioMf), 0);
     }
 
     #[test]

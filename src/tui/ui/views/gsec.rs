@@ -116,7 +116,7 @@ pub(super) fn draw_gsec_table(
         table,
         &layout,
         TableRows {
-            selected: Some(selected),
+            selected,
             count: rows.len(),
             viewport,
         },

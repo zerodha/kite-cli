@@ -339,9 +339,10 @@ impl App {
             let target = 1 - stoploss;
             let leg = &gtt.orders[target];
             state.gtt_oco = true;
-            state.qty2 = format!("{}", leg.quantity);
-            state.price2 = tick_price(leg.price, state.tick_size);
-            state.trigger2 = tick_price(gtt.condition.trigger_values[target], state.tick_size);
+            state.qty2 = leg.quantity.to_string().into();
+            state.price2 = tick_price(leg.price, state.tick_size).into();
+            state.trigger2 =
+                tick_price(gtt.condition.trigger_values[target], state.tick_size).into();
         }
         if gtt.trigger_type.starts_with("trailing-")
             && let Some(Modal::Ticket(state)) = self.modals.last_mut()
@@ -353,7 +354,8 @@ impl App {
                 .trailing_points
                 .first()
                 .map(|points| tick_price(*points, state.tick_size))
-                .unwrap_or_default();
+                .unwrap_or_default()
+                .into();
         }
     }
 
@@ -1061,11 +1063,7 @@ mod tests {
             assert!(!app.pending_action);
             let ticket = open_ticket_state(&app);
             assert_eq!(
-                (
-                    ticket.qty.as_str(),
-                    ticket.price.as_str(),
-                    ticket.trigger.as_str()
-                ),
+                (&*ticket.qty, &*ticket.price, &*ticket.trigger),
                 ("10", "1445.00", "1450.00")
             );
             let text = screen(&app, 80, 16);
@@ -1180,20 +1178,12 @@ mod tests {
         };
         let parsed = |raw: &str| raw.parse::<f64>().unwrap();
         assert_eq!(
-            (
-                state.qty.as_str(),
-                parsed(&state.price),
-                parsed(&state.trigger)
-            ),
+            (&*state.qty, parsed(&state.price), parsed(&state.trigger)),
             ("100", 1155.0, 1150.0),
             "stop loss section"
         );
         assert_eq!(
-            (
-                state.qty2.as_str(),
-                parsed(&state.price2),
-                parsed(&state.trigger2)
-            ),
+            (&*state.qty2, parsed(&state.price2), parsed(&state.trigger2)),
             ("50", 905.0, 900.0),
             "target section"
         );

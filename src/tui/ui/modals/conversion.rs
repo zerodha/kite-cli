@@ -1,4 +1,4 @@
-use super::{CANCEL, TOO_SMALL};
+use super::{CANCEL, FieldKeys, TOO_SMALL, field_footer};
 use crate::tui::app::App;
 use crate::tui::form::ModalField;
 use crate::tui::format;
@@ -8,28 +8,23 @@ use crate::tui::ui::{always, nav};
 use ratatui::Frame;
 use ratatui::style::{Modifier, Style};
 
-pub(in crate::tui::ui) fn conversion_footer() -> &'static forms::FormFooter {
-    const {
-        &forms::FormFooter {
-            help: &[
-                "Tab/Shift-Tab Field",
-                "Left/Right Bucket",
-                "Digits Quantity",
-            ],
-            actions: &[
-                forms::FormAction {
-                    key: "Enter",
-                    label: "Review conversion",
-                    kind: forms::ActionKind::Primary,
-                },
-                CANCEL,
-            ],
-            hints: &[
-                nav(&["Tab:field", "←→/space:bucket", "type qty"]),
-                always(&["Enter:review conversion", "Esc:cancel"]),
-            ],
-        }
-    }
+pub(in crate::tui::ui) fn conversion_footer(focus: ConversionField) -> &'static forms::FormFooter {
+    let keys = match focus {
+        ConversionField::Bucket => FieldKeys::Choice,
+        ConversionField::Quantity => FieldKeys::Text,
+    };
+    field_footer!(
+        keys,
+        &[
+            forms::FormAction {
+                key: "Enter",
+                label: "Review conversion",
+                kind: forms::ActionKind::Primary,
+            },
+            CANCEL,
+        ],
+        &["Enter:review conversion", "Esc:cancel"]
+    )
 }
 
 pub(super) fn draw_position_convert(frame: &mut Frame, state: &PositionConversionState, app: &App) {
@@ -116,7 +111,7 @@ pub(super) fn draw_position_convert(frame: &mut Frame, state: &PositionConversio
         return;
     };
     forms::draw_body(frame, app, &layout, &plan, &state.viewport);
-    forms::draw_footer(frame, app, &layout, conversion_footer());
+    forms::draw_footer(frame, app, &layout, conversion_footer(focus));
 }
 
 #[cfg(test)]
@@ -168,7 +163,7 @@ mod render_tests {
 | Converts the selected bucket quantity.                               |
 | The review shows the exact signed-side conversion.                   |
 +----------------------------------------------------------------------+
-| Tab/Shift-Tab Field  Left/Right Bucket  Digits Quantity              |
+| Tab/Shift-Tab Field  Left/Right Choice                               |
 | [Enter Review conversion]  [Esc Cancel]                              |
 +----------------------------------------------------------------------+
 ",
@@ -190,7 +185,7 @@ mod render_tests {
 | The review shows the exact signed-side conversion.                                   |
 | Only the chosen bucket supplies the conversion side.                                 |
 +--------------------------------------------------------------------------------------+
-| Tab/Shift-Tab Field  Left/Right Bucket  Digits Quantity                              |
+| Tab/Shift-Tab Field  Left/Right Choice                                               |
 | [Enter Review conversion]  [Esc Cancel]                                              |
 +--------------------------------------------------------------------------------------+
 ",

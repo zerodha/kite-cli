@@ -5,10 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- The TUI alert form has a `Name` field, for new and saved alerts, with or without orders. A new alert starts with the symbol as its name, and the review of an alert that places orders shows the name. Every alert made in the TUI was named after its symbol, and only `kite alerts modify --name` could change that.
+
 ### Fixed
 
 - `Esc`, `Ctrl-C` and a stop signal cancel the TUI sign-in while it waits for Kite. They did nothing until the request ended or timed out.
 - `kite auth login` sends the password as typed. It dropped spaces at the start and the end, so such a password was refused.
+- The number fields of the TUI order ticket and of the GTT, alert, basket order and position conversion forms have a cursor: `←`, `→`, `Home`, `End` and `Delete` work, and typing goes in at the cursor. Only `Backspace` at the end worked, so a wrong first digit meant typing the whole number again. The hints name what the arrow keys do in the field you are in.
+- Notes saved in one TUI window stay when another window saves, and the second window then shows them too. A note changed in both is kept in both versions. The last window to save wrote its own list over the file, so new notes were lost and deleted ones came back.
+- Each folio of a mutual fund can be selected in the TUI. With two folios of one scheme, the cursor went back to the first. The same goes for two corporate actions of one company in Bids.
+- On IPO & Bids in the TUI, the applications table has a highlighted row only when it has the focus. It followed the cursor of the IPO table above it, so two rows looked selected.
 - `kite` uses the last saved instrument list, up to a week old, when today's cannot be downloaded, and says so. Search, alerts, streams and the option chain failed, though a usable list was on disk. The TUI uses it too until the download works.
 - `kite alerts create` and `kite alerts modify` accept `INDICES:NIFTY 50`, the name `kite alerts list` shows. So do `kite watchlist add` and `kite stream ticks`.
 - `kite stream ticks` says what ends the stream. With `--limit 0` it said "runs until interrupted" and stopped after 30 seconds.

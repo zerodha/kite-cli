@@ -166,7 +166,7 @@ pub fn draw_auctions(
         table,
         &layout,
         TableRows {
-            selected: Some(selected),
+            selected,
             count: auctions.len(),
             viewport,
         },

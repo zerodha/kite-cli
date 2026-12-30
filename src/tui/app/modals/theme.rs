@@ -63,7 +63,7 @@ impl App {
             KeyCode::Char('p') if ctrl => state.selected = state.selected.saturating_sub(1),
             code if state.input.key(key) => {
                 state.results = theme_filter(&state.input);
-                state.selected = if code == KeyCode::Backspace {
+                state.selected = if matches!(code, KeyCode::Backspace | KeyCode::Delete) {
                     state.selected.min(state.results.len().saturating_sub(1))
                 } else {
                     0

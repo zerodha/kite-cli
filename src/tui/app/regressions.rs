@@ -1118,6 +1118,7 @@ fn every_text_box_has_a_cursor_and_keeps_it_in_view() {
             other => panic!("expected a text box, got {other:?}"),
         }
     }
+    let _guard = crate::tui::settings::theme_guard(crate::tui::settings::Theme::DEFAULT);
     let long = format!("START{}FINISH", "x".repeat(90));
     for open in ['/', ':', 'T'] {
         let mut app = test_app();
@@ -1143,6 +1144,34 @@ fn every_text_box_has_a_cursor_and_keeps_it_in_view() {
         app.on_key(char_key_code(KeyCode::Backspace));
         assert!(input(&app).ends_with("FINIH"), "{}", input(&app));
     }
+}
+
+#[test]
+fn the_theme_filter_keeps_its_box_and_its_selection() {
+    let _guard = crate::tui::settings::theme_guard(crate::tui::settings::Theme::DEFAULT);
+    let mut app = test_app();
+    app.on_key(char_key('T'));
+    app.on_event(AppEvent::Paste("لا".repeat(5)));
+    let shown = screen(&app, 80, 24);
+    let row = shown.lines().find(|line| line.contains("Filter"));
+    assert!(row.is_some_and(|row| row.contains(']')), "{shown}");
+
+    let selected = |app: &App| match app.modals.last() {
+        Some(Modal::ThemePicker(state)) => state.selected,
+        other => panic!("expected the theme picker, got {other:?}"),
+    };
+    let mut app = test_app();
+    for code in [
+        KeyCode::Char('T'),
+        KeyCode::Char('o'),
+        KeyCode::Down,
+        KeyCode::Down,
+        KeyCode::Home,
+        KeyCode::Delete,
+    ] {
+        app.on_key(char_key_code(code));
+    }
+    assert_eq!(selected(&app), 2);
 }
 
 #[test]

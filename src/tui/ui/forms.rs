@@ -400,7 +400,10 @@ pub fn query_row(label: &str, input: &TextInput, content: u16) -> Line<'static> 
     let bracket = Style::default().fg(format::accent());
     let room = content.saturating_sub(CONTROL_COLUMN).saturating_sub(2);
     let value = input.spans(room);
-    let used: usize = value.iter().map(Span::width).sum();
+    let used: usize = value
+        .iter()
+        .map(|span| format::display_width(&span.content))
+        .sum();
     spans.push(Span::styled("[", bracket));
     spans.extend(value);
     spans.push(Span::raw(

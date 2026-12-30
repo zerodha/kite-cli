@@ -151,7 +151,7 @@ impl NoteBuffer {
         }
         let at = byte_of(&self.lines[self.line], self.col);
         self.lines[self.line].insert(at, ch);
-        self.col = next_grapheme_column(&self.lines[self.line], self.col);
+        self.col += 1;
         self.desired = self.col;
     }
 
@@ -401,6 +401,19 @@ mod tests {
         buffer.home();
         buffer.insert('!');
         assert_eq!(state(&buffer), ("!buy".to_string(), 0, 1));
+    }
+
+    #[test]
+    fn typed_text_stays_in_order_when_it_joins_the_text_after_it() {
+        for (after, typed) in [("म", "स्ते"), ("🇺🇸", "🇮🇳"), ("\u{301}b", "ax")]
+        {
+            let mut buffer = NoteBuffer::from_text(after);
+            buffer.home();
+            for ch in typed.chars() {
+                buffer.insert(ch);
+            }
+            assert_eq!(buffer.text(), format!("{typed}{after}"));
+        }
     }
 
     #[test]

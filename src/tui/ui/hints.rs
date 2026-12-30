@@ -304,7 +304,7 @@ pub(super) fn hints_for(
                 const {
                     &[
                         always(&["Ctrl-K:commands", "?:help"]),
-                        nav(&["Tab:pane", "←/→:workspaces"]),
+                        nav(&["Tab:pane", "j/k:scroll", "←/→:workspaces"]),
                         show(&[
                             "p/Shift-P:next/prev",
                             "Ctrl-P:presets",

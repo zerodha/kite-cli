@@ -1,7 +1,7 @@
 use crate::tui::app::App;
 use crate::tui::form::FormViewport;
 use crate::tui::format;
-use crate::tui::ui::{centered, HitAction, HitList, HitText};
+use crate::tui::ui::{HitAction, HitList, HitText, centered};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;

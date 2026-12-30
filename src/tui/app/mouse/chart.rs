@@ -536,7 +536,8 @@ mod chart_pointer_tests {
         app.on_mouse(moved(column, row));
         assert!(app.chart_pane.hover().is_some());
 
-        app.modals.push(Modal::Funds);
+        app.modals
+            .push(Modal::Funds(crate::tui::form::FormViewport::default()));
         app.on_mouse(moved(column, row));
         assert_eq!(app.chart_pane.hover(), None);
         app.on_mouse(clicked(column, row));

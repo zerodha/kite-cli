@@ -740,6 +740,7 @@ fn order_detail_screen(order: Order) -> String {
             },
             order,
             history: Some(Ok(Vec::new())),
+            viewport: crate::tui::form::FormViewport::default(),
         })));
     screen(&app, W, H)
 }
@@ -1060,4 +1061,115 @@ async fn kite_gets_the_amo_only_after_the_second_review() {
     );
     regular.assert_calls_async(1).await;
     amo.assert_calls_async(1).await;
+}
+
+/// Every view of text that is taller than a terminal of 20 rows, with its first
+/// and last row.
+fn tall_views() -> Vec<(&'static str, App, &'static str, &'static str)> {
+    let mut indices = test_app();
+    let rows: Vec<_> = (10u32..40)
+        .map(|n| crate::tui::marketwatch::WatchItem {
+            exchange: "NSE".into(),
+            tradingsymbol: format!("INDEX {n}"),
+            instrument_token: n,
+            segment: "INDICES".into(),
+            ..Default::default()
+        })
+        .collect();
+    indices.set_watch_for_test(crate::tui::marketwatch::State::test_loaded(rows));
+    for token in 10..40 {
+        let tick = super::test_support::ltp_tick(token, 100.0);
+        indices.ticks.insert(token, tick);
+    }
+    indices.set_workspace(Preset::Overview);
+    indices.focus_pane_for_test(PaneId::OverviewIndices);
+
+    let mut funds = test_app();
+    funds.funds = Some(crate::tui::data::test_models::funds());
+    funds.set_workspace(Preset::Portfolio);
+    funds.focus_pane_for_test(PaneId::PortfolioFunds);
+
+    let mut funds_modal = test_app();
+    funds_modal.funds = Some(crate::tui::data::test_models::funds());
+    funds_modal.on_key(char_key('F'));
+
+    let mut detail = test_app();
+    let order = super::test_support::sample_order("OPEN");
+    let history = (0..9)
+        .map(|n| {
+            let mut entry = order.clone();
+            entry.status = format!("STEP {n}");
+            entry
+        })
+        .collect();
+    detail
+        .modals
+        .push(Modal::OrderDetail(Box::new(OrderDetailState {
+            request: OrderHistoryRequest {
+                order_id: order.order_id.clone(),
+                seq: 1,
+            },
+            order,
+            history: Some(Ok(history)),
+            viewport: crate::tui::form::FormViewport::default(),
+        })));
+
+    vec![
+        ("Indices", indices, "INDEX 10", "INDEX 39"),
+        ("Funds pane", funds, "Available", "Net"),
+        ("Funds modal", funds_modal, "Available", "Net"),
+        ("Order detail", detail, "Symbol", "STEP 8"),
+    ]
+}
+
+#[test]
+fn a_view_taller_than_the_terminal_scrolls_to_its_last_row() {
+    use KeyCode::{Char, Down, End, Home, PageDown, PageUp, Up};
+    // Only a modal reads PgUp, PgDn, Home and End.
+    let pane_keys: [(&[KeyCode], &[KeyCode]); 3] = [
+        (&[Char('j'); 40], &[Char('k'); 40]),
+        (&[Down; 40], &[Up; 40]),
+        (&[Char('G')], &[Char('g')]),
+    ];
+    let modal_keys: [(&[KeyCode], &[KeyCode]); 2] =
+        [(&[PageDown; 4], &[PageUp; 4]), (&[End], &[Home])];
+    for (name, mut app, first, last) in tall_views() {
+        let modal = !app.modals.is_empty();
+        let top = screen(&app, 80, 20);
+        assert!(top.contains(first), "{name}: {top}");
+        assert!(!top.contains(last), "{name} is not tall enough: {top}");
+        let keys = pane_keys.iter().chain(modal_keys.iter().filter(|_| modal));
+        for (down, up) in keys {
+            for key in *down {
+                app.on_key(char_key_code(*key));
+            }
+            let end = screen(&app, 80, 20);
+            assert!(end.contains(last), "{name} {:?}: {end}", down[0]);
+            app.on_key(char_key_code(up[0]));
+            assert_ne!(screen(&app, 80, 20), end, "{name} {:?} is stuck", up[0]);
+            for key in *up {
+                app.on_key(char_key_code(*key));
+            }
+            assert_eq!(screen(&app, 80, 20), top, "{name} {:?}", up[0]);
+        }
+    }
+}
+
+#[test]
+fn the_wheel_scrolls_a_view_taller_than_the_terminal() {
+    for (name, mut app, first, last) in tall_views() {
+        let top = screen(&app, 80, 20);
+        let (row, line) = top
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.contains(first))
+            .expect("the first row is on screen");
+        let column = line[..line.find(first).unwrap()].chars().count();
+        let at = (u16::try_from(column).unwrap(), u16::try_from(row).unwrap());
+        for _ in 0..40 {
+            super::test_support::scroll(&mut app, 80, 20, at.0, at.1, true);
+        }
+        let end = screen(&app, 80, 20);
+        assert!(end.contains(last), "{name}: {end}");
+    }
 }

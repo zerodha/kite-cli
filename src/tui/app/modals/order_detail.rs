@@ -1,5 +1,6 @@
 use super::super::{App, Modal};
 use crate::tui::data::{self, Order, OrderHistoryRequest};
+use crate::tui::form::FormViewport;
 use crossterm::event::{KeyCode, KeyEvent};
 
 #[derive(Debug)]
@@ -8,6 +9,7 @@ pub struct OrderDetailState {
 
     pub request: OrderHistoryRequest,
     pub history: Option<Result<Vec<Order>, String>>,
+    pub viewport: FormViewport,
 }
 
 impl App {
@@ -23,6 +25,7 @@ impl App {
                 order: *order,
                 request,
                 history: None,
+                viewport: FormViewport::default(),
             })));
     }
 
@@ -32,6 +35,7 @@ impl App {
         order: Box<OrderDetailState>,
     ) {
         if !matches!(key.code, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q')) {
+            order.viewport.scroll_key(key.code);
             self.modals.push(Modal::OrderDetail(order));
         }
     }

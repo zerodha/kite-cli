@@ -7,6 +7,7 @@ use crate::tui::candles::{CandleRequests, CandleStore};
 use crate::tui::data::{self, ChartInterval};
 use crate::tui::event::AppEvent;
 use crate::tui::event::WsState;
+use crate::tui::form::FormViewport;
 use crate::tui::notes::Pad;
 use crate::tui::pane_state::{self, ChartBinding, ChartId, ChartPane};
 use crate::tui::price_trail::PriceTrails;
@@ -165,7 +166,8 @@ impl App {
             privacy: settings.privacy.unwrap_or(false),
             derivatives_chart: chart(2, ChartBinding::UnderlyingOf(PaneId::DerivativesChain)),
             derivatives_leg: chart(3, ChartBinding::SelectionOf(PaneId::DerivativesChain)),
-            funds_scroll: Cell::new(0),
+            funds_view: FormViewport::default(),
+            indices_view: FormViewport::default(),
             positions_gen: 0,
             orders_gen: 0,
             holdings_gen: 0,

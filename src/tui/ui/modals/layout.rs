@@ -1,6 +1,7 @@
 use crate::tui::app::App;
+use crate::tui::form::FormViewport;
 use crate::tui::format;
-use crate::tui::ui::{HitAction, HitList};
+use crate::tui::ui::{HitAction, HitList, HitText};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -23,6 +24,20 @@ pub(in crate::tui::ui) fn modal_block(
     let inner = block.inner(area);
     frame.render_widget(block, area);
     inner
+}
+
+/// Draws the text of a modal that has no fields, so keys and the wheel scroll it.
+pub(super) fn draw_scrolled_body(
+    frame: &mut Frame,
+    app: &App,
+    area: Rect,
+    lines: Vec<Line<'static>>,
+    view: &FormViewport,
+) {
+    app.hit
+        .borrow_mut()
+        .push(area, HitAction::Text(HitText::ModalBody));
+    crate::tui::ui::text::draw_scrolled(frame, area, lines, view);
 }
 
 pub(super) fn record_list_hits(app: &App, area: Rect, state: &ListState, list: HitList) {

@@ -1,11 +1,11 @@
-use super::layout::modal_block;
+use super::layout::{draw_scrolled_body, modal_block};
 use crate::tui::app::App;
+use crate::tui::form::FormViewport;
 use crate::tui::format;
 use crate::tui::ui::centered;
 use ratatui::Frame;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 
 const FUNDS_LABEL_W: u16 = 20;
 const FUNDS_VAL_W: u16 = 16;
@@ -158,7 +158,7 @@ pub(super) fn funds_title(app: &App) -> String {
     }
 }
 
-pub(super) fn draw_funds(frame: &mut Frame, app: &App) {
+pub(super) fn draw_funds(frame: &mut Frame, view: &FormViewport, app: &App) {
     let lines = funds_lines(app);
     let box_width: u16 = FUNDS_LABEL_W + FUNDS_VAL_W + 2 + FUNDS_VAL_W + 2;
     let height = (u16::try_from(lines.len()).unwrap_or(u16::MAX) + 2).min(frame.area().height);
@@ -170,7 +170,7 @@ pub(super) fn draw_funds(frame: &mut Frame, app: &App) {
         format!(" {} ", funds_title(app)),
         Style::default().fg(format::accent()),
     );
-    frame.render_widget(Paragraph::new(lines), inner);
+    draw_scrolled_body(frame, app, inner, lines, view);
 }
 
 #[cfg(test)]
@@ -179,6 +179,7 @@ mod render_tests {
     use super::{App, draw_funds};
     use crate::tui::data::DataEvent;
     use crate::tui::event::AppEvent;
+    use crate::tui::form::FormViewport;
     use crate::tui::workspace::{PaneId, Preset};
 
     #[test]
@@ -189,7 +190,9 @@ mod render_tests {
         funds.equity.utilised.stock_collateral = 679.0;
         app.funds = Some(funds);
 
-        let text = rendered_text(100, 30, |frame| draw_funds(frame, &app));
+        let text = rendered_text(100, 30, |frame| {
+            draw_funds(frame, &FormViewport::default(), &app);
+        });
         assert!(text.contains("Collateral (Liquid)"), "{text}");
         assert!(text.contains("Collateral (Equity)"), "{text}");
         assert!(text.contains("₹123"), "{text}");
@@ -199,7 +202,9 @@ mod render_tests {
     #[test]
     fn a_figure_kite_did_not_send_is_a_dash_and_not_zero() {
         let row = |app: &App, label: &str| {
-            let text = rendered_text(100, 30, |frame| draw_funds(frame, app));
+            let text = rendered_text(100, 30, |frame| {
+                draw_funds(frame, &FormViewport::default(), app);
+            });
             text.lines()
                 .find(|line| line.contains(label))
                 .unwrap_or_else(|| panic!("{label}: {text}"))
@@ -224,7 +229,11 @@ mod render_tests {
     #[test]
     fn a_failed_refresh_says_how_old_the_funds_are() {
         let mut app = test_app();
-        let text = |app: &App| rendered_text(100, 24, |frame| draw_funds(frame, app));
+        let text = |app: &App| {
+            rendered_text(100, 24, |frame| {
+                draw_funds(frame, &FormViewport::default(), app);
+            })
+        };
         let failed = || AppEvent::Data(DataEvent::Margins(Err("timed out".into())));
         assert!(text(&app).contains("loading funds"));
         app.on_event(failed());
@@ -242,7 +251,7 @@ mod render_tests {
         let time = crate::tui::format::clock_ist(1_798_000_000);
         assert!(shown.contains(&format!("Funds | old, {time}")), "{shown}");
         assert!(shown.contains("Net"), "nothing moves down: {shown}");
-        app.funds_scroll.set(usize::MAX);
+        app.funds_view.scroll_to_end();
         app.set_workspace(Preset::Portfolio);
         app.focus_pane_for_test(PaneId::PortfolioFunds);
         for (width, height) in [(40, 20), (44, 30), (160, 50)] {

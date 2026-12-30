@@ -1,6 +1,7 @@
 use super::charts::now_epoch;
 use super::{App, Modal, ToastLevel};
 use crate::tui::data;
+use crate::tui::form::FormViewport;
 use crate::tui::ticket::{NumberEdit, pasted_number};
 use crate::tui::workspace::PaneId;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -156,7 +157,7 @@ impl App {
             Some(Modal::AtoItem(state)) => self.key_ato_item(key, state),
             Some(Modal::EventLog(state)) => self.key_event_log(key, state),
             Some(Modal::Notes(state)) => self.key_notes(key, state),
-            Some(Modal::Funds) => self.key_funds(key),
+            Some(Modal::Funds(view)) => self.key_funds(key, view),
             None if matches!(key.code, KeyCode::Char(_))
                 && key
                     .modifiers
@@ -182,13 +183,13 @@ impl App {
         true
     }
 
-    fn key_funds(&mut self, key: KeyEvent) {
+    fn key_funds(&mut self, key: KeyEvent, view: FormViewport) {
         match key.code {
             KeyCode::Esc | KeyCode::Char('q' | 'F') => return,
             KeyCode::Char('H') => self.toggle_privacy(),
-            _ => {}
+            code => view.scroll_key(code),
         }
-        self.modals.push(Modal::Funds);
+        self.modals.push(Modal::Funds(view));
     }
 
     fn focus_snapshot(&mut self, positions: bool) {
@@ -281,7 +282,7 @@ impl App {
                 self.show_pane(PaneId::OrdersAlerts);
             }
 
-            KeyCode::Char('F') => self.modals.push(Modal::Funds),
+            KeyCode::Char('F') => self.modals.push(Modal::Funds(FormViewport::default())),
 
             KeyCode::Char('H') => self.toggle_privacy(),
 

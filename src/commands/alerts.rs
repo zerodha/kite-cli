@@ -357,11 +357,7 @@ async fn instruments<'a>(
     store: &'a mut Option<InstrumentStore>,
 ) -> Result<&'a InstrumentStore> {
     if store.is_none() {
-        *store = Some(
-            crate::instruments::load(&rt.app_uuid()?)
-                .await
-                .map_err(anyhow::Error::msg)?,
-        );
+        *store = Some(super::instrument_list(rt).await?);
     }
     store.as_ref().context("instruments are not loaded")
 }

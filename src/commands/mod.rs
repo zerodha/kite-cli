@@ -20,7 +20,7 @@ use crate::app::errors::{OutcomeUnknown, write_outcome_unknown};
 use crate::app::output::Output;
 use crate::app::runtime::Runtime;
 use crate::cli::{Cli, Commands, ConfirmArgs, LegacyQuotesCommands, StreamMode, TuiArgs};
-use crate::instruments::{Instrument, InstrumentStore};
+use crate::instruments::{self, Instrument, InstrumentStore};
 use anyhow::{Context, Result};
 use kiteconnect::{Call, KiteConnect};
 use std::io::{self, IsTerminal};
@@ -135,8 +135,29 @@ fn find_instrument<'a>(store: &'a InstrumentStore, requested: &str) -> Result<&'
     store
         .by_exact_symbol(symbol)
         .into_iter()
-        .find(|instrument| instrument.exchange.eq_ignore_ascii_case(exchange))
+        // Kite's alerts and watchlists name an index `INDICES:NIFTY 50`.
+        .find(|instrument| {
+            instrument.exchange.eq_ignore_ascii_case(exchange)
+                || instrument.is_index() && exchange.eq_ignore_ascii_case("INDICES")
+        })
         .with_context(|| format!("instrument not found: {requested}"))
+}
+
+/// The instrument list, or the last one saved when today's cannot be downloaded.
+/// Order quantities must not come from this: an old list can have an old lot size.
+async fn instrument_list(rt: &Runtime) -> Result<InstrumentStore> {
+    let error = match instruments::load(&rt.app_uuid()?).await {
+        Ok(store) => return Ok(store),
+        Err(error) => error,
+    };
+    let Some((store, saved)) = instruments::load_recent().await else {
+        return Err(anyhow::Error::msg(error));
+    };
+    eprintln!(
+        "warning: today's instrument list did not load ({error}); using the one saved on {} IST",
+        crate::tui::format::datetime_ist_string(saved)
+    );
+    Ok(store)
 }
 
 pub(super) fn write_error(error: anyhow::Error, check: &'static str) -> anyhow::Error {

@@ -55,6 +55,29 @@ pub(crate) async fn load_from(
     refresh_from(url, path, &download_client(app_uuid)?).await
 }
 
+/// How old a saved list may be to stand in for today's. An exchange gives the
+/// token of an expired contract to a new one, so an old list can name the wrong one.
+const STAND_IN_AGE: Duration = Duration::from_hours(7 * 24);
+
+/// The saved list, although a newer one is published, and when it was saved in
+/// epoch seconds. For when [`load`] fails.
+pub async fn load_recent() -> Option<(InstrumentStore, u64)> {
+    recent_from(&cache_path()?, SystemTime::now()).await
+}
+
+async fn recent_from(path: &Path, now: SystemTime) -> Option<(InstrumentStore, u64)> {
+    let saved = std::fs::metadata(path).ok()?.modified().ok()?;
+    if now.duration_since(saved).ok()? > STAND_IN_AGE {
+        return None;
+    }
+    let store = load_cached(path)
+        .await
+        .ok()
+        .filter(|store| !store.is_empty())?;
+    let saved = saved.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    Some((store, saved.as_secs()))
+}
+
 /// Download and parse the master, publishing the cache only after parsing succeeds.
 ///
 /// # Errors
@@ -786,6 +809,25 @@ mod tests {
         assert!(Table::open(&table, source).is_some());
         std::fs::write(&table, bytes).unwrap();
         assert!(Table::open(&table, source).is_none());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_saved_list_stands_in_for_a_week() {
+        use super::{Duration, SystemTime, recent_from};
+        let path = test_cache_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let now = SystemTime::now();
+        assert!(recent_from(&path, now).await.is_none());
+
+        std::fs::write(&path, ROWS[0]).unwrap();
+        let day = Duration::from_hours(24);
+        let (store, _) = recent_from(&path, now + 6 * day).await.unwrap();
+        assert_eq!(store.len(), 1);
+        assert!(recent_from(&path, now + 8 * day).await.is_none());
+
+        std::fs::write(&path, "not a list").unwrap();
+        assert!(recent_from(&path, now + day).await.is_none());
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 

@@ -234,6 +234,8 @@ pub enum DataEvent {
     ScreenerPresets(Result<Vec<ScreenerPreset>, String>),
     Movers(Result<Box<Movers>, String>),
     Instruments(Result<Arc<InstrumentStore>, String>),
+    /// An older list, for a session that has none, and when it was saved.
+    SavedInstruments(Arc<InstrumentStore>, u64),
     OrderPlaced(Result<OrderReply, String>),
     /// Kite did not take a regular order, and says that it would take an AMO.
     AmoNeeded,
@@ -799,10 +801,16 @@ pub fn spawn_load_instruments(app_uuid: String, tx: mpsc::Sender<AppEvent>) -> J
     })
 }
 
-/// Sends the session the list that `load` brings.
+/// Sends the session the list that `load` brings. If it fails, the last saved
+/// list follows, to use until a retry brings today's.
 pub fn spawn_await_instruments(load: ListLoad, tx: mpsc::Sender<AppEvent>) -> JoinHandle<()> {
     tokio::spawn(async move {
-        send(&tx, DataEvent::Instruments(load.outcome().await)).await;
+        let result = load.outcome().await;
+        let failed = result.is_err();
+        send(&tx, DataEvent::Instruments(result)).await;
+        if failed && let Some((store, saved)) = crate::instruments::load_recent().await {
+            send(&tx, DataEvent::SavedInstruments(Arc::new(store), saved)).await;
+        }
     })
 }
 

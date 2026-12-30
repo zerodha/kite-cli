@@ -5,6 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `kite` uses the last saved instrument list, up to a week old, when today's cannot be downloaded, and says so. Search, alerts, streams and the option chain failed, though a usable list was on disk. The TUI uses it too until the download works.
+- `kite alerts create` and `kite alerts modify` accept `INDICES:NIFTY 50`, the name `kite alerts list` shows. So do `kite watchlist add` and `kite stream ticks`.
+- `kite stream ticks` says what ends the stream. With `--limit 0` it said "runs until interrupted" and stopped after 30 seconds.
+- The put-call ratio of `kite options chain` counts strikes that list only a call or only a put. One such strike left it empty.
+
 ## [0.3.3] - 2026-12-30
 
 ### Added

@@ -19,7 +19,7 @@ kite options chain BANKNIFTY --expiry nearest --watch --json
 
 Use an NFO or BFO contract name. The default expiry is the nearest listed date on or after today in IST. An explicit `YYYY-MM-DD` must be available. Kite CLI reads spot and the contracts in one quote request. An expiry with more contracts than one request can hold may need a second request, one second later to respect Kite's rate limit. The closest strike is marked with a star, with up to `--strikes` rows on each side (0–25).
 
-Window PCR divides total put open interest by total call open interest across the displayed strikes. Missing OI or a zero denominator gives null. JSON includes both best prices and their spread. Narrow terminals hide some columns.
+Window PCR divides total put open interest by total call open interest across the displayed strikes. A strike with only a call or only a put counts for that side alone. The ratio is null when a listed contract has no OI, a side has no contracts, or call OI is zero. JSON includes both best prices and their spread. Narrow terminals hide some columns.
 
 Watch mode waits five seconds between snapshots and emits one JSON object per line with `--json`. OI change compares each contract to its previous observed OI in this run. The first observation is null. A failed request ends the watch with exit status 1; with `--json`, the error is the last line. Press Ctrl+C to stop. Restart after the IST date changes.
 
@@ -117,7 +117,7 @@ NSE       CENTRALBK-BE   CENTRAL BANK OF INDIA            3813889  EQ           
 
 ### The cache
 
-Kite publishes a refreshed instrument master every morning around **07:00 IST**. The local cache is considered fresh if downloaded after the most recent 07:00 IST boundary, and stale otherwise. When a command needs instrument data and the cache is missing or stale, `kite` automatically downloads the updated list (~90 MB, no session required).
+Kite publishes a refreshed instrument master every morning around **07:00 IST**. The local cache is considered fresh if downloaded after the most recent 07:00 IST boundary, and stale otherwise. When a command needs instrument data and the cache is missing or stale, `kite` automatically downloads the updated list (~90 MB, no session required). If the download fails, `kite` warns on `stderr` and uses the saved list for up to a week. `orders place` does not: it needs today's lot size to split an iceberg order.
 
 ```text
 $ kite market cache info
@@ -179,7 +179,7 @@ kite watchlist delete "Swing trades" --confirm
 
 ```text
 $ kite stream ticks NSE:INFY --mode full --limit 3
-Streaming NSE:INFY in full mode; stops after 3 ticks (--limit 0 for no limit)
+Streaming NSE:INFY in full mode; stops after 3 ticks or 30s
 TIME      INSTRUMENT         LTP         CHG      CHG%        VOLUME     BUY QTY    SELL QTY
 10:41:27  NSE:INFY      1,573.70       +5.90    +0.38%     11,92,471    2,56,443    3,63,009
 10:41:27  NSE:INFY      1,573.70       +5.90    +0.38%     11,92,471    2,56,443    3,63,009
@@ -189,7 +189,7 @@ TIME      INSTRUMENT         LTP         CHG      CHG%        VOLUME     BUY QTY
 
 - **Specifying instruments** — Pass one or more `EXCHANGE:SYMBOL` arguments (resolved via the local instrument cache) or numeric tokens via repeated `--token <TOKEN>` flags (bypasses the cache). At least one instrument or token is required.
 - **`--mode`** — `ltp`, `quote` (default), or `full` (adds 5-level market depth and exchange timestamps).
-- **`--limit`** — Stops after receiving `N` ticks (default `10`). Pass `--limit 0` to stream indefinitely.
+- **`--limit`** — Stops after receiving `N` ticks (default `10`). Pass `--limit 0` for no limit; the timeout still applies, so add `--timeout-seconds 0` to stream until interrupted.
 - **`--timeout-seconds`** — Stops after `N` seconds (default `30`). Pass `0` for no timeout.
 - **Stream resiliency** — Status banners print to `stderr` while tick rows print to `stdout`. If the WebSocket connection drops, `kite` reconnects automatically. Kite supports up to `3,000` instruments per WebSocket connection.
 

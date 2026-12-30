@@ -12,6 +12,7 @@
       "value": "test…oken"
     },
     "api_key": "test-key",
+    "api_key_source": "\"api_key\" in /home/user/config.json",
     "user_id": {
       "present": true,
       "value": "********"

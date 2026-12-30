@@ -1378,7 +1378,12 @@ pub(crate) fn doctor(value: &Value, doc: &mut Doc) {
     let exists = config["exists"].as_bool();
     let path = s(config, "path");
     checklist(doc, "Config", exists, path);
-    checklist(doc, "API key", Some(!auth["api_key"].is_null()), "");
+    // A key left over from another app stops the sign-in, so say where it was set.
+    let detail = auth["api_key_source"]
+        .as_str()
+        .map(|place| format!("from {place}"))
+        .unwrap_or_default();
+    checklist(doc, "API key", Some(!auth["api_key"].is_null()), &detail);
     let user = auth["user_id"]["present"].as_bool();
     checklist(doc, "User ID", user, "");
     let session = auth["access_token"]["present"] == true;

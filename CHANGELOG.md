@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `kite doctor` says where your own API key is set: `KITE_API_KEY` or `config.json`. It said only `set`, so a key left there for another app went unnoticed. `--json` has it as `auth.api_key_source`.
+
 ## [0.3.4] - 2026-12-30
 
 Version 0.3.3 was tagged but never published, so its changes are listed here too.

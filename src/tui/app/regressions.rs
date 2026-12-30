@@ -1,7 +1,8 @@
 use super::navigation::tests::stocked;
 use super::test_support::{
-    H, W, ato_alert, char_key, char_key_code, listed_app, master_inst, mock_app, open_and_review,
-    open_ticket_state, position, render, screen, server_alert, test_app, ticket_app,
+    H, W, ato_alert, char_key, char_key_code, edit_ticket, listed_app, master_inst, mock_app,
+    open_and_review, open_ticket_state, position, render, screen, server_alert, test_app,
+    ticket_app,
 };
 use super::{
     AlertFormFocus, App, AtoItemFocus, Modal, OrderDetailState, SearchPurpose, SearchState, Side,
@@ -11,7 +12,7 @@ use crate::tui::candles::SeriesKey;
 use crate::tui::data::{AlertListSequence, DataEvent, Order, OrderHistoryRequest};
 use crate::tui::event::AppEvent;
 use crate::tui::instruments::InstrumentStore;
-use crate::tui::ticket::{ConversionField, PendingAction, PositionConversionState};
+use crate::tui::ticket::{ConversionField, PendingAction, PositionConversionState, TicketField};
 use crate::tui::workspace::PaneId;
 use crate::tui::workspace::Preset;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
@@ -104,10 +105,55 @@ async fn a_pasted_number_never_becomes_another_number() {
             screen(&app, W, H).contains("nothing pasted"),
             "{name} does not say why"
         );
-        field(&mut app).clear();
         app.on_event(AppEvent::Paste("₹1,000\n".into()));
         assert_eq!(field(&mut app), "1000", "{name}");
     }
+}
+
+#[test]
+fn a_pasted_number_replaces_what_the_ticket_suggests() {
+    let paste = |app: &mut App, text: &str| app.on_event(AppEvent::Paste(text.into()));
+    let mut app = ticket_app();
+    edit_ticket(&mut app, |state| state.price = "1500.00".into());
+
+    assert_eq!(open_ticket_state(&app).qty, "1");
+    paste(&mut app, "10");
+    assert_eq!(open_ticket_state(&app).qty, "10");
+
+    edit_ticket(&mut app, |state| state.focus = TicketField::Price);
+    for (pasted, price) in [
+        ("1520.50", "1520.50"),
+        ("1520", "1520"),
+        ("1520 or so", "1520"),
+    ] {
+        paste(&mut app, pasted);
+        assert_eq!(open_ticket_state(&app).price, price, "{pasted}");
+    }
+}
+
+#[test]
+fn a_price_pasted_into_a_gtt_is_no_longer_the_suggested_one() {
+    let mut app = listed_app();
+    app.open_gtt_ticket(
+        Side::Sell,
+        "NSE".into(),
+        "INFY".into(),
+        1,
+        5,
+        None,
+        None,
+        None,
+        None,
+    );
+    edit_ticket(&mut app, |state| {
+        state.price = "95.00".into();
+        state.gtt_price_is_default = true;
+        state.focus = TicketField::Price;
+    });
+    app.on_event(AppEvent::Paste("97.50".into()));
+    let state = open_ticket_state(&app);
+    assert_eq!(state.price, "97.50");
+    assert!(!state.gtt_price_is_default);
 }
 
 #[test]

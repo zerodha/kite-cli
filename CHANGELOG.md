@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `j`/`k`, the arrow keys, `g`/`G` and the mouse wheel scroll the TUI Indices and Funds panes. On a small terminal the last rows could not be reached: the wheel scrolled only Funds, and the keys neither, though the hints named them.
 - The TUI funds and order detail popups scroll when they are taller than the terminal, and order detail shows the whole history of an order. It showed the last six steps.
+- A number pasted into a TUI ticket or form replaces what is in the field. It went after it, so `10` pasted over the suggested quantity `1` became `110`, and `1520.50` was refused after a suggested price.
 - The installer picks the native build on Apple Silicon when the terminal runs under Rosetta. It picked the Intel build, and `kite upgrade` kept it. Run the installer again to switch at once.
 
 ## [0.3.2] - 2026-12-29

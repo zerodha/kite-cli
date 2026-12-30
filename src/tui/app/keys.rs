@@ -19,8 +19,13 @@ impl App {
             return;
         }
         if let Some((current, edit)) = self.focused_number() {
-            match pasted_number(&current, edit, text) {
+            match pasted_number(edit, text) {
+                // It replaces what the form suggested or someone typed. Added to
+                // that, 10 after a suggested 1 would be 110.
                 Some(number) => {
+                    for _ in current.chars() {
+                        self.press(KeyCode::Backspace);
+                    }
                     for character in number.chars() {
                         self.press(KeyCode::Char(character));
                     }
@@ -48,7 +53,7 @@ impl App {
         }
     }
 
-    /// The text a key would add to in the focused number field, and how.
+    /// The text of the focused number field, and how a key changes it.
     fn focused_number(&mut self) -> Option<(String, NumberEdit)> {
         let (buffer, edit) = match self.modals.last_mut()? {
             Modal::Ticket(state) => state.focused_number(),

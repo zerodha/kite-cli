@@ -1172,10 +1172,11 @@ fn tall_views() -> Vec<(&'static str, App, &'static str, &'static str)> {
 fn a_view_taller_than_the_terminal_scrolls_to_its_last_row() {
     use KeyCode::{Char, Down, End, Home, PageDown, PageUp, Up};
     // Only a modal reads PgUp, PgDn, Home and End.
-    let pane_keys: [(&[KeyCode], &[KeyCode]); 3] = [
+    let pane_keys: [(&[KeyCode], &[KeyCode]); 4] = [
         (&[Char('j'); 40], &[Char('k'); 40]),
         (&[Down; 40], &[Up; 40]),
         (&[Char('G')], &[Char('g')]),
+        (&[Char('G')], &[Char('k'); 40]),
     ];
     let modal_keys: [(&[KeyCode], &[KeyCode]); 2] =
         [(&[PageDown; 4], &[PageUp; 4]), (&[End], &[Home])];

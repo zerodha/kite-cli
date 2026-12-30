@@ -86,7 +86,9 @@ async fn interactive_login(rt: &Runtime, user_id_arg: Option<String>) -> Result<
     let password = prompt_masked("Password: ")?;
     let challenge = {
         let _status = render::Status::start("Signing in…", rt.json);
-        auth.login(&user_id, &password).await?
+        auth.login(&user_id, &password)
+            .await
+            .map_err(|err| creds.explain_refusal(err))?
     };
     let (twofa_type, code) = prompt_twofa(&auth, &challenge, &mut io::stderr(), |message| {
         prompt(message)

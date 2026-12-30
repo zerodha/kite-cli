@@ -1,4 +1,4 @@
-use crate::app::errors::MissingSession;
+use crate::app::errors::{MissingSession, RefusedApiKey, api_key_refused};
 use crate::app::http::user_agent;
 use crate::app_api::trusted::Session;
 use crate::cli::Cli;
@@ -88,8 +88,16 @@ pub struct ResolvedCredentials {
     pub ticker_url: Option<String>,
     pub app_uuid: Option<String>,
     pub api_key: Option<String>,
+    /// `None` when nobody set a key, so a release uses its own.
+    pub api_key_set_in: Option<ApiKeyPlace>,
     pub user_id: Option<String>,
     pub access_token: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApiKeyPlace {
+    Environment,
+    Config,
 }
 
 impl std::fmt::Debug for ResolvedCredentials {
@@ -101,6 +109,7 @@ impl std::fmt::Debug for ResolvedCredentials {
             .field("ticker_url", &self.ticker_url)
             .field("app_uuid", &self.app_uuid)
             .field("api_key", &self.api_key)
+            .field("api_key_set_in", &self.api_key_set_in)
             .field("user_id", &self.user_id)
             .field("access_token", &redacted_option(self.access_token.as_ref()))
             .finish()
@@ -130,6 +139,21 @@ impl ResolvedCredentials {
         self.api_key
             .as_deref()
             .context("no API key configured; set KITE_API_KEY or \"api_key\" in config.json")
+    }
+
+    /// Adds where the API key was set, when Kite refused a sign-in because of it.
+    #[must_use]
+    pub fn explain_refusal(&self, err: anyhow::Error) -> anyhow::Error {
+        let place = match self.api_key_set_in {
+            Some(ApiKeyPlace::Environment) => "KITE_API_KEY".to_string(),
+            Some(ApiKeyPlace::Config) => format!("\"api_key\" in {}", self.path.display()),
+            None => return err,
+        };
+        if api_key_refused(&err) {
+            err.context(RefusedApiKey(place))
+        } else {
+            err
+        }
     }
 }
 
@@ -246,13 +270,24 @@ impl Runtime {
     /// Returns an error if the saved config cannot be loaded.
     pub fn resolve_credentials(&self) -> Result<ResolvedCredentials> {
         let (path, config_exists, config) = self.load_config()?;
+        let api_key_set_in = if resolve_config_value("KITE_API_KEY", None, None).is_some() {
+            Some(ApiKeyPlace::Environment)
+        } else {
+            let set = config.api_key.as_deref();
+            set.is_some_and(|key| !key.trim().is_empty())
+                .then_some(ApiKeyPlace::Config)
+        };
+        let api_key = resolve_config_value("KITE_API_KEY", config.api_key, DEFAULT_API_KEY);
+        // A copy of the built-in key is not a key of the user's own.
+        let api_key_set_in = api_key_set_in.filter(|_| api_key.as_deref() != DEFAULT_API_KEY);
         Ok(ResolvedCredentials {
             path,
             config_exists,
             api_root: resolve_config_value("KITE_API_ROOT", config.api_root, API_ROOT),
             ticker_url: resolve_config_value("KITE_TICKER_URL", config.ticker_url, TICKER_URL),
             app_uuid: config.app_uuid,
-            api_key: resolve_config_value("KITE_API_KEY", config.api_key, DEFAULT_API_KEY),
+            api_key,
+            api_key_set_in,
             user_id: resolve_config_value("KITE_USER_ID", config.user_id, None),
             access_token: resolve_config_value("KITE_ACCESS_TOKEN", config.access_token, None),
         })
@@ -434,6 +469,7 @@ mod tests {
         SESSION_FIELDS, TestEnv, config_tmp_path, replace_private_file, resolve_config_value,
     };
     use crate::app_api::trusted::Session;
+    use clap::Parser;
     use kiteconnect::Request;
 
     #[test]
@@ -481,6 +517,7 @@ mod tests {
             user_id: Some("AB1234".to_string()),
             access_token: Some("SECRETVAL123".to_string()),
             api_key: Some("test-key".to_string()),
+            api_key_set_in: None,
             api_root: Some("https://example.invalid".to_string()),
             app_uuid: None,
             ticker_url: None,
@@ -855,6 +892,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refused_api_key_is_traced_to_where_it_was_set() {
+        use crate::app::errors::SignInRefused;
+        use kiteconnect::error::ApiError;
+        let _env = TestEnv::clear().await;
+        let path = std::env::temp_dir().join(format!("kite-key-{}.json", std::process::id()));
+        let mut runtime = Runtime::from_cli(&crate::cli::Cli::parse_from(["kite", "doctor"]));
+        runtime.config = Some(path.clone());
+        let error = |message: &str| {
+            let api = ApiError::new("TokenException".into(), message, 403, None);
+            anyhow::Error::from(kiteconnect::Error::Api(api)).context(SignInRefused)
+        };
+        let shown = |error: anyhow::Error| {
+            let mut doc = crate::app::render::Doc::default();
+            let error = runtime
+                .resolve_credentials()
+                .unwrap()
+                .explain_refusal(error);
+            crate::app::render::error(&error, &mut doc);
+            let mut text = Vec::new();
+            let term = crate::app::render::Term::default();
+            doc.write(&mut std::io::sink(), term, &mut text, term)
+                .unwrap();
+            String::from_utf8(text).unwrap()
+        };
+        let refused = "error: `api_key` is not trusted (TokenException, HTTP 403)\n";
+        let in_config = format!(
+            "hint: the API key comes from \"api_key\" in {}",
+            path.display()
+        );
+        for (config, env, hint) in [
+            (r"{}", None, None),
+            (r#"{"api_key":" "}"#, None, None),
+            (r#"{"api_key":"SECRETKEY"}"#, None, Some(in_config.as_str())),
+            (
+                r#"{"api_key":"SECRETKEY"}"#,
+                Some("ENVKEY"),
+                Some("hint: the API key comes from KITE_API_KEY"),
+            ),
+        ] {
+            std::fs::write(&path, config).unwrap();
+            if let Some(key) = env {
+                unsafe { std::env::set_var("KITE_API_KEY", key) };
+            }
+            let text = shown(error("`api_key` is not trusted"));
+            assert!(text.starts_with(refused), "{text}");
+            match hint {
+                Some(hint) => assert!(text[refused.len()..].starts_with(hint), "{text}"),
+                None => assert_eq!(text, refused),
+            }
+            assert!(!text.contains("SECRETKEY") && !text.contains("ENVKEY"));
+            assert!(!shown(error("Invalid password")).contains("hint"));
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[tokio::test]
     async fn blank_env_falls_back_to_config() {
         let _env = TestEnv::clear().await;
         unsafe {
@@ -895,6 +988,7 @@ mod tests {
             config_exists: false,
             api_root: None,
             api_key: None,
+            api_key_set_in: None,
             user_id: None,
             access_token: None,
             app_uuid: None,

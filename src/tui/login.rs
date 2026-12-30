@@ -1,4 +1,5 @@
-use crate::app::runtime::Runtime;
+use crate::app::errors::api_key_refused;
+use crate::app::runtime::{ApiKeyPlace, Runtime};
 use crate::app_api::trusted::{TrustedAuth, TwofaChallenge, twofa_hint, twofa_label};
 use crate::tui::format;
 use crate::tui::settings;
@@ -186,7 +187,7 @@ async fn run_event_loop(
                         }
                         Err(err) => {
                             state.busy = false;
-                            state.error = Some(describe_error(&err));
+                            state.error = Some(describe_refusal(&err, credentials.api_key_set_in));
                             Stage::Credentials(state)
                         }
                     }
@@ -317,6 +318,21 @@ async fn request_sms_code(auth: &TrustedAuth, state: &mut TotpState) {
     }
 }
 
+/// The error, and on a second line where the API key was set, when Kite refused it.
+fn describe_refusal(err: &anyhow::Error, api_key_set_in: Option<ApiKeyPlace>) -> String {
+    let message = describe_error(err);
+    match api_key_set_in {
+        Some(place) if api_key_refused(err) => {
+            let place = match place {
+                ApiKeyPlace::Environment => "KITE_API_KEY",
+                ApiKeyPlace::Config => "the config file",
+            };
+            format!("{message}\nThe key is set in {place}")
+        }
+        _ => message,
+    }
+}
+
 fn describe_error(err: &anyhow::Error) -> String {
     use kiteconnect::error::sanitize_error;
     match err.downcast_ref::<Error>() {
@@ -380,12 +396,12 @@ fn draw_credentials(frame: &mut Frame, state: &CredsState, reason: LoginReason) 
     };
 
     lines.push(Line::default());
-    lines.push(status_line(
-        state.busy,
-        "authenticating…",
-        state.error.as_deref(),
-    ));
-    lines.push(Line::default());
+    let (error, more) = match state.error.as_deref().map(|error| error.split_once('\n')) {
+        Some(Some((error, more))) => (Some(error), Some(more)),
+        _ => (state.error.as_deref(), None),
+    };
+    lines.push(status_line(state.busy, "authenticating…", error));
+    lines.push(status_line(false, "", more));
     lines.push(Line::from(Span::styled(hint, format::dim())));
 
     frame.render_widget(Paragraph::new(lines), inner);
@@ -525,6 +541,47 @@ mod tests {
         let out = describe_error(&err);
         assert!(!out.contains("SECRETVAL123"), "access_token leaked: {out}");
         assert!(out.contains("<redacted>"));
+    }
+
+    #[test]
+    fn a_refused_api_key_names_where_it_was_set_on_the_sign_in_screen() {
+        use crate::app::errors::SignInRefused;
+        let _guard = settings::theme_guard(settings::Theme::DEFAULT);
+        let refusal = |message: &str, place| {
+            let api = ApiError::new("TokenException".into(), message, 403, None);
+            describe_refusal(
+                &anyhow::Error::from(Error::Api(api)).context(SignInRefused),
+                place,
+            )
+        };
+        let key = "`api_key` is not trusted";
+        for (place, shown) in [
+            (None, None),
+            (
+                Some(ApiKeyPlace::Environment),
+                Some("The key is set in KITE_API_KEY"),
+            ),
+            (
+                Some(ApiKeyPlace::Config),
+                Some("The key is set in the config file"),
+            ),
+        ] {
+            assert_eq!(refusal("Invalid password", place), "Invalid password");
+            let mut state = CredsState::new(None);
+            state.error = Some(refusal(key, place));
+            for width in [80, 40] {
+                let backend = ratatui::backend::TestBackend::new(width, 24);
+                let mut terminal = ratatui::Terminal::new(backend).unwrap();
+                terminal
+                    .draw(|frame| draw_credentials(frame, &state, LoginReason::FirstRun))
+                    .unwrap();
+                let screen = terminal.backend().to_string();
+                assert!(screen.contains(key), "{screen}");
+                assert!(screen.contains("Enter next/confirm"), "{screen}");
+                assert_eq!(screen.contains("The key is set in"), shown.is_some());
+                assert!(screen.contains(shown.unwrap_or_default()), "{screen}");
+            }
+        }
     }
 
     #[test]

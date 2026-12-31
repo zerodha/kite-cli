@@ -128,6 +128,6 @@ Release automation uses pinned `rlsr` through `.github/workflows/release.yml`.
 It builds target archives and a shared `checksums.txt` file.
 The release tag must match the CLI version and a dated section in `CHANGELOG.md`.
 
-Each release waits for a maintainer to approve the `sign-windows` job, which signs `kite.exe` with SSL.com's eSigner. Its secrets are in the `release-signing` environment: `ESIGNER_USERNAME`, `ESIGNER_PASSWORD`, `ESIGNER_CREDENTIAL_ID` and `ESIGNER_TOTP_SECRET`. To test signing without a release, run the workflow by hand on `main` with `sign` on.
+Each release waits for a maintainer to approve Windows signing.
 
 [zerodha/homebrew-tap](https://github.com/zerodha/homebrew-tap) picks up a stable release by itself within about an hour. To update it at once, run `gh workflow run formula.yml --repo zerodha/homebrew-tap`.

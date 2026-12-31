@@ -61,11 +61,12 @@ async fn chain(
     strikes: u8,
     watch: bool,
 ) -> Result<Output> {
-    let name = underlying.trim().to_ascii_uppercase();
+    let typed = underlying.trim().to_ascii_uppercase();
+    let name = instruments::contract_name(&typed);
     let today = today_ist();
     let store = super::instrument_list(rt).await?;
     let exact = (!expiry.eq_ignore_ascii_case("nearest")).then_some(expiry);
-    let chain = store.option_chain(&name, None, exact, &today);
+    let chain = store.option_chain(name, None, exact, &today);
     let selected = chain
         .expiry
         .as_deref()
@@ -79,10 +80,7 @@ async fn chain(
         "BFO" => "BSE",
         _ => anyhow::bail!("only NFO and BFO equity and index chains are supported"),
     };
-    let symbol = match (cash, name.as_str()) {
-        ("BSE", "SENSEX50") => "SNSX50",
-        _ => instruments::index_symbol(&name).unwrap_or(&name),
-    };
+    let symbol = instruments::spot_symbol(name);
     let spot_key = format!("{cash}:{symbol}");
     let mut seen = Seen::default();
     loop {

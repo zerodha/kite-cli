@@ -114,7 +114,7 @@ Show calls and puts around the nearest strike to spot
 Usage: kite options chain [OPTIONS] <UNDERLYING>
 
 Arguments:
-  <UNDERLYING>  Contract name, for example NIFTY or BANKNIFTY
+  <UNDERLYING>  Contract or index name, for example NIFTY or "NIFTY 50"
 
 Options:
       --expiry <EXPIRY>    Nearest active expiry or an exact YYYY-MM-DD [default: nearest]

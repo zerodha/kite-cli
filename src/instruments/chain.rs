@@ -1,5 +1,5 @@
 use super::store::exchange_rank;
-use super::{Instrument, InstrumentStore, index_symbol};
+use super::{Instrument, InstrumentStore, spot_symbol};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A single tradable option leg (call or put) in a chain row. Owned so the
@@ -156,10 +156,7 @@ impl InstrumentStore {
     /// future, so they have none: `SILVER` on NSE is an ETF.
     #[must_use]
     pub fn option_spot(&self, underlying: &str, exchange: &str) -> Option<&Instrument> {
-        let symbol = match underlying {
-            "SENSEX50" => "SNSX50",
-            _ => index_symbol(underlying).unwrap_or(underlying),
-        };
+        let symbol = spot_symbol(underlying);
         let cash = match exchange {
             "NFO" => "NSE",
             "BFO" => "BSE",

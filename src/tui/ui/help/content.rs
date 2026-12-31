@@ -289,7 +289,7 @@ fn help_bindings(pane: PaneId) -> Vec<HelpSection> {
                     b("j/k", "select strike"),
                     b("[ / ]", "previous / next expiry"),
                     b("u", "cycle index underlying"),
-                    b("/", "search stock underlying"),
+                    b("/", "search stock or index underlying"),
                     b("o", "show open interest in lots / quantity"),
                     b("S", "reverse the strike order"),
                     b("h / l", "focus the call / put side"),
@@ -971,7 +971,7 @@ mod tests {
             flat(PaneId::DerivativesChain)
                 .iter()
                 .any(|(k, _)| k == &"/"),
-            "Chain help must include / for stock-underlying search"
+            "Chain help must include / for the underlying search"
         );
     }
 

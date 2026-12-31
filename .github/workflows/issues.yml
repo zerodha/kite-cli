@@ -50,7 +50,12 @@ jobs:
               # Say it once a day. The label explains the others.
               told=$(count "state=all&since=$day_ago&labels=over%20limit" "select(.created_at >= \"$day_ago\") | .number")
               if [ "$told" -eq 0 ]; then
-                gh issue comment "$NUMBER" --body "We keep each person to $MAX_OPEN open issues at a time and $MAX_PER_DAY a day, so this one was closed automatically. Any others over the limit will close without a comment. Please file it again once one of yours is closed. If it matters more than those, close one of them first."
+                if [ "$open" -ge "$MAX_OPEN" ]; then
+                  reason="you already have $open open issues, and we keep each person to $MAX_OPEN at a time"
+                else
+                  reason="you have filed $today issues in the last 24 hours, and we keep each person to $MAX_PER_DAY a day"
+                fi
+                gh issue comment "$NUMBER" --body "Thanks for the report. This was closed automatically because $reason. We still read closed issues and reopen the ones we'll work on, so there's no need to file it again. Any others over the limit will close without a comment."
               fi
               gh issue close "$NUMBER" --reason "not planned"
               exit 0

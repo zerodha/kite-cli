@@ -95,6 +95,12 @@ gh attestation verify kite-VERSION-PLATFORM.tar.gz --repo zerodha/kite-cli \
 
 The Windows archive ends in `.zip`. The installers check only the checksum.
 
+In releases after 0.3.4, `kite.exe` is also signed. This PowerShell command shows `Valid` and `Zerodha Broking Limited`:
+
+```powershell
+Get-AuthenticodeSignature (Get-Command kite).Source | Format-List Status, SignerCertificate
+```
+
 ## Reporting issues & security
 
 Report security problems as described in the [security policy](https://github.com/zerodha/kite-cli/blob/main/SECURITY.md), not in a public issue.

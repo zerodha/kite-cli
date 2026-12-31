@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- `kite.exe` is signed by Zerodha Broking Limited, so Windows can tell who published it. Smart App Control blocked the unsigned one.
+
+### Added
+
 - `kite market resolve --exact` finds only the instrument with that whole symbol. `NFO:NIFTY26DECFUT` also found the FINNIFTY, BANKNIFTY and MIDCPNIFTY futures.
 - The tables of `kite market resolve`, `search` and `instruments` have a `FREEZE` column with the freeze quantity. Only `--json` had it.
 

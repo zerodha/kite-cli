@@ -1,4 +1,5 @@
 use kiteconnect::{KiteConnect, MfHolding, Request};
+use serde::Deserialize;
 use serde::de::Error as _;
 use serde_json::Value;
 
@@ -32,16 +33,34 @@ fn authorisation_link(response: &Value, api_key: &str) -> kiteconnect::Result<St
     Ok(url.to_string())
 }
 
-/// Mutual-fund holdings used by the TUI.
+/// A fund as `/portfolio/holdings/mf` sends it: pledged units are not in `quantity`.
+#[derive(Deserialize)]
+struct MfRow {
+    #[serde(flatten)]
+    holding: MfHolding,
+    #[serde(default)]
+    collateral_quantity: f64,
+}
+
+/// Mutual-fund holdings used by the TUI. `quantity` is every unit held, pledged or not.
 ///
 /// # Errors
 /// Returns an error if the request fails or the response cannot be decoded.
 pub async fn mf_holdings(client: &KiteConnect) -> kiteconnect::Result<Vec<MfHolding>> {
     let data = client.call(Request::get("/portfolio/holdings/mf")).await?;
-    serde_json::from_value(data).map_err(|source| kiteconnect::Error::Decode {
-        path: "/portfolio/holdings/mf".to_string(),
-        source,
-    })
+    let rows: Vec<MfRow> =
+        serde_json::from_value(data).map_err(|source| kiteconnect::Error::Decode {
+            path: "/portfolio/holdings/mf".to_string(),
+            source,
+        })?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            let mut holding = row.holding;
+            holding.quantity += row.collateral_quantity;
+            holding
+        })
+        .collect())
 }
 
 #[cfg(test)]

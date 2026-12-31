@@ -3449,6 +3449,41 @@ fn resolving_a_symbol_on_a_conflicting_exchange_returns_no_matches() {
 }
 
 #[test]
+fn exact_resolve_finds_one_contract_and_the_table_shows_its_freeze_quantity() {
+    let setup = Setup::new();
+    let directory = setup.cache_path().parent().unwrap().to_path_buf();
+    fs::create_dir_all(&directory).unwrap();
+    let contract = |token: u32, name: &str, freeze: u32| {
+        json!({
+            "instrument_token": token, "tradingsymbol": format!("{name}99DECFUT"), "name": name,
+            "exchange": "NFO", "expiry": "2099-12-29", "strike": 0, "tick_size": 0.1,
+            "lot_size": 65, "instrument_type": "FUT", "segment": "NFO-FUT",
+            "freeze_quantity": freeze
+        })
+    };
+    let records = json!([contract(1, "NIFTY", 1801), contract(2, "BANKNIFTY", 0)]);
+    fs::write(directory.join("instruments.json"), records.to_string()).unwrap();
+    let resolve = |symbol: &str, exact: bool| {
+        let mut args = vec!["market", "resolve", symbol];
+        args.extend(exact.then_some("--exact"));
+        let result = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+        (
+            result.status.code(),
+            String::from_utf8(result.stdout).unwrap(),
+        )
+    };
+    let nifty =
+        "NFO   NIFTY99DECFUT  NIFTY      1  FUT   NFO-FUT  2099-12-29    0.00  0.10   65   1,801";
+    let (code, all) = resolve("NFO:NIFTY99DECFUT", false);
+    assert_eq!((code, all.lines().count()), (Some(0), 3), "{all}");
+    assert!(all.lines().nth(2).unwrap().ends_with("65       –"), "{all}");
+    let (code, exact) = resolve("NFO:NIFTY99DECFUT", true);
+    assert_eq!(code, Some(0));
+    assert_eq!(exact.lines().skip(1).collect::<Vec<_>>(), [nifty]);
+    assert_eq!(resolve("NFO:NIFTY99DEC", true), (Some(1), String::new()));
+}
+
+#[test]
 fn resolving_no_instrument_fails_with_an_empty_match_list() {
     let setup = Setup::new();
     cache_alert_instruments(&setup);

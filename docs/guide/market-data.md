@@ -98,19 +98,19 @@ TIME                          OPEN      HIGH       LOW     CLOSE  VOLUME  OI
 
 ```text
 $ kite market resolve NSE:INFY
-EXCHANGE  TRADINGSYMBOL  NAME     INSTRUMENT_TOKEN  INSTRUMENT_TYPE  SEGMENT  EXPIRY  STRIKE  TICK_SIZE  LOT_SIZE
-NSE       INFY           INFOSYS            408065  EQ               NSE      –            –       0.05         1
+EXCH  SYMBOL  NAME      TOKEN  TYPE  SEGMENT  EXPIRY  STRIKE  TICK  LOT  FREEZE
+NSE   INFY    INFOSYS  408065  EQ    NSE                0.00  0.10    1  89,288
 ```
 
 ```text
 $ kite market search BANK --exchange NSE --limit 3
-EXCHANGE  TRADINGSYMBOL  NAME                    INSTRUMENT_TOKEN  INSTRUMENT_TYPE  SEGMENT  EXPIRY  STRIKE  TICK_SIZE  LOT_SIZE
-NSE       BANKBEES       RELIANCE ETF BANK BEES           2928385  EQ               NSE      –         0.00       0.01         1
-NSE       BANKBARODA-BE  BOB - DEPO SETT                  1219329  EQ               NSE      –         0.00       0.05         1
-NSE       CENTRALBK-BE   CENTRAL BANK OF INDIA            3813889  EQ               NSE      –         0.00       0.05         1
+EXCH  SYMBOL   NAME                              TOKEN  TYPE  SEGMENT  EXPIRY  STRIKE  TICK  LOT     FREEZE
+NSE   BANKADD  DSP NIFTY BANK ETF              3492865  EQ    NSE                0.00  0.01    1  15,63,715
+NSE   BANKETF  MIRAE ASSET NIFTY BANK ETF      4459265  EQ    NSE                0.00  0.01    1   1,56,663
+NSE   BANKPSU  MIRAE ASSET NIFTY PSU BANK ETF  6585601  EQ    NSE                0.00  0.01    1   2,08,176
 ```
 
-- **`kite market resolve <SYMBOL>`** — Accepts `INFY` or `NSE:INFY` (use `--exchange` to disambiguate a bare symbol). Exits with code `1` and an empty match list if no instrument matches.
+- **`kite market resolve <SYMBOL>`** — Accepts `INFY` or `NSE:INFY` (use `--exchange` to disambiguate a bare symbol). It lists every symbol that contains yours, the exact one first, so `NFO:NIFTY26DECFUT` also finds `BANKNIFTY26DECFUT`. Add `--exact` to match only the whole symbol. `FREEZE` is the exchange's freeze quantity. Exits with code `1` and an empty match list if no instrument matches.
 - **`kite market search <QUERY>`** — Matches against `tradingsymbol`, instrument `name`, and known aliases (does not match numeric tokens). Filter by exchange with `--exchange NSE` or by prefixing the query as `NSE:BANK`. Exits with code `0` and prints `No results.` on `stderr` when nothing matches.
 - **`kite market instruments`** — Lists cached instruments (`50` rows by default). Pass `--out instruments.json` to export the full instrument master to a file.
 - **Row limits (`--limit`)** — `resolve` and `search` return up to `20` rows by default (`50` for `instruments`). Pass `--limit 0` to return all matching rows without truncation.

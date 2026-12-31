@@ -5,8 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `kite market resolve --exact` finds only the instrument with that whole symbol. `NFO:NIFTY26DECFUT` also found the FINNIFTY, BANKNIFTY and MIDCPNIFTY futures.
+- The tables of `kite market resolve`, `search` and `instruments` have a `FREEZE` column with the freeze quantity. Only `--json` had it.
+
 ### Fixed
 
+- The MF pane of the TUI counts pledged units. It showed only the units that were not pledged, so the quantity, invested amount, value and P&L of a pledged fund, and the totals, were too low.
 - `kite doctor` says where your own API key is set: `KITE_API_KEY` or `config.json`. It said only `set`, so a key left there for another app went unnoticed. `--json` has it as `auth.api_key_source`.
 
 ## [0.3.4] - 2026-12-30

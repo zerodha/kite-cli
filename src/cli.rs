@@ -823,6 +823,9 @@ pub struct InstrumentResolveArgs {
     /// Only match instruments on this exchange.
     #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(EXCHANGES).map(|value| value.to_ascii_uppercase()), ignore_case = true)]
     pub exchange: Option<String>,
+    /// Only match the whole symbol. Without it, `NIFTY26DECFUT` also finds `BANKNIFTY26DECFUT`.
+    #[arg(long)]
+    pub exact: bool,
     /// Maximum matches to return. Use 0 for all.
     #[arg(long, default_value_t = 20)]
     pub limit: usize,

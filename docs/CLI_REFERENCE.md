@@ -980,6 +980,7 @@ Arguments:
 
 Options:
       --exchange <EXCHANGE>  Only match instruments on this exchange [possible values: NSE, BSE, NFO, BFO, CDS, BCD, MCX, NCO]
+      --exact                Only match the whole symbol. Without it, `NIFTY26DECFUT` also finds `BANKNIFTY26DECFUT`
       --limit <LIMIT>        Maximum matches to return. Use 0 for all [default: 20]
   -h, --help                 Print help
 

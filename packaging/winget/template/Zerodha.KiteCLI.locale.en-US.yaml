@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: Zerodha.KiteCLI
 PackageVersion: __VERSION__
@@ -28,4 +28,4 @@ Tags:
 - zerodha
 ReleaseNotesUrl: https://github.com/zerodha/kite-cli/releases/tag/v__VERSION__
 ManifestType: defaultLocale
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0

@@ -11,9 +11,13 @@ winget-pkgs, not here. Then delete `template/`.
 
 ## First submission
 
-Submit the first stable release in which `kite upgrade` refuses a binary that
-winget installed. Never submit 0.2.8 or older: their `kite upgrade` does not
-recognise a winget install and could overwrite winget's copy.
+Submit the first stable release with a signed `kite.exe`. Never submit 0.2.8 or
+older: their `kite upgrade` does not recognise a winget install and could
+overwrite winget's copy.
+
+`template/` uses manifest schema 1.28.0. If the
+[pull request template](https://github.com/microsoft/winget-pkgs/blob/master/.github/PULL_REQUEST_TEMPLATE.md)
+of winget-pkgs names a newer one, update it first.
 
 1. After that release is published, fill in the template from the repository
    root. The checksum comes from the release's `checksums.txt`:
@@ -38,7 +42,7 @@ recognise a winget install and could overwrite winget's copy.
 2. Fork `microsoft/winget-pkgs` from the bot account described below, and copy
    `dist/winget/manifests` over `manifests` in the fork.
 3. On Windows, check the manifests and install from them, with the version from
-   step 1:
+   step 1. The first command needs an administrator PowerShell:
 
    ```powershell
    winget settings --enable LocalManifestFiles
@@ -48,8 +52,12 @@ recognise a winget install and could overwrite winget's copy.
    kite upgrade --version X.Y.Z   # must refuse and name winget
    ```
 
-4. Open a pull request to `microsoft/winget-pkgs` and fill in its checklist.
-   The validation pipeline installs the package in a VM and scans it.
+4. From the bot account, open a pull request to `microsoft/winget-pkgs` titled
+   `New package: Zerodha.KiteCLI version X.Y.Z`, with only the three manifests,
+   and fill in its checklist. The validation pipeline installs the package in a
+   VM and scans it, then a moderator reviews it.
+5. Accept Microsoft's Contributor License Agreement when its bot asks on the
+   pull request. It cannot merge without it.
 
 ## After the first submission merges
 

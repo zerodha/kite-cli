@@ -4050,17 +4050,20 @@ fn sensex50_uses_bse_spot_and_decimal_quotes() {
                 "BFO:SENSEX50100PE": {"oi": 1500.0, "last_price": 3}
             }}));
     });
-    let out = setup.run(
-        Path::new(env!("CARGO_BIN_EXE_kite")),
-        &["options", "chain", "SENSEX50"],
-        true,
-    );
-    assert!(out.status.success(), "{out:?}");
-    quotes.assert_calls(1);
-    let data: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(data["rows"][0]["call"]["oi"], 1200.0);
-    assert_eq!(data["rows"][0]["put"]["oi"], 1500.0);
-    assert_eq!(data["window_pcr"], 1.25);
+    // The contracts' name, and the index's own symbol.
+    for (calls, underlying) in [(1, "SENSEX50"), (2, "snsx50")] {
+        let out = setup.run(
+            Path::new(env!("CARGO_BIN_EXE_kite")),
+            &["options", "chain", underlying],
+            true,
+        );
+        assert!(out.status.success(), "{out:?}");
+        quotes.assert_calls(calls);
+        let data: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(data["rows"][0]["call"]["oi"], 1200.0);
+        assert_eq!(data["rows"][0]["put"]["oi"], 1500.0);
+        assert_eq!(data["window_pcr"], 1.25);
+    }
 }
 
 /// One quote request takes 500 instruments, so a longer chain starts from its

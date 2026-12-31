@@ -275,7 +275,7 @@ pub enum OrdersCommands {
 pub enum OptionsCommands {
     /// Show calls and puts around the nearest strike to spot.
     Chain {
-        /// Contract name, for example NIFTY or BANKNIFTY.
+        /// Contract or index name, for example NIFTY or "NIFTY 50".
         underlying: String,
         /// Nearest active expiry or an exact YYYY-MM-DD.
         #[arg(long, default_value = "nearest")]

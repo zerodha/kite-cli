@@ -378,7 +378,7 @@ An Alert-to-Order (ATO) alert executes a basket of up to 20 orders on Kite's ser
 
 The **Trading** workspace includes a dedicated **Chart** pane, and **Option Chain** has two: the underlying spot and the selected contract. On the **Orders** and **Holdings** panes, pressing `c` opens an inline candlestick chart for the selected row's instrument across the workspace; press `c` or `Esc` (or switch workspaces) to close it. On **Positions**, `c` is bound to product conversion, so press `Enter` instead.
 
-To chart an instrument that is not in a watchlist, press `/` on the Trading **Chart** pane, or run `Ctrl-K` → **Chart any instrument…** from anywhere, and pick it from the search. The Trading chart shows it until you move the watch cursor, which makes the chart follow the watchlist again.
+To chart an instrument that is not in a watchlist, press `/` on the Trading **Chart** pane, or run `Ctrl-K` → **Chart any instrument…** from anywhere, and pick it from the search. The Trading chart shows it until you pick a row in Watch, also the one already selected, or switch to another watchlist. Then the chart follows Watch again.
 
 - **Expand (`C`):** Toggles whether the chart fills the entire workspace or shares the split layout with its sibling panes.
 - **Interval (`i`):** Cycles the candle interval across `1m`, `5m`, `15m`, `1h`, and `1D` (with lookback windows of 7, 30, 90, 180, and 365 days, respectively).

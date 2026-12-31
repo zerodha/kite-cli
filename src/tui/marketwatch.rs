@@ -1698,10 +1698,13 @@ mod tests {
         .expect("detail");
         state.set_detail(&id("W1"), generation, Ok(grown));
 
-        assert!(asked.follow_confirmed(&state), "onto the added row");
+        assert!(
+            matches!(asked.follow_confirmed(&state), Some(Follow::Listing { .. })),
+            "onto the added row"
+        );
         assert_eq!(asked.display_row(&state), 1, "WIPRO");
         assert!(
-            !asked.follow_confirmed(&state),
+            asked.follow_confirmed(&state).is_none(),
             "consumed once, so a later reload does not move it again"
         );
 

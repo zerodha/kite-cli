@@ -169,8 +169,16 @@ impl App {
         self.ensure_candles(true);
     }
 
+    /// Makes the Trading chart follow the watch cursor again after it showed an
+    /// instrument from search. Every pick of a watch row or a watchlist by the
+    /// user does this. Returns whether the chart followed something else.
+    pub(in crate::tui::app) fn link_trading_chart(&mut self) -> bool {
+        self.trading_chart
+            .bind(ChartBinding::SelectionOf(PaneId::TradingWatch))
+    }
+
     /// Shows any instrument on the Trading chart without adding it to a
-    /// watchlist. Moving the watch cursor makes the chart follow it again.
+    /// watchlist, until `link_trading_chart`.
     pub(in crate::tui::app) fn open_instrument_chart(&mut self, token: u32) {
         self.trading_chart.bind(ChartBinding::Instrument(token));
         self.show_pane(PaneId::TradingChart);

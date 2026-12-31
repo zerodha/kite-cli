@@ -51,7 +51,7 @@ Sessions expire every day. A failed `doctor` usually means the user must run `ki
 | OHLC + LTP | `kite --json market ohlc NSE:INFY` |
 | Full quote with depth | `kite --json market quote NSE:INFY` |
 | Find an instrument | `kite --json market search "infosys" [--exchange NSE] [--limit 5]` |
-| Instrument token and metadata | `kite --json market resolve NSE:INFY` |
+| Instrument token and metadata | `kite --json market resolve NSE:INFY --exact` |
 | Historical candles | `kite --json historical candles --instrument-token 408065 --interval day --from "2026-01-01 00:00:00" --to "2026-03-31 23:59:59"` |
 | GTT triggers | `kite --json gtt list` |
 | Price alerts | `kite --json alerts list` |
@@ -60,7 +60,7 @@ Sessions expire every day. A failed `doctor` usually means the user must run `ki
 | Order margin and charges | `kite --json margins orders ...`, `kite --json margins charges ...` (see `--help`) |
 | Any other GET endpoint | `kite --json request get /path -q key=value` |
 
-Instruments are written `EXCHANGE:TRADINGSYMBOL` (`NSE:INFY`, `NFO:NIFTY26OCT25000CE`, `NSE:NIFTY 50`). Historical candles need the numeric `instrument_token`: get it from `market resolve` (`.matches[0].instrument_token`). Intervals: `minute`, `3minute`, `5minute`, `10minute`, `15minute`, `30minute`, `60minute`, `day`.
+Instruments are written `EXCHANGE:TRADINGSYMBOL` (`NSE:INFY`, `NFO:NIFTY26OCT25000CE`, `NSE:NIFTY 50`). Historical candles need the numeric `instrument_token`: get it from `market resolve --exact` (`.matches[0].instrument_token`). Without `--exact`, the first match can be another instrument whose symbol contains yours. Intervals: `minute`, `3minute`, `5minute`, `10minute`, `15minute`, `30minute`, `60minute`, `day`.
 
 Examples:
 

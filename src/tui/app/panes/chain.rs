@@ -1,6 +1,7 @@
 use super::super::{
     App, CHAIN_UNDERLYINGS, Modal, PaneId, SearchPurpose, SearchState, Side, ToastLevel,
 };
+use crate::instruments::contract_name;
 use crate::tui::format;
 #[cfg(test)]
 use crate::tui::instruments::OptionChain;
@@ -315,7 +316,12 @@ pub(in crate::tui::app) fn underlying_of(inst: &Instrument) -> (String, Option<S
     if (inst.segment.ends_with("-OPT") || inst.segment.ends_with("-FUT")) && !inst.name.is_empty() {
         return (inst.name.clone(), Some(inst.exchange.clone()));
     }
-    (inst.tradingsymbol.clone(), None)
+    let name = if inst.is_index() {
+        contract_name(&inst.tradingsymbol)
+    } else {
+        &inst.tradingsymbol
+    };
+    (name.to_string(), None)
 }
 
 #[cfg(test)]
@@ -331,6 +337,7 @@ mod tests {
     use crate::tui::event::AppEvent;
     use crate::tui::workspace::PaneId;
     use crate::tui::workspace::Preset;
+    use crossterm::event::KeyCode;
     use kiteconnect::ticker::{Tick, TickerEvent};
     use std::time::Duration;
     use tokio::sync::mpsc;
@@ -641,6 +648,26 @@ mod tests {
                 text.contains(&format!("Chart | {exchange}:{underlying} | 5m")),
                 "{text}"
             );
+        }
+
+        // Search lists the index by its own symbol, not by its contracts' name.
+        for (underlying, _, _, symbol, token) in spots {
+            app.set_chain_underlying_to(PaneId::DerivativesChain, "NONE".into(), None);
+            app.on_key(char_key('/'));
+            for c in symbol.chars() {
+                app.on_key(char_key(c));
+            }
+            let Some(Modal::Search(search)) = app.modals.last_mut() else {
+                panic!("/ opens the search");
+            };
+            search.selected = search
+                .results
+                .iter()
+                .position(|inst| inst.instrument_token == token)
+                .unwrap_or_else(|| panic!("{symbol} is found"));
+            app.press(KeyCode::Enter);
+            assert_eq!(app.derivatives_chain.underlying(), underlying, "{symbol}");
+            assert_eq!(app.derivatives_chain.spot_token(), Some(token), "{symbol}");
         }
     }
 

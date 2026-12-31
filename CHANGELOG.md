@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `/` on the TUI option chain, and `kite options chain`, take an index by its own name, such as `NIFTY 50` or `NIFTY BANK`. They said it had no options, as its contracts are named `NIFTY` and `BANKNIFTY`.
+
 ## [0.3.5] - 2026-12-31
 
 ### Added

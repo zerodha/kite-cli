@@ -522,7 +522,7 @@ fn chart_leaf_source_bindings(pane: PaneId) -> Vec<Binding> {
     if pane == PaneId::TradingChart {
         bindings.push(b(
             "/",
-            "chart any instrument without adding it to a watchlist; moving the watch cursor follows the list again",
+            "chart any instrument without adding it to a watchlist; picking a watch row or another watchlist follows Watch again",
         ));
     }
     if pane == PaneId::DerivativesLeg {

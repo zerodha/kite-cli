@@ -47,6 +47,7 @@ impl App {
                 instance.select(last, store);
             }
             self.trading_chart.set_cursor(None);
+            self.link_trading_chart();
             self.sync_subscriptions();
             self.toast(
                 ToastLevel::Success,
@@ -137,6 +138,7 @@ impl App {
         {
             self.trading_chart.set_cursor(None);
         }
+        self.link_trading_chart();
         self.sync_subscriptions();
     }
 
@@ -220,7 +222,7 @@ impl App {
                 .watch_cycled
                 .replace(now)
                 .is_some_and(|at| now - at < DEBOUNCE);
-            self.open_watch(watch, moving.then(|| now + DEBOUNCE));
+            self.switch_watch(watch, moving.then(|| now + DEBOUNCE));
             self.toast(
                 ToastLevel::Info,
                 format!("watchlist: {}", self.watch_view().title()),
@@ -236,7 +238,7 @@ impl App {
         match cmd {
             WatchlistCmd::Switch(name) => match self.watch.resolve(&name) {
                 Ok(Some(watch)) => {
-                    self.switch_watch(watch);
+                    self.switch_watch(watch, None);
                     self.show_pane(PaneId::TradingWatch);
                     self.toast(
                         ToastLevel::Info,
@@ -251,7 +253,7 @@ impl App {
                 Err(err) => self.toast_error(err),
             },
             WatchlistCmd::SwitchId { id, name } => {
-                self.switch_watch(marketwatch::WatchId::from(id.as_str()));
+                self.switch_watch(marketwatch::WatchId::from(id.as_str()), None);
                 self.show_pane(PaneId::TradingWatch);
                 self.toast(ToastLevel::Info, format!("watchlist: {name}"));
             }

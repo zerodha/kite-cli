@@ -417,9 +417,11 @@ impl WatchPane {
         self.follow = follow;
     }
 
-    pub fn follow_confirmed(&mut self, store: &WatchStore) -> bool {
+    /// The add or move whose row the cursor went to, now that it is saved.
+    pub fn follow_confirmed(&mut self, store: &WatchStore) -> Option<Follow> {
         let followed = self.follow.take();
         self.follow_row(followed.as_ref(), store)
+            .then_some(followed)?
     }
 
     pub fn follow_restored(&mut self, store: &WatchStore) -> bool {

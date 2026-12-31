@@ -1,12 +1,12 @@
 use super::navigation::tests::stocked;
 use super::test_support::{
-    H, W, ato_alert, char_key, char_key_code, edit_ticket, listed_app, ltp_tick, master_inst,
-    mock_app, open_and_review, open_ticket_state, position, render, screen, server_alert, test_app,
-    ticket_app,
+    H, W, ato_alert, char_key, char_key_code, click, edit_ticket, listed_app, ltp_tick,
+    master_inst, mock_app, open_and_review, open_ticket_state, position, region_of, render, screen,
+    server_alert, test_app, ticket_app,
 };
 use super::{
     AlertFormFocus, AlertFormStage, App, AtoItemFocus, Modal, OrderDetailState, SearchPurpose,
-    SearchState, Side, ToastLevel,
+    SearchState, Side, ToastLevel, ui,
 };
 use crate::tui::candles::SeriesKey;
 use crate::tui::data::{AlertListSequence, DataEvent, Order, OrderHistoryRequest};
@@ -1019,6 +1019,64 @@ async fn the_trading_chart_opens_any_instrument_without_the_watchlist() {
         Some("RELIANCE".to_string()),
         "moving the watch cursor follows the list again"
     );
+}
+
+/// The row is already selected, so the cursor does not move.
+#[tokio::test]
+async fn picking_the_selected_watch_row_again_brings_the_chart_back() {
+    type Pick<'a> = &'a dyn Fn(&mut App);
+    let mut app = stocked();
+    let infy = master_inst("NSE", "NSE", "INFY", 408_065);
+    app.instruments = Some(Arc::new(InstrumentStore::new(vec![
+        infy.clone(),
+        master_inst("NSE", "NSE", "SBIN", 779_521),
+    ])));
+    app.switch_workspace(Preset::Trading);
+    let picks: [(&str, Pick); 3] = [
+        ("click", &|app| {
+            render(app, 160, 45);
+            let rows = region_of(app, |action| {
+                matches!(
+                    action,
+                    ui::HitAction::Rows {
+                        list: ui::HitList::Pane(PaneId::TradingWatch),
+                        ..
+                    }
+                )
+            });
+            let text = screen(app, 160, 45);
+            let line = text
+                .lines()
+                .position(|line| {
+                    line.chars()
+                        .take(usize::from(rows.rect.right()))
+                        .collect::<String>()
+                        .contains("INFY")
+                })
+                .expect("the row is on screen");
+            click(
+                app,
+                160,
+                45,
+                rows.rect.x + 4,
+                u16::try_from(line).expect("a screen row"),
+            );
+        }),
+        ("up at the top", &|app| {
+            app.focus_pane(PaneId::TradingWatch);
+            app.press(KeyCode::Up);
+        }),
+        ("search", &|app| {
+            app.select_or_add_watch(PaneId::TradingWatch, &infy);
+        }),
+    ];
+    for (name, pick) in picks {
+        app.open_instrument_chart(779_521);
+        assert_eq!(app.trading_chart.token(), Some(779_521), "{name}");
+        pick(&mut app);
+        assert_eq!(app.trading_chart.token(), Some(408_065), "{name}");
+        assert!(app.desired_subscriptions().contains_key(&408_065));
+    }
 }
 
 fn order_detail_screen(order: Order) -> String {

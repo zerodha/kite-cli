@@ -6,7 +6,7 @@ pub(in crate::tui::app) use mutations::Origin;
 pub(in crate::tui::app) use crate::tui::marketwatch::{State, Watch, WatchId};
 
 use super::{App, ToastLevel};
-use crate::tui::marketwatch::{self, Mutation};
+use crate::tui::marketwatch::{self, Follow, Mutation};
 
 impl App {
     pub(in crate::tui::app) fn on_marketwatch(&mut self, event: marketwatch::Event) {
@@ -21,7 +21,7 @@ impl App {
                 self.watch.set_catalog(result);
                 match self.watch.reselect(self.watch_pane.watch()) {
                     marketwatch::Reselect::Keep => {}
-                    marketwatch::Reselect::Open(watch) => self.switch_watch(watch),
+                    marketwatch::Reselect::Open(watch) => self.open_watch(watch, None),
                     marketwatch::Reselect::Nothing => self.watch_pane.close(),
                 }
                 self.reconcile_watch();
@@ -43,9 +43,12 @@ impl App {
                 }
 
                 if self.watch_pane.watch() == Some(&watch)
-                    && self.watch_pane.follow_confirmed(&self.watch)
+                    && let Some(follow) = self.watch_pane.follow_confirmed(&self.watch)
                 {
                     self.trading_chart.set_cursor(None);
+                    if matches!(follow, Follow::Listing { .. }) {
+                        self.link_trading_chart();
+                    }
                 }
                 self.reconcile_watch();
                 self.sync_subscriptions();
@@ -102,7 +105,7 @@ impl App {
                     self.send_mutation(queued, Origin::Queued);
                 }
                 if let Some(id) = created {
-                    self.switch_watch(id);
+                    self.switch_watch(id, None);
                 }
                 if mutation.changes_catalog() {
                     self.reload_catalog();
@@ -125,6 +128,7 @@ mod marketwatch_tests {
     };
     use crate::tui::notes::Pad;
     use crate::tui::palette::WatchlistCmd;
+    use crate::tui::pane_state::ChartBinding;
     use crate::tui::settings::Settings;
     use crate::tui::ticket::PendingAction;
     use crate::tui::workspace::{PaneId, Preset};
@@ -902,6 +906,37 @@ mod marketwatch_tests {
         items.assert();
         assert_eq!(app.watch_items()[0].tradingsymbol, "WIPRO");
         assert_eq!(app.watch_view().position(), 1);
+    }
+
+    #[tokio::test]
+    async fn only_a_watchlist_the_user_picks_takes_the_chart_back() {
+        let server = MockServer::start();
+        let (mut app, mut events_rx) = loaded(&server);
+        app.set_workspace(Preset::Trading);
+        let searched = ChartBinding::Instrument(779_521);
+        let followed = ChartBinding::SelectionOf(PaneId::TradingWatch);
+
+        // The open list is gone from the account, so another one opens.
+        app.trading_chart.bind(searched);
+        let left = json!([
+            {"name": "Others", "items": [{"id": "W2", "name": "Swing", "is_static": false}]}
+        ]);
+        let event = catalog_event(&mut app, Ok(catalog(left)));
+        app.on_data(event);
+        assert_eq!(app.watch_pane.watch(), Some(&WatchId::from("W2")));
+        assert_eq!(app.trading_chart.binding(), searched);
+
+        let event = catalog_event(&mut app, Ok(catalog(catalog_body())));
+        app.on_data(event);
+        app.focus_pane_for_test(PaneId::TradingWatch);
+        app.on_key(KeyEvent::new(KeyCode::Char(']'), KeyModifiers::NONE));
+        assert_eq!(app.watch_pane.watch(), Some(&WatchId::from("W1")));
+        assert_eq!(app.trading_chart.binding(), followed);
+
+        app.trading_chart.bind(searched);
+        app.exec_watchlist(WatchlistCmd::Switch("Swing".into()));
+        assert_eq!(app.trading_chart.binding(), followed);
+        events_rx.close();
     }
 
     #[tokio::test]

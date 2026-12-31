@@ -60,8 +60,14 @@ impl App {
         }
     }
 
-    pub(in crate::tui::app) fn switch_watch(&mut self, watch: marketwatch::WatchId) {
-        self.open_watch(watch, None);
+    /// Opens the watchlist the user picked and reads it now, or at `read_due`.
+    pub(in crate::tui::app) fn switch_watch(
+        &mut self,
+        watch: marketwatch::WatchId,
+        read_due: Option<Instant>,
+    ) {
+        self.link_trading_chart();
+        self.open_watch(watch, read_due);
     }
 
     /// Opens a watchlist and reads it now, or at `read_due`.

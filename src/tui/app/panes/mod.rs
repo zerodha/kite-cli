@@ -275,11 +275,11 @@ impl App {
     }
 
     fn after_selection_change(&mut self, pane: PaneId, changed: bool) {
-        if changed && pane == PaneId::TradingWatch {
-            self.trading_chart
-                .bind(pane_state::ChartBinding::SelectionOf(pane));
-        }
-        if changed && self.links_read(pane) {
+        // A row picked again counts too: the chart may show another instrument.
+        let linked = pane == PaneId::TradingWatch
+            && self.watch_pane.selected(&self.watch).is_some()
+            && self.link_trading_chart();
+        if (changed || linked) && self.links_read(pane) {
             self.sync_subscriptions();
             return;
         }

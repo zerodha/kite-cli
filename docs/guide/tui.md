@@ -205,7 +205,7 @@ The default workspace at session start. It is strictly read-only.
 - **CDSL authorisation and alerts:** On the Holdings pane, `a` opens the CDSL TPIN/OTP authorisation flow (for accounts requiring sell consent), `B` opens the price-alert form for the selected holding, and `A` jumps to the Alerts workspace pane.
 - **Sort and chart:** Press `S` to cycle the sort order. Press `c` to toggle an inline candlestick chart.
 
-**MF** displays your mutual fund holdings: fund name, units, average NAV, current NAV, invested amount, current value, P&L, net return `%`, and day change `%`. This pane is read-only and refreshes alongside equity holdings (every 30 seconds by default). Press `S` to cycle the sort order (`name`, `value`, `P&L`, `day change`). To view mutual fund orders, SIPs, or fund factsheets, use the [`kite mf`](mutual-funds.md) CLI commands.
+**MF** displays your mutual fund holdings: fund name, units (pledged units included), average NAV, current NAV, invested amount, current value, P&L, net return `%`, and day change `%`. This pane is read-only and refreshes alongside equity holdings (every 30 seconds by default). Press `S` to cycle the sort order (`name`, `value`, `P&L`, `day change`). To view mutual fund orders, SIPs, or fund factsheets, use the [`kite mf`](mutual-funds.md) CLI commands.
 
 **Funds** displays the equity and commodity margin tables side by side. A dash is a figure that Kite did not send. If a refresh fails, the title says `old` and gives the time of the figures below it. Pressing `F` from anywhere in the TUI opens the same breakdown in a modal.
 

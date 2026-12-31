@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The MF pane of the TUI counts pledged units. It showed only the units that were not pledged, so the quantity, invested amount, value and P&L of a pledged fund, and the totals, were too low.
 - `kite doctor` says where your own API key is set: `KITE_API_KEY` or `config.json`. It said only `set`, so a key left there for another app went unnoticed. `--json` has it as `auth.api_key_source`.
 
 ## [0.3.4] - 2026-12-30

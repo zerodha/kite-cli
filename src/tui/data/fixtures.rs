@@ -163,6 +163,34 @@ async fn alert_history_fixture_reaches_the_history_pane() {
 }
 
 #[tokio::test]
+async fn pledged_fund_units_count_in_the_quantity_and_the_totals() {
+    let server = MockServer::start_async().await;
+    let fund = |quantity: f64, pledged: f64| {
+        serde_json::json!({
+            "tradingsymbol": "FUND", "folio": "1", "average_price": 80.0, "last_price": 100.0,
+            "close_price": 98.0, "pnl": 0, "day_change": 2.0, "day_change_percentage": 2.04,
+            "quantity": quantity, "collateral_quantity": pledged,
+        })
+    };
+    let mock = reply(
+        &server,
+        GET,
+        "/portfolio/holdings/mf",
+        serde_json::json!([fund(0.5, 40.0), fund(0.0, 10.0), fund(5.0, 0.0)]),
+    )
+    .await;
+    let holdings = fetch_mf_holdings(&connect_client(&server)).await.unwrap();
+    let quantities: Vec<f64> = holdings.iter().map(|fund| fund.quantity).collect();
+    assert_eq!(quantities, [40.5, 10.0, 5.0]);
+    let totals = mf_totals(&holdings);
+    assert_eq!(totals.invested.to_bits(), 4_440.0_f64.to_bits());
+    assert_eq!(totals.current.to_bits(), 5_550.0_f64.to_bits());
+    assert_eq!(totals.pnl.to_bits(), 1_110.0_f64.to_bits());
+    assert_eq!(totals.day_pnl.to_bits(), 111.0_f64.to_bits());
+    mock.assert_calls_async(1).await;
+}
+
+#[tokio::test]
 async fn mf_fixture_reaches_the_mf_pane_without_day_nav_fields() {
     let server = MockServer::start_async().await;
     let mock = reply(

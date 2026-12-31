@@ -49,7 +49,12 @@ pub async fn handle(rt: &Runtime, command: MarketCommands) -> Result<Output> {
         }
         MarketCommands::Resolve(args) => {
             let store = super::instrument_list(rt).await?;
-            let matches = store.resolve(&args.symbol, args.exchange.as_deref(), args.limit);
+            let exchange = args.exchange.as_deref();
+            let matches = if args.exact {
+                store.resolve_exact(&args.symbol, exchange, args.limit)
+            } else {
+                store.resolve(&args.symbol, exchange, args.limit)
+            };
             Ok(Output::check(
                 !matches.is_empty(),
                 json!({
@@ -159,6 +164,7 @@ fn instrument_records(value: &serde_json::Value, doc: &mut render::Doc) {
             "strike",
             "tick_size",
             "lot_size",
+            "freeze_quantity",
         ],
         doc,
     );

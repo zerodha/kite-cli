@@ -305,12 +305,34 @@ impl InstrumentStore {
             .collect()
     }
 
+    /// Instruments with `symbol` anywhere in their trading symbol, best match first.
     #[must_use]
     pub fn resolve(&self, symbol: &str, exchange: Option<&str>, limit: usize) -> Vec<&Instrument> {
+        self.resolve_by(symbol, exchange, limit, |key, needle| key.contains(needle))
+    }
+
+    /// As [`Self::resolve`], but only instruments whose whole trading symbol is `symbol`.
+    #[must_use]
+    pub fn resolve_exact(
+        &self,
+        symbol: &str,
+        exchange: Option<&str>,
+        limit: usize,
+    ) -> Vec<&Instrument> {
+        self.resolve_by(symbol, exchange, limit, |key, needle| key == needle)
+    }
+
+    fn resolve_by(
+        &self,
+        symbol: &str,
+        exchange: Option<&str>,
+        limit: usize,
+        matches: impl Fn(&str, &str) -> bool,
+    ) -> Vec<&Instrument> {
         let exchange = exchange.map(str::trim);
         self.ranked_matches(symbol, limit, |row, needle| {
             exchange.is_none_or(|ex| self.table.text(Col::Exchange, row).eq_ignore_ascii_case(ex))
-                && self.table.text(Col::SymbolKey, row).contains(needle)
+                && matches(self.table.text(Col::SymbolKey, row), needle)
         })
     }
 }
@@ -594,6 +616,30 @@ mod tests {
             store.resolve("nse:infy", Some("NSE"), 1)[0].instrument_token,
             408_065
         );
+    }
+
+    #[test]
+    fn resolve_exact_leaves_out_symbols_that_only_contain_the_query() {
+        let store = InstrumentStore::new(vec![
+            inst(1, "NFO", "BANKNIFTY26DECFUT", "BANKNIFTY"),
+            inst(2, "NFO", "NIFTY26DECFUT", "NIFTY"),
+            inst(3, "BSE", "INFY", "INFOSYS"),
+            inst(4, "NSE", "INFY", "INFOSYS"),
+            inst(5, "NSE", "NIFTY 50", "NIFTY 50"),
+        ]);
+        let tokens = |symbol, exchange| -> Vec<u32> {
+            store
+                .resolve_exact(symbol, exchange, 0)
+                .iter()
+                .map(|found| found.instrument_token)
+                .collect()
+        };
+        assert_eq!(store.resolve("NFO:NIFTY26DECFUT", None, 0).len(), 2);
+        assert_eq!(tokens("NFO:NIFTY26DECFUT", None), [2]);
+        assert_eq!(tokens("infy", None), [4, 3], "every exchange, NSE first");
+        assert_eq!(tokens("infy", Some("BSE")), [3]);
+        assert_eq!(tokens("nse:nifty 50", None), [5]);
+        assert_eq!(tokens("NIFTY", None), [0; 0]);
     }
 
     /// Callers that already hold an exact symbol (the alerts API names

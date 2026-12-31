@@ -747,6 +747,7 @@ fn records_with_precision(value: &Value, columns: &[&str], doc: &mut Doc, mutual
                     "instrument_type" => "TYPE".into(),
                     "transaction_type" => "SIDE".into(),
                     "lot_size" => "LOT".into(),
+                    "freeze_quantity" => "FREEZE".into(),
                     "tick_size" => "TICK".into(),
                     _ => key.replace('_', " ").to_uppercase(),
                 };
@@ -778,7 +779,11 @@ fn records_with_precision(value: &Value, columns: &[&str], doc: &mut Doc, mutual
                             .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
                             .map_or_else(|| "–".into(), |number| fixed_decimal(number, 3, trim))
                     }
-                    "quantity" | "completed_instalments" | "lot_size" => qty_field(row, key),
+                    // The list has 0 for an instrument without a freeze quantity.
+                    "freeze_quantity" if row[*key].as_i64() == Some(0) => "–".into(),
+                    "quantity" | "completed_instalments" | "lot_size" | "freeze_quantity" => {
+                        qty_field(row, key)
+                    }
                     _ if money(key) => price_field(row, key),
                     _ => field(row, key),
                 })

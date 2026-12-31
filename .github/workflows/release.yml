@@ -4,6 +4,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign the Windows preview, to test signing without a release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -110,8 +115,45 @@ jobs:
             dist/release-notes.md
           if-no-files-found: error
 
-  verify-windows-install:
+  # A job of its own, so that the build and its dependencies never see the signing secrets.
+  sign-windows:
+    if: github.event_name == 'push' || inputs.sign
     needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Holds the secrets, and waits for a maintainer to approve the run.
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: kite-x86_64-pc-windows-msvc
+          path: dist
+      - name: Install pinned CodeSignTool
+        run: scripts/install-codesigntool.sh "$RUNNER_TEMP/codesigntool"
+      - name: Sign kite.exe
+        env:
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_CREDENTIAL_ID: ${{ secrets.ESIGNER_CREDENTIAL_ID }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: python3 scripts/release.py sign-windows "$RUNNER_TEMP/codesigntool"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: kite-x86_64-pc-windows-msvc
+          path: dist
+          if-no-files-found: error
+          overwrite: true
+
+  verify-windows-install:
+    needs: [build, sign-windows]
+    # A preview may skip signing. A release never does.
+    if: |
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.sign-windows.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && needs.sign-windows.result == 'skipped'))
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -123,6 +165,8 @@ jobs:
           path: ${{ runner.temp }}\kite-windows
       - name: Install the downloaded Windows archive without admin access
         shell: pwsh
+        env:
+          SIGNED: ${{ needs.sign-windows.result == 'success' }}
         run: |
           $artifact = Join-Path $env:RUNNER_TEMP 'kite-windows'
           $archive = Get-ChildItem -LiteralPath $artifact -Filter 'kite-*-x86_64-pc-windows-msvc.zip' | Select-Object -First 1
@@ -137,13 +181,21 @@ jobs:
           if (-not (Test-Path -LiteralPath $installed)) { throw 'Installer did not create kite.exe.' }
           $versionOutput = & $installed --version
           if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch [regex]::Escape($version)) { throw 'Installed Windows binary failed its version check.' }
+          if ($env:SIGNED -eq 'true') {
+            $signature = Get-AuthenticodeSignature -LiteralPath $installed
+            $signature | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate | Out-String | Write-Output
+            if ($signature.Status -ne 'Valid') { throw "The signature of kite.exe is $($signature.Status)." }
+            $publisher = $signature.SignerCertificate.GetNameInfo('SimpleName', $false)
+            if ($publisher -cne 'Zerodha Broking Limited') { throw "kite.exe is signed by $publisher." }
+            if (-not $signature.TimeStamperCertificate) { throw 'The signature has no timestamp, so it would expire with the certificate.' }
+          }
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
           if (-not ($userPath | Where-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') -ieq $installDir.TrimEnd('\') })) { throw 'Installer did not add its user-writable directory to PATH.' }
           Write-Output "Verified Windows installation: $versionOutput"
 
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, verify-windows-install]
+    needs: [build, sign-windows, verify-windows-install]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

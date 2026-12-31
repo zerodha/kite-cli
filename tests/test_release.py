@@ -6,18 +6,34 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
 import tomllib
 import unittest
 from unittest.mock import patch
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("release", ROOT / "scripts/release.py")
 assert SPEC is not None and SPEC.loader is not None
 release = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(release)
+
+
+def windows_binary(signed: bool = False) -> bytes:
+    """The headers of a 64-bit Windows binary, with or without a signature entry."""
+    header, optional = 0x40, 0x40 + 24
+    binary = bytearray(optional + 240)
+    binary[:2] = b"MZ"
+    struct.pack_into("<I", binary, 0x3C, header)
+    binary[header:header + 4] = b"PE\0\0"
+    struct.pack_into("<H", binary, optional, 0x20B)
+    if signed:
+        struct.pack_into("<II", binary, optional + 112 + 4 * 8, len(binary), 8)
+        binary += b"signature"[:8]
+    return bytes(binary)
 
 
 class ReleaseTests(unittest.TestCase):
@@ -60,7 +76,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn("if: github.event_name == 'workflow_dispatch'", install_job)
         self.assertIn("name: kite-x86_64-pc-windows-msvc", install_job)
         self.assertIn("Cargo.toml", install_job)
-        self.assertIn("needs: [build, verify-windows-install]", publish_job)
+        self.assertIn("needs: [build, sign-windows, verify-windows-install]", publish_job)
 
     def test_preview_tag_is_local_and_uses_package_version(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -172,6 +188,75 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "OWNER/REPO"):
                 release.publish_config("https://example/kite", output)
             self.assertFalse(output.exists())
+
+    def sign_windows(self, tool_script: str, binary: bytes | None = None) -> tuple[bytes, bytes, str]:
+        """Runs the signing step with a stand-in for CodeSignTool, and returns the archive's files."""
+        binary = windows_binary() if binary is None else binary
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("dist", "tool/jar", "bin"):
+                (root / name).mkdir(parents=True)
+            (root / "tool/jar/code_sign_tool-1.jar").touch()
+            java = root / "bin/java"
+            java.write_text(f"#!{sys.executable}\n{tool_script}")
+            java.chmod(0o755)
+            archive = root / f"dist/kite-0.1.0-{release.WINDOWS_TARGET}.zip"
+            with zipfile.ZipFile(archive, "w") as contents:
+                contents.writestr("README.md", "read me")
+                contents.writestr("kite.exe", binary)
+            secrets = {name: f"value of {name}" for name in release.SIGNING_SECRETS}
+            path = f"{root / 'bin'}{os.pathsep}{os.environ['PATH']}"
+            with (
+                patch.object(release, "ROOT", root),
+                patch.dict(os.environ, {**secrets, "PATH": path}),
+            ):
+                try:
+                    release.sign_windows(root / "tool")
+                    error = ""
+                except ValueError as raised:
+                    error = str(raised)
+            with zipfile.ZipFile(archive) as contents:
+                return contents.read("kite.exe"), contents.read("README.md"), error
+
+    @unittest.skipIf(os.name == "nt", "the signing job runs on Linux")
+    def test_signing_replaces_only_kite_exe(self) -> None:
+        signed = windows_binary(signed=True)
+        binary, readme, error = self.sign_windows(
+            "import sys; from pathlib import Path\n"
+            "options = dict(arg[1:].split('=', 1) for arg in sys.argv[4:])\n"
+            "assert options['password'] == 'value of ESIGNER_PASSWORD'\n"
+            f"(Path(options['output_dir_path']) / 'kite.exe').write_bytes({signed!r})\n"
+        )
+        self.assertEqual((binary, readme, error), (signed, b"read me", ""))
+
+    @unittest.skipIf(os.name == "nt", "the signing job runs on Linux")
+    def test_signing_fails_when_the_tool_only_says_it_worked(self) -> None:
+        copy = (
+            "import shutil, sys\n"
+            "options = dict(arg[1:].split('=', 1) for arg in sys.argv[4:])\n"
+            "shutil.copy(options['input_file_path'], options['output_dir_path'])\n"
+        )
+        for script in ("print('Error: invalid otp')", copy, "raise SystemExit(1)"):
+            with self.subTest(script):
+                binary, _, error = self.sign_windows(script)
+                self.assertEqual(binary, windows_binary())
+                self.assertIn("did not sign kite.exe", error)
+                self.assertNotIn("value of", error)
+
+    @unittest.skipIf(os.name == "nt", "the signing job runs on Linux")
+    def test_signing_refuses_a_signed_or_foreign_binary(self) -> None:
+        for binary, message in ((windows_binary(signed=True), "already signed"), (b"MZ", "64-bit")):
+            self.assertIn(message, self.sign_windows("", binary)[2])
+
+    def test_only_the_signing_job_sees_the_signing_secrets(self) -> None:
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        before, job = workflow.split("\n  sign-windows:", 1)
+        job, after = job.split("\n  verify-windows-install:", 1)
+        self.assertIn("environment: release-signing", job)
+        for name in release.SIGNING_SECRETS:
+            self.assertIn("${{ secrets." + name + " }}", job)
+        self.assertNotIn("ESIGNER", before + after)
+        self.assertNotIn("cargo", job)
 
     def test_split_manifest_paths_work_on_the_linux_publisher(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -60,7 +60,7 @@ Sessions expire every day. A failed `doctor` usually means the user must run `ki
 | Order margin and charges | `kite --json margins orders ...`, `kite --json margins charges ...` (see `--help`) |
 | Any other GET endpoint | `kite --json request get /path -q key=value` |
 
-Instruments are written `EXCHANGE:TRADINGSYMBOL` (`NSE:INFY`, `NFO:NIFTY26OCT25000CE`, `NSE:NIFTY 50`). Historical candles need the numeric `instrument_token`: get it from `market resolve --exact` (`.matches[0].instrument_token`). Without `--exact`, the first match can be another instrument whose symbol contains yours. Intervals: `minute`, `3minute`, `5minute`, `10minute`, `15minute`, `30minute`, `60minute`, `day`.
+Instruments are written `EXCHANGE:TRADINGSYMBOL` (`NSE:INFY`, `NFO:NIFTY26OCT25000CE`, `NSE:NIFTY 50`). Historical candles need the numeric `instrument_token`: get it from `market resolve --exact` (`.matches[0].instrument_token`). Version 0.3.5 needs `--exact`, or the first match can be another instrument whose symbol contains yours. Later versions always match the whole symbol. Intervals: `minute`, `3minute`, `5minute`, `10minute`, `15minute`, `30minute`, `60minute`, `day`.
 
 Examples:
 

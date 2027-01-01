@@ -323,9 +323,9 @@ pub enum MarketCommands {
         #[command(subcommand)]
         command: MarketCacheCommands,
     },
-    /// Search the instrument master by symbol or name.
+    /// Find instruments by part of a symbol or name.
     Search(InstrumentSearchArgs),
-    /// Resolve a symbol into stable instrument metadata/token(s).
+    /// Look up the token and details of an instrument by its whole symbol.
     Resolve(InstrumentResolveArgs),
     /// Full market quotes; limit: 500 instruments.
     #[command(alias = "full")]
@@ -818,13 +818,13 @@ pub struct InstrumentSearchArgs {
 
 #[derive(Args, Debug)]
 pub struct InstrumentResolveArgs {
-    /// Symbol (`INFY`) or exchange-qualified symbol (`NSE:INFY`).
+    /// Whole symbol (`INFY`) or exchange-qualified symbol (`NSE:INFY`).
     pub symbol: String,
     /// Only match instruments on this exchange.
     #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(EXCHANGES).map(|value| value.to_ascii_uppercase()), ignore_case = true)]
     pub exchange: Option<String>,
-    /// Only match the whole symbol. Without it, `NIFTY26DECFUT` also finds `BANKNIFTY26DECFUT`.
-    #[arg(long)]
+    /// Has no effect. 0.3.5 needed it to match only the whole symbol, so scripts may pass it.
+    #[arg(long, hide = true)]
     pub exact: bool,
     /// Maximum matches to return. Use 0 for all.
     #[arg(long, default_value_t = 20)]

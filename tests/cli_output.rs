@@ -3449,7 +3449,7 @@ fn resolving_a_symbol_on_a_conflicting_exchange_returns_no_matches() {
 }
 
 #[test]
-fn exact_resolve_finds_one_contract_and_the_table_shows_its_freeze_quantity() {
+fn resolve_finds_one_contract_and_the_table_shows_its_freeze_quantity() {
     let setup = Setup::new();
     let directory = setup.cache_path().parent().unwrap().to_path_buf();
     fs::create_dir_all(&directory).unwrap();
@@ -3470,17 +3470,24 @@ fn exact_resolve_finds_one_contract_and_the_table_shows_its_freeze_quantity() {
         (
             result.status.code(),
             String::from_utf8(result.stdout).unwrap(),
+            String::from_utf8(result.stderr).unwrap(),
         )
     };
     let nifty =
         "NFO   NIFTY99DECFUT  NIFTY      1  FUT   NFO-FUT  2099-12-29    0.00  0.10   65   1,801";
-    let (code, all) = resolve("NFO:NIFTY99DECFUT", false);
-    assert_eq!((code, all.lines().count()), (Some(0), 3), "{all}");
-    assert!(all.lines().nth(2).unwrap().ends_with("65       –"), "{all}");
-    let (code, exact) = resolve("NFO:NIFTY99DECFUT", true);
-    assert_eq!(code, Some(0));
-    assert_eq!(exact.lines().skip(1).collect::<Vec<_>>(), [nifty]);
-    assert_eq!(resolve("NFO:NIFTY99DEC", true), (Some(1), String::new()));
+    for exact in [false, true] {
+        let (code, table, _) = resolve("NFO:NIFTY99DECFUT", exact);
+        assert_eq!(code, Some(0));
+        assert_eq!(table.lines().skip(1).collect::<Vec<_>>(), [nifty]);
+        let hint =
+            "No results.\nhint: give the whole symbol, or find it with `kite market search`\n";
+        assert_eq!(
+            resolve("NFO:NIFTY99DEC", exact),
+            (Some(1), String::new(), hint.to_string())
+        );
+    }
+    let (_, table, _) = resolve("BANKNIFTY99DECFUT", false);
+    assert!(table.trim_end().ends_with("65       –"), "{table}");
 }
 
 #[test]

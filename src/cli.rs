@@ -447,7 +447,7 @@ pub enum AlertsCommands {
     },
 }
 
-#[derive(Args, Debug)]
+#[derive(Args, Debug, Default)]
 pub struct AlertWriteArgs {
     /// Alert name.
     #[arg(long)]
@@ -612,7 +612,7 @@ pub enum RequestCommands {
     Delete(RawDeleteArgs),
 }
 
-#[derive(Args, Debug, Clone)]
+#[derive(Args, Debug, Clone, Default)]
 pub struct ConfirmArgs {
     /// Show the request without sending it.
     #[arg(long)]

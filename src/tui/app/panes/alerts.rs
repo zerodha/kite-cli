@@ -157,6 +157,10 @@ impl App {
 
     /// Enabling an ATO alert arms live orders, so it shows them first.
     fn open_ato_enable_confirm(&mut self, alert: &data::Alert) {
+        if let Err(reason) = self.saved_condition_waits(alert) {
+            self.toast(ToastLevel::Error, reason);
+            return;
+        }
         match ato_enable_confirm(alert) {
             Ok(confirm) => self.modals.push(Modal::Confirm(Box::new(confirm))),
             Err(reason) => self.toast(ToastLevel::Error, reason),
@@ -180,7 +184,13 @@ impl App {
             return false;
         };
         if ato_enable_confirm(&alert).is_ok_and(|confirm| confirm.lines == shown) {
-            return true;
+            return match self.saved_condition_waits(&alert) {
+                Ok(()) => true,
+                Err(reason) => {
+                    self.toast(ToastLevel::Error, reason);
+                    false
+                }
+            };
         }
         self.toast(
             ToastLevel::Error,
@@ -416,6 +426,49 @@ mod tests {
         app.on_key(char_key('y'));
         assert!(app.alert_writes.contains(&alert.uuid));
         assert!(app.modals.is_empty());
+    }
+
+    /// The condition is GOLDBEES >= 110.
+    #[tokio::test]
+    async fn an_ato_alert_that_would_fire_at_once_is_not_enabled() {
+        use super::super::super::test_support::{ltp_tick, master_inst};
+        use kiteconnect::ticker::TickerEvent;
+        let mut app = test_app();
+        app.instruments = Some(std::sync::Arc::new(
+            crate::tui::instruments::InstrumentStore::new(vec![master_inst(
+                "NSE", "NSE", "GOLDBEES", 7,
+            )]),
+        ));
+        app.set_pane(PaneId::OrdersAlerts);
+        let mut alert = ato_alert();
+        alert.status = AlertStatus::Disabled;
+        app.set_alerts(vec![alert.clone()]);
+        let price = |app: &mut App, price| {
+            app.ticks.insert(7, ltp_tick(7, price));
+        };
+        let refused = |app: &App| {
+            let text = &app.toasts().back().expect("a message").text;
+            assert!(text.contains("already true"), "{text}");
+            assert!(app.alert_writes.is_empty(), "sent");
+            assert!(app.modals.is_empty());
+        };
+
+        price(&mut app, 110.0);
+        app.on_key(char_key('r'));
+        refused(&app);
+
+        price(&mut app, 109.0);
+        app.on_key(char_key('r'));
+        render(&app, W, H);
+        price(&mut app, 111.0);
+        app.on_key(char_key('y'));
+        refused(&app);
+
+        price(&mut app, 109.0);
+        app.on_key(char_key('r'));
+        render(&app, W, H);
+        app.on_key(char_key('y'));
+        assert!(app.alert_writes.contains(&alert.uuid));
     }
 
     #[test]

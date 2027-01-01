@@ -321,6 +321,47 @@ impl App {
         })));
     }
 
+    fn alert_token(&self, alert: &Alert) -> Option<u32> {
+        self.instruments
+            .as_ref()?
+            .by_exact_symbol(&alert.lhs_tradingsymbol)
+            .into_iter()
+            .find(|inst| {
+                alerts::lhs_matches(
+                    &alert.lhs_exchange,
+                    &alert.lhs_tradingsymbol,
+                    &inst.exchange,
+                    &inst.segment,
+                    &inst.tradingsymbol,
+                )
+            })
+            .map(|inst| inst.instrument_token)
+    }
+
+    /// Refuses a saved condition that is true at the live price, as the alert
+    /// form does. Without a live price there is nothing to check.
+    pub(in crate::tui::app) fn saved_condition_waits(&self, alert: &Alert) -> Result<(), String> {
+        let Some((attribute, operator)) =
+            Attribute::from_wire(&alert.lhs_attribute).zip(Operator::from_wire(&alert.operator))
+        else {
+            return Ok(());
+        };
+        let current = self
+            .alert_token(alert)
+            .and_then(|token| self.tick(token))
+            .and_then(|tick| attribute.current_value(tick));
+        if current.is_none() || alert.rhs_type != AlertRhsType::Constant.to_string() {
+            return Ok(());
+        }
+        alerts::validate_level(
+            attribute,
+            operator,
+            alert.rhs_constant,
+            current,
+            &alert.lhs_exchange,
+        )
+    }
+
     pub(in crate::tui::app) fn open_alert_edit(&mut self, alert: &Alert) {
         if self.alert_is_changing(alert) {
             return;
@@ -354,25 +395,7 @@ impl App {
             return;
         };
 
-        let token = self
-            .instruments
-            .as_ref()
-            .and_then(|store| {
-                store
-                    .by_exact_symbol(&alert.lhs_tradingsymbol)
-                    .into_iter()
-                    .find(|inst| {
-                        alerts::lhs_matches(
-                            &alert.lhs_exchange,
-                            &alert.lhs_tradingsymbol,
-                            &inst.exchange,
-                            &inst.segment,
-                            &inst.tradingsymbol,
-                        )
-                    })
-                    .map(|inst| inst.instrument_token)
-            })
-            .unwrap_or(0);
+        let token = self.alert_token(alert).unwrap_or(0);
         let tick_size = self.alert_tick_size(token);
         self.modals.push(Modal::Alert(Box::new(AlertFormState {
             exchange: alert.lhs_exchange.clone(),

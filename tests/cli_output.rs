@@ -1799,15 +1799,19 @@ fn cache_alert_instruments(setup: &Setup) {
     let cache_path = setup.cache_path();
     let directory = cache_path.parent().unwrap();
     fs::create_dir_all(directory).unwrap();
-    let records: Vec<_> = [(256_265, "NIFTY 50", "INDICES"), (408_065, "INFY", "NSE")]
-        .into_iter()
-        .map(|(token, symbol, segment)| {
-            json!({
-                "instrument_token":token,"tradingsymbol":symbol,"name":symbol,"exchange":"NSE",
-                "tick_size":0.05,"lot_size":1,"instrument_type":"EQ","segment":segment
-            })
+    let records: Vec<_> = [
+        (256_265, "NIFTY 50", "INDICES"),
+        (408_065, "INFY", "NSE"),
+        (3_693_569, "GOLDBEES", "NSE"),
+    ]
+    .into_iter()
+    .map(|(token, symbol, segment)| {
+        json!({
+            "instrument_token":token,"tradingsymbol":symbol,"name":symbol,"exchange":"NSE",
+            "tick_size":0.05,"lot_size":1,"instrument_type":"EQ","segment":segment
         })
-        .collect();
+    })
+    .collect();
     fs::write(
         directory.join("instruments.json"),
         serde_json::to_vec(&records).unwrap(),
@@ -2014,6 +2018,8 @@ fn enabling_an_ato_alert_shows_the_orders_it_arms() {
         .remove("quantity");
     for (alert, complete) in [(ato, true), (&no_basket, false), (&no_quantity, false)] {
         let setup = Setup::new();
+        cache_alert_instruments(&setup);
+        mock_alert_quote(&setup, 75.0);
         setup.server.mock(|when, then| {
             when.method(GET).path(&path);
             then.status(200)
@@ -2073,13 +2079,13 @@ const ATO_CREATE: [&str; 12] = [
     INFY_ORDER,
 ];
 
-/// Kite's quote for INFY at `price`, and for NIFTY 50.
+/// Kite's quote for INFY, NIFTY 50 and GOLDBEES at `price`.
 fn mock_alert_quote(setup: &Setup, price: f64) -> httpmock::Mock<'_> {
     let quotes: Value = serde_json::from_str(&fixture("quote.json")).unwrap();
     let mut quote = quotes["data"]["NSE:INFY"].clone();
     assert!(quote.is_object());
     quote["last_price"] = json!(price);
-    let data = json!({"NSE:INFY": quote, "NSE:NIFTY 50": quote});
+    let data = json!({"NSE:INFY": quote, "NSE:NIFTY 50": quote, "NSE:GOLDBEES": quote});
     setup.server.mock(|when, then| {
         when.method(GET).path("/quote");
         then.status(200)
@@ -2172,6 +2178,44 @@ fn an_alert_with_orders_shows_them_and_is_sent_only_when_it_would_wait() {
         assert_eq!(error.contains("already true"), !waits, "{error}");
         quote.assert_calls(1);
         write.assert_calls(usize::from(waits));
+    }
+}
+
+#[test]
+fn a_saved_alert_with_orders_is_enabled_only_when_it_would_wait() {
+    let exe = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let args = ["alerts", "enable", ALERT_UUID];
+    // The condition is NIFTY 50 <= 27000.
+    for (price, waits) in [(27_500.0, true), (27_000.0, false)] {
+        let setup = Setup::new();
+        cache_alert_instruments(&setup);
+        let mut alert = stored_ato();
+        alert["status"] = json!("disabled");
+        alert["lhs_exchange"] = json!("INDICES");
+        alert["lhs_tradingsymbol"] = json!("NIFTY 50");
+        alert["rhs_constant"] = json!(27_000);
+        assert_eq!(alert["operator"], "<=");
+        mock_stored_alert(&setup, &alert);
+        let quote = mock_alert_quote(&setup, price);
+        let write = setup.server.mock(|when, then| {
+            when.method(PUT)
+                .path(format!("/alerts/{ALERT_UUID}"))
+                .form_urlencoded_tuple("status", "enabled");
+            then.status(200).body(fixture("alerts_modify.json"));
+        });
+        assert!(dry_run(&setup, &args)["arms"]["orders"][0].is_string());
+        quote.assert_calls(0);
+
+        let sent = setup.run(exe, &[&args[..], &["--confirm"]].concat(), false);
+        let error = setup.normalized(&sent.stderr);
+        assert_eq!(sent.status.success(), waits, "{error}");
+        assert_eq!(error.contains("already true"), !waits, "{error}");
+        quote.assert_calls(1);
+        write.assert_calls(usize::from(waits));
+
+        let disable = ["alerts", "disable", ALERT_UUID, "--confirm"];
+        setup.run(exe, &disable, false);
+        quote.assert_calls(1);
     }
 }
 
@@ -2613,6 +2657,8 @@ fn alerts_modify_treats_an_empty_stored_rhs_attribute_as_missing() {
 #[test]
 fn alerts_status_changes_preserve_ato_type() {
     let setup = Setup::new();
+    cache_alert_instruments(&setup);
+    mock_alert_quote(&setup, 75.0);
     let body: Value = serde_json::from_str(&fixture("alerts_get.json")).unwrap();
     setup.server.mock(|when, then| {
         when.method(GET).path(format!("/alerts/{ALERT_UUID}"));

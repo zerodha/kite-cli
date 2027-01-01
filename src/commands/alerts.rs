@@ -83,9 +83,16 @@ pub async fn handle(rt: &Runtime, command: AlertsCommands) -> Result<Output> {
                 .with_session(|api| api.alert(&uuid).into_future())
                 .await?;
             validate_current(&current)?;
-            // Enabling an ATO alert arms its orders, so the dry run shows them.
+            // Enabling an ATO alert arms its orders, so the dry run shows them, and
+            // a confirmed write is checked like a new alert.
             let review = if enabling && current.alert_type == AlertType::Ato {
-                Some(AtoReview::new(&current).map_err(anyhow::Error::msg)?)
+                let review = AtoReview::new(&current).map_err(anyhow::Error::msg)?;
+                let mut store = None;
+                let unchanged = AlertWriteArgs::default();
+                let mut params = condition(rt, &mut store, &unchanged, Some(&current)).await?;
+                params.status = Some(AlertStatus::Enabled);
+                check_ato_condition(rt, &mut store, &params, confirm.is_dry_run()).await?;
+                Some(review)
             } else {
                 None
             };

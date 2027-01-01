@@ -328,7 +328,7 @@ pub(in crate::tui::app) fn underlying_of(inst: &Instrument) -> (String, Option<S
 mod tests {
     use super::super::super::test_support::{
         H, W, chain_inst, char_key, click, ltp_tick, master_inst, mock_app, position, region_of,
-        render, screen, test_app, text_at,
+        render, row_offset, screen, test_app, text_at,
     };
     use super::super::super::{App, Modal, ui};
     use super::underlying_of;
@@ -437,6 +437,65 @@ mod tests {
         assert_eq!(saved(), Some(false));
         assert!(line_of(&app, "24,000") < line_of(&app, "24,500"));
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn the_rows_stay_put_until_the_selection_reaches_an_edge() {
+        let mut chain = test_chain();
+        let leg = chain.rows[0].clone();
+        chain.rows = (0..100)
+            .map(|i| crate::instruments::OptionRow {
+                strike: 20_000.0 + f64::from(i) * 100.0,
+                ..leg.clone()
+            })
+            .collect();
+        let mut app = test_app();
+        app.set_workspace(Preset::Derivatives);
+        app.set_pane(PaneId::DerivativesChain);
+        let spot = Some(24_012.0);
+        app.derivatives_chain.install(chain, Some(256_265), spot);
+        let rows = |app: &App| {
+            render(app, 160, 45);
+            let region = region_of(app, |action| {
+                matches!(
+                    action,
+                    ui::HitAction::Rows {
+                        list: ui::HitList::Chain { .. },
+                        ..
+                    }
+                )
+            });
+            (region.rect, row_offset(region))
+        };
+        let (area, first) = rows(&app);
+        let (atm, visible) = (40, usize::from(area.height));
+        assert!(visible > 10, "{area:?}");
+        assert_eq!(first, atm - visible / 2, "a new chain opens on the ATM");
+
+        for line in [1, area.height - 2, 3] {
+            click(&mut app, 160, 45, area.x, area.y + line);
+            let clicked = first + usize::from(line);
+            assert_eq!(app.derivatives_chain.display_row(), clicked);
+            assert_eq!(rows(&app).1, first, "a click on line {line}");
+        }
+        for _ in 0..3 {
+            app.on_key(char_key('k'));
+            assert_eq!(rows(&app).1, first, "k within the rows on screen");
+        }
+        app.on_key(char_key('k'));
+        assert_eq!(rows(&app).1, first - 1, "k at the top edge");
+
+        app.on_key(char_key('S'));
+        let (_, reversed) = rows(&app);
+        let row = app.derivatives_chain.display_row();
+        assert_eq!(reversed, row - visible / 2, "S shows the selection");
+
+        let chain = app.derivatives_chain.chain().unwrap().clone();
+        app.derivatives_chain.install(chain, Some(256_265), None);
+        rows(&app);
+        assert!(app.derivatives_chain.recenter(spot));
+        let row = app.derivatives_chain.display_row();
+        assert_eq!(rows(&app).1, row - visible / 2, "the first spot price");
     }
 
     /// The Option Chain workspace with a spot, prices on every leg and candles

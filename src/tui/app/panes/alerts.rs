@@ -432,7 +432,6 @@ mod tests {
     #[tokio::test]
     async fn an_ato_alert_that_would_fire_at_once_is_not_enabled() {
         use super::super::super::test_support::{ltp_tick, master_inst};
-        use kiteconnect::ticker::TickerEvent;
         let mut app = test_app();
         app.instruments = Some(std::sync::Arc::new(
             crate::tui::instruments::InstrumentStore::new(vec![master_inst(

@@ -110,8 +110,8 @@ NSE   BANKETF  MIRAE ASSET NIFTY BANK ETF      4459265  EQ    NSE               
 NSE   BANKPSU  MIRAE ASSET NIFTY PSU BANK ETF  6585601  EQ    NSE                0.00  0.01    1   2,08,176
 ```
 
-- **`kite market resolve <SYMBOL>`** — Accepts `INFY` or `NSE:INFY` (use `--exchange` to disambiguate a bare symbol). It lists every symbol that contains yours, the exact one first, so `NFO:NIFTY26DECFUT` also finds `BANKNIFTY26DECFUT`. Add `--exact` to match only the whole symbol. `FREEZE` is the exchange's freeze quantity. Exits with code `1` and an empty match list if no instrument matches.
-- **`kite market search <QUERY>`** — Matches against `tradingsymbol`, instrument `name`, and known aliases (does not match numeric tokens). Filter by exchange with `--exchange NSE` or by prefixing the query as `NSE:BANK`. Exits with code `0` and prints `No results.` on `stderr` when nothing matches.
+- **`kite market resolve <SYMBOL>`** — Accepts `INFY` or `NSE:INFY` (use `--exchange` to disambiguate a bare symbol). It matches only the whole symbol, in any case, so use it when you know the symbol and `search` when you do not. A bare symbol can match on more than one exchange. `FREEZE` is the exchange's freeze quantity. Exits with code `1` and an empty match list if no instrument matches.
+- **`kite market search <QUERY>`** — Finds instruments by part of a symbol or name, best match first, and allows letters in between: `NIFTY26DECFUT` also finds `BANKNIFTY26DECFUT` and `NIFTYNXT5026DECFUT`. Matches against `tradingsymbol`, instrument `name`, and known aliases (does not match numeric tokens). Filter by exchange with `--exchange NSE` or by prefixing the query as `NSE:BANK`. Exits with code `0` and prints `No results.` on `stderr` when nothing matches.
 - **`kite market instruments`** — Lists cached instruments (`50` rows by default). Pass `--out instruments.json` to export the full instrument master to a file.
 - **Row limits (`--limit`)** — `resolve` and `search` return up to `20` rows by default (`50` for `instruments`). Pass `--limit 0` to return all matching rows without truncation.
 

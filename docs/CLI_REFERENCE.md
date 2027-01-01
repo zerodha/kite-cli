@@ -834,8 +834,8 @@ Usage: kite market [OPTIONS] <COMMAND>
 Commands:
   instruments  Show instruments, or download JSON to --out
   cache        Inspect and manage the local instrument cache
-  search       Search the instrument master by symbol or name
-  resolve      Resolve a symbol into stable instrument metadata/token(s)
+  search       Find instruments by part of a symbol or name
+  resolve      Look up the token and details of an instrument by its whole symbol
   quote        Full market quotes; limit: 500 instruments
   ohlc         OHLC + LTP quotes; limit: 1000 instruments
   ltp          LTP quotes; limit: 1000 instruments
@@ -951,7 +951,7 @@ Global options:
 #### `kite market search`
 
 ```text
-Search the instrument master by symbol or name
+Find instruments by part of a symbol or name
 
 Usage: kite market search [OPTIONS] <QUERY>
 
@@ -971,16 +971,15 @@ Global options:
 #### `kite market resolve`
 
 ```text
-Resolve a symbol into stable instrument metadata/token(s)
+Look up the token and details of an instrument by its whole symbol
 
 Usage: kite market resolve [OPTIONS] <SYMBOL>
 
 Arguments:
-  <SYMBOL>  Symbol (`INFY`) or exchange-qualified symbol (`NSE:INFY`)
+  <SYMBOL>  Whole symbol (`INFY`) or exchange-qualified symbol (`NSE:INFY`)
 
 Options:
       --exchange <EXCHANGE>  Only match instruments on this exchange [possible values: NSE, BSE, NFO, BFO, CDS, BCD, MCX, NCO]
-      --exact                Only match the whole symbol. Without it, `NIFTY26DECFUT` also finds `BANKNIFTY26DECFUT`
       --limit <LIMIT>        Maximum matches to return. Use 0 for all [default: 20]
   -h, --help                 Print help
 

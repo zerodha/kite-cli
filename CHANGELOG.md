@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `kite market resolve` finds only the instrument with the whole symbol you give, as `--exact` did. `NFO:NIFTY26DECFUT` also found the FINNIFTY, BANKNIFTY and MIDCPNIFTY futures. To find instruments by part of a symbol, use `kite market search`. `--exact` is still accepted.
+
 ### Fixed
 
 - The Trading chart of the TUI follows Watch again when you click or pick the row that is already selected, or switch watchlists. After `/` on the chart it kept the searched instrument until the cursor moved to another row, while Depth showed the selected one.

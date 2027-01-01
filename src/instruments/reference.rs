@@ -77,7 +77,7 @@ fn key_rank(tier: u8, needle: &str, keys: &[Option<&str>]) -> Option<MatchRank> 
         .min()
 }
 
-/// Tokens of the matches, in order. `on` and `contains` are what `resolve` adds.
+/// Tokens of the matches, in order. `on` and the whole symbol are what `resolve` adds.
 fn ranked(
     rows: &[(Instrument, Keys)],
     query: &str,
@@ -99,7 +99,7 @@ fn ranked(
                 .as_deref()
                 .is_none_or(|ex| inst.exchange.eq_ignore_ascii_case(ex))
                 && on.is_none_or(|ex| inst.exchange.eq_ignore_ascii_case(ex.trim()))
-                && (!resolve || keys.symbol.contains(&needle))
+                && (!resolve || keys.symbol == needle)
         })
         .filter_map(|(row, (inst, keys))| {
             let rank = keys.rank(&needle, spaced)?;

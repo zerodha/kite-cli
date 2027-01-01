@@ -305,34 +305,13 @@ impl InstrumentStore {
             .collect()
     }
 
-    /// Instruments with `symbol` anywhere in their trading symbol, best match first.
+    /// Instruments whose whole trading symbol is `symbol`, optionally as `EXCHANGE:SYMBOL`.
     #[must_use]
     pub fn resolve(&self, symbol: &str, exchange: Option<&str>, limit: usize) -> Vec<&Instrument> {
-        self.resolve_by(symbol, exchange, limit, |key, needle| key.contains(needle))
-    }
-
-    /// As [`Self::resolve`], but only instruments whose whole trading symbol is `symbol`.
-    #[must_use]
-    pub fn resolve_exact(
-        &self,
-        symbol: &str,
-        exchange: Option<&str>,
-        limit: usize,
-    ) -> Vec<&Instrument> {
-        self.resolve_by(symbol, exchange, limit, |key, needle| key == needle)
-    }
-
-    fn resolve_by(
-        &self,
-        symbol: &str,
-        exchange: Option<&str>,
-        limit: usize,
-        matches: impl Fn(&str, &str) -> bool,
-    ) -> Vec<&Instrument> {
         let exchange = exchange.map(str::trim);
         self.ranked_matches(symbol, limit, |row, needle| {
             exchange.is_none_or(|ex| self.table.text(Col::Exchange, row).eq_ignore_ascii_case(ex))
-                && matches(self.table.text(Col::SymbolKey, row), needle)
+                && self.table.text(Col::SymbolKey, row) == needle
         })
     }
 }
@@ -619,7 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_exact_leaves_out_symbols_that_only_contain_the_query() {
+    fn resolve_leaves_out_symbols_that_only_contain_the_query() {
         let store = InstrumentStore::new(vec![
             inst(1, "NFO", "BANKNIFTY26DECFUT", "BANKNIFTY"),
             inst(2, "NFO", "NIFTY26DECFUT", "NIFTY"),
@@ -629,12 +608,11 @@ mod tests {
         ]);
         let tokens = |symbol, exchange| -> Vec<u32> {
             store
-                .resolve_exact(symbol, exchange, 0)
+                .resolve(symbol, exchange, 0)
                 .iter()
                 .map(|found| found.instrument_token)
                 .collect()
         };
-        assert_eq!(store.resolve("NFO:NIFTY26DECFUT", None, 0).len(), 2);
         assert_eq!(tokens("NFO:NIFTY26DECFUT", None), [2]);
         assert_eq!(tokens("infy", None), [4, 3], "every exchange, NSE first");
         assert_eq!(tokens("infy", Some("BSE")), [3]);
@@ -865,20 +843,6 @@ mod tests {
                 "BANKNIFTY26SEP45000PE",
             ]
         );
-    }
-
-    #[test]
-    fn resolve_applies_the_limit_after_excluding_expiry_aliases() {
-        let store = InstrumentStore::new(vec![
-            opt(1, "NIFTY2690824000CE", "CE", 24000.0, "2099-09-08"),
-            opt(2, "NIFTY26SEP24000CE", "CE", 24000.0, "2099-09-29"),
-        ]);
-        assert_eq!(store.search("sep24000ce", 1)[0].instrument_token, 1);
-        for limit in [0, 1] {
-            let matches = store.resolve("sep24000ce", Some("NFO"), limit);
-            assert_eq!(matches.len(), 1);
-            assert_eq!(matches[0].instrument_token, 2);
-        }
     }
 
     #[test]

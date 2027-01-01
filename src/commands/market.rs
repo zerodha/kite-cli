@@ -50,11 +50,7 @@ pub async fn handle(rt: &Runtime, command: MarketCommands) -> Result<Output> {
         MarketCommands::Resolve(args) => {
             let store = super::instrument_list(rt).await?;
             let exchange = args.exchange.as_deref();
-            let matches = if args.exact {
-                store.resolve_exact(&args.symbol, exchange, args.limit)
-            } else {
-                store.resolve(&args.symbol, exchange, args.limit)
-            };
+            let matches = store.resolve(&args.symbol, exchange, args.limit);
             Ok(Output::check(
                 !matches.is_empty(),
                 json!({
@@ -62,7 +58,12 @@ pub async fn handle(rt: &Runtime, command: MarketCommands) -> Result<Output> {
                     "exchange": args.exchange,
                     "matches": matches,
                 }),
-                instrument_records,
+                |value, doc| {
+                    instrument_records(value, doc);
+                    if value["matches"].as_array().is_some_and(Vec::is_empty) {
+                        doc.hint("give the whole symbol, or find it with `kite market search`");
+                    }
+                },
             ))
         }
         MarketCommands::Quote(args) => quote(rt, QuoteKind::Full, args).await,

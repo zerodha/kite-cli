@@ -10,6 +10,9 @@ use serde_json::{Map, Value, json};
 use std::fs;
 use std::path::Path;
 
+/// The instruments in upper case. Kite finds `nse:infy` too, but answers under
+/// `NSE:INFY`.
+///
 /// # Errors
 /// Returns an error if no instruments are supplied.
 pub fn quote_instruments(args: QuoteArgs) -> Result<Vec<String>> {
@@ -18,7 +21,10 @@ pub fn quote_instruments(args: QuoteArgs) -> Result<Vec<String>> {
     if instruments.is_empty() {
         bail!("at least one instrument is required, for example NSE:INFY");
     }
-    Ok(instruments)
+    Ok(instruments
+        .iter()
+        .map(|instrument| instrument.to_uppercase())
+        .collect())
 }
 
 #[must_use]

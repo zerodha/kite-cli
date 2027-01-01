@@ -61,6 +61,7 @@ pub fn draw_chain_leaf(
         return;
     };
     let input = ChainInput {
+        pane: instance,
         chain: instance.chain(),
         selected: instance.display_row(),
         call_focus: instance.call_focus(),
@@ -224,12 +225,9 @@ fn draw_table(
         .block(ui::focus_border(ui::panel(title), input.focused));
 
     let visible = area.height.saturating_sub(3) as usize; // borders + header row
-    let mut state = TableState::default().with_selected(Some(selected));
-    if visible > 0 && chain.rows.len() > visible {
-        let half = visible / 2;
-        let max_offset = chain.rows.len() - visible;
-        *state.offset_mut() = selected.saturating_sub(half).min(max_offset);
-    }
+    let mut state = TableState::default()
+        .with_selected(Some(selected))
+        .with_offset(input.pane.first_row(visible));
 
     frame.render_stateful_widget(
         table
@@ -238,6 +236,9 @@ fn draw_table(
         area,
         &mut state,
     );
+    if visible > 0 {
+        input.pane.store_first_row(state.offset());
+    }
     record_row_hits(hits, area, &fit, &layout, state.offset());
 }
 

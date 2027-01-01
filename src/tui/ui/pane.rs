@@ -1,7 +1,7 @@
 use crate::tui::app::ChartTarget;
 use crate::tui::instruments::OptionChain;
 use crate::tui::marketwatch::{Watch, WatchItem};
-use crate::tui::pane_state::{ChartId, ChartPane};
+use crate::tui::pane_state::{ChainPane, ChartId, ChartPane};
 use crate::tui::ui;
 use crate::tui::workspace::PaneId;
 use ratatui::layout::Rect;
@@ -99,6 +99,7 @@ pub struct WatchInput<'a> {
 }
 
 pub struct ChainInput<'a> {
+    pub pane: &'a ChainPane,
     pub chain: Option<&'a OptionChain>,
     pub selected: usize,
     pub call_focus: bool,

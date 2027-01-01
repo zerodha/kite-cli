@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The Trading chart of the TUI follows Watch again when you click or pick the row that is already selected, or switch watchlists. After `/` on the chart it kept the searched instrument until the cursor moved to another row, while Depth showed the selected one.
 - `/` on the TUI option chain, and `kite options chain`, take an index by its own name, such as `NIFTY 50` or `NIFTY BANK`. They said it had no options, as its contracts are named `NIFTY` and `BANKNIFTY`.
+- The TUI option chain scrolls only when the selection reaches the top or bottom row, as the other tables do. It put the selected strike back in the middle every time, so the rows moved under the mouse on each click.
 
 ## [0.3.5] - 2026-12-31
 

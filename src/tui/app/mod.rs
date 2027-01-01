@@ -248,6 +248,8 @@ pub struct App {
     pub started_at: Instant,
     pub ticks: HashMap<u32, Tick>,
     stale_ltps: HashSet<u32>,
+    /// Instruments whose last tick had only a price. Their other fields are older.
+    price_only: HashSet<u32>,
     /// The last trade seen of a weekend session, for each exchange.
     weekend_trades: HashMap<String, u64>,
     /// When the ticker was last connected, if it dropped.

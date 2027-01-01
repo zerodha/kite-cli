@@ -165,7 +165,9 @@ fn quantity_value(value: u64) -> f64 {
     value as f64
 }
 
+/// Keep the steps in this order: for `>` and `<`, rounding decides whether a
+/// change that equals the level meets it.
 fn percent_change(last: Option<f64>, base: Option<f64>) -> Option<f64> {
     let (last, base) = (last?, base?);
-    (base != 0.0).then(|| (last - base) / base * 100.0)
+    (base != 0.0).then(|| (last / base - 1.0) * 100.0)
 }

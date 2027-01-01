@@ -92,24 +92,48 @@ pub fn validate_level(
     current_value: Option<f64>,
     exchange: &str,
 ) -> Result<(), String> {
-    if !matches!(
+    let signed = matches!(
         attribute,
         Attribute::DayChange
             | Attribute::DayChangePercent
             | Attribute::IntraDayChange
             | Attribute::IntraDayChangePercent
-    ) && level <= 0.0
-    {
+    );
+    if !signed && attribute.is_price() && level <= 0.0 {
         return Err(format!("{} level must be positive", attribute.label()));
     }
-    match current_value {
-        Some(value) if operator.matches(value, level) => Err(format!(
+    if !signed && level < 0.0 {
+        return Err(format!("{} level cannot be negative", attribute.label()));
+    }
+    current_value.map_or(Ok(()), |value| {
+        refuse_true_condition(attribute, operator, value, level, exchange)
+    })
+}
+
+/// A value within rounding of the level counts as equal to it, as 100 to 100.60
+/// is a change of 0.5999999999999943.
+///
+/// # Errors
+/// Returns an error if `value` already meets the condition.
+pub fn refuse_true_condition(
+    attribute: Attribute,
+    operator: Operator,
+    value: f64,
+    level: f64,
+    exchange: &str,
+) -> Result<(), String> {
+    let or_equal = matches!(
+        operator,
+        Operator::Equal | Operator::GreaterThanOrEqual | Operator::LessThanOrEqual
+    );
+    if operator.matches(value, level) || or_equal && (value - level).abs() < 1e-9 {
+        return Err(format!(
             "condition is already true at current {} ({})",
             attribute.label(),
             value_text(attribute, value, exchange)
-        )),
-        _ => Ok(()),
+        ));
     }
+    Ok(())
 }
 
 /// What an ATO alert places when it triggers, for a check before it is sent.

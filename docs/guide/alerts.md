@@ -94,7 +94,7 @@ kite alerts delete <UUID1> <UUID2> --confirm
 - `enable` and `disable` fetch the stored alert first (requiring a session even for dry runs) and preserve its condition, alert type, and order basket.
 
 > [!WARNING]
-> Enabling an **alert-to-order (ATO)** alert arms its order basket on Kite's servers; when the condition triggers, Kite will submit those orders. The dry run of `enable` shows the condition and every order in the basket (`arms` with `--json`). Always review them before passing `--confirm`. If Kite leaves out the basket, or details of an order in it, `enable` refuses.
+> Enabling an **alert-to-order (ATO)** alert arms its order basket on Kite's servers; when the condition triggers, Kite will submit those orders. The dry run of `enable` shows the condition and every order in the basket (`arms` with `--json`). Always review them before passing `--confirm`. If Kite leaves out the basket, or details of an order in it, `enable` refuses. With `--confirm` it also refuses a condition that is already true or cannot be checked, as `create` does.
 
 See [Orders — Dry run by default](orders.md#dry-run-by-default) for write safety rules and [Scripting](scripting.md) for exit codes and `--json` output.
 

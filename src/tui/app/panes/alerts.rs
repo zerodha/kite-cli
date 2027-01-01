@@ -157,6 +157,10 @@ impl App {
 
     /// Enabling an ATO alert arms live orders, so it shows them first.
     fn open_ato_enable_confirm(&mut self, alert: &data::Alert) {
+        if let Err(reason) = self.saved_condition_waits(alert) {
+            self.toast(ToastLevel::Error, reason);
+            return;
+        }
         match ato_enable_confirm(alert) {
             Ok(confirm) => self.modals.push(Modal::Confirm(Box::new(confirm))),
             Err(reason) => self.toast(ToastLevel::Error, reason),
@@ -180,7 +184,13 @@ impl App {
             return false;
         };
         if ato_enable_confirm(&alert).is_ok_and(|confirm| confirm.lines == shown) {
-            return true;
+            return match self.saved_condition_waits(&alert) {
+                Ok(()) => true,
+                Err(reason) => {
+                    self.toast(ToastLevel::Error, reason);
+                    false
+                }
+            };
         }
         self.toast(
             ToastLevel::Error,
@@ -416,6 +426,87 @@ mod tests {
         app.on_key(char_key('y'));
         assert!(app.alert_writes.contains(&alert.uuid));
         assert!(app.modals.is_empty());
+    }
+
+    /// The condition is GOLDBEES >= 110.
+    #[tokio::test]
+    async fn an_ato_alert_that_would_fire_at_once_is_not_enabled() {
+        use super::super::super::test_support::{ltp_tick, master_inst};
+        use kiteconnect::ticker::TickerEvent;
+        let mut app = test_app();
+        app.instruments = Some(std::sync::Arc::new(
+            crate::tui::instruments::InstrumentStore::new(vec![master_inst(
+                "NSE", "NSE", "GOLDBEES", 7,
+            )]),
+        ));
+        app.set_pane(PaneId::OrdersAlerts);
+        let mut alert = ato_alert();
+        alert.status = AlertStatus::Disabled;
+        app.set_alerts(vec![alert.clone()]);
+        app.on_ws(TickerEvent::Connected);
+        let price = |app: &mut App, price| {
+            app.on_ws(TickerEvent::Ticks(vec![ltp_tick(7, price)]));
+        };
+        let refused = |app: &App| {
+            let text = &app.toasts().back().expect("a message").text;
+            assert!(text.contains("already true"), "{text}");
+            assert!(app.alert_writes.is_empty(), "sent");
+            assert!(app.modals.is_empty());
+        };
+
+        price(&mut app, 110.0);
+        app.on_key(char_key('r'));
+        refused(&app);
+
+        price(&mut app, 109.0);
+        app.on_key(char_key('r'));
+        render(&app, W, H);
+        price(&mut app, 111.0);
+        app.on_key(char_key('y'));
+        refused(&app);
+
+        // The price from before a reconnect says nothing about now.
+        app.on_ws(TickerEvent::Connected);
+        app.on_key(char_key('r'));
+        assert!(matches!(app.modals.pop(), Some(Modal::Confirm(_))));
+
+        // GOLDBEES last price >= its high.
+        let mut against = alert.clone();
+        against.rhs_type = "instrument".into();
+        against.rhs_exchange = Some("NSE".into());
+        against.rhs_tradingsymbol = Some("GOLDBEES".into());
+        against.rhs_attribute = Some("HighPrice".into());
+        app.set_alerts(vec![against]);
+        let mut tick = ltp_tick(7, 109.0);
+        tick.high = Some(109.0);
+        tick.close = Some(108.0);
+        app.on_ws(TickerEvent::Ticks(vec![tick]));
+        app.on_key(char_key('r'));
+        refused(&app);
+
+        // A tick with only a price leaves an older high and quantity behind.
+        let mut no_buyers = alert.clone();
+        no_buyers.lhs_attribute = "TotalBuyQuantity".into();
+        no_buyers.operator = "==".into();
+        no_buyers.rhs_constant = 0.0;
+        app.set_alerts(vec![no_buyers]);
+        let mut tick = ltp_tick(7, 109.0);
+        tick.close = Some(108.0);
+        tick.buy_quantity = Some(0);
+        app.on_ws(TickerEvent::Ticks(vec![tick]));
+        app.on_key(char_key('r'));
+        refused(&app);
+        app.on_ws(TickerEvent::Connected);
+        price(&mut app, 109.0);
+        app.on_key(char_key('r'));
+        assert!(matches!(app.modals.pop(), Some(Modal::Confirm(_))));
+        app.set_alerts(vec![alert.clone()]);
+
+        price(&mut app, 109.0);
+        app.on_key(char_key('r'));
+        render(&app, W, H);
+        app.on_key(char_key('y'));
+        assert!(app.alert_writes.contains(&alert.uuid));
     }
 
     #[test]

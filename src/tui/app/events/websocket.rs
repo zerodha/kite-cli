@@ -174,6 +174,12 @@ impl App {
         {
             self.stale_ltps.remove(&token);
         }
+        // Every other packet has the day's open, high, low and close.
+        if tick.close.is_some() {
+            self.price_only.remove(&token);
+        } else {
+            self.price_only.insert(token);
+        }
         let wall_epoch = now_epoch();
         let event_epoch = tick_event_epoch(&tick);
         let tick_epoch = event_epoch.unwrap_or(wall_epoch);
@@ -260,6 +266,11 @@ impl App {
 
     pub(in crate::tui::app) fn ltp_is_live(&self, token: u32) -> bool {
         ltp_is_live(self.ws_state, &self.stale_ltps, token)
+    }
+
+    /// Whether the last tick had more than a price, so the cached fields are current.
+    pub(in crate::tui::app) fn quote_is_live(&self, token: u32) -> bool {
+        self.ltp_is_live(token) && !self.price_only.contains(&token)
     }
 
     /// Puts the prices of a polled book over older ones that the ticker no longer

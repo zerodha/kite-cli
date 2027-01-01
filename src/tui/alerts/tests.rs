@@ -91,7 +91,8 @@ fn attributes_keep_kite_web_wire_labels_and_tick_values_together() {
         assert_eq!(attribute.wire(), wire);
         assert_eq!(attribute.label(), label);
         assert_eq!(Attribute::from_wire(wire), Some(attribute));
-        assert_eq!(attribute.current_value(&tick), Some(value));
+        let current = attribute.current_value(&tick).unwrap();
+        assert!((current - value).abs() < 1e-9, "{wire}: {current}");
     }
     assert_eq!(Attribute::label_for_wire("FutureField"), "FutureField");
 }
@@ -137,6 +138,11 @@ fn selected_attribute_validation_uses_available_value_without_blocking_absence()
         )
         .is_err()
     );
+    // A book can have no buyers, but no price is zero.
+    let empty = |attribute, level| validate_level(attribute, Operator::Equal, level, None, "NSE");
+    assert!(empty(Attribute::TotalBuyQuantity, 0.0).is_ok());
+    assert!(empty(Attribute::TotalBuyQuantity, -1.0).is_err());
+    assert!(empty(Attribute::AverageTradePrice, 0.0).is_err());
     assert!(validate_level(Attribute::DayChange, Operator::LessThan, -1.0, None, "NSE").is_ok());
     assert!(
         validate_level(
@@ -148,6 +154,45 @@ fn selected_attribute_validation_uses_available_value_without_blocking_absence()
         )
         .is_ok()
     );
+}
+
+#[test]
+fn a_change_equal_to_the_level_meets_every_condition_that_includes_it() {
+    use Operator::{Equal, GreaterThanOrEqual, LessThanOrEqual};
+    for (last, level) in [
+        (100.6, 0.6),
+        (102.5, 2.5),
+        (101.0, 1.0),
+        (120.0, 20.0),
+        (99.4, -0.6),
+    ] {
+        let mut tick = Tick::default();
+        tick.last_price = Some(last);
+        tick.open = Some(100.0);
+        tick.close = Some(100.0);
+        for attribute in [
+            Attribute::DayChange,
+            Attribute::DayChangePercent,
+            Attribute::IntraDayChange,
+            Attribute::IntraDayChangePercent,
+        ] {
+            let current = attribute.current_value(&tick);
+            let check =
+                |operator, level| validate_level(attribute, operator, level, current, "NSE");
+            for operator in [Equal, GreaterThanOrEqual, LessThanOrEqual] {
+                assert!(check(operator, level).is_err(), "{last} {operator:?}");
+            }
+            assert!(check(GreaterThanOrEqual, level + 0.01).is_ok());
+            assert!(check(LessThanOrEqual, level - 0.01).is_ok());
+        }
+    }
+    // Rounding puts this change above 1, and the orders would go out.
+    let mut tick = Tick::default();
+    tick.last_price = Some(101.0);
+    tick.close = Some(100.0);
+    let attribute = Attribute::DayChangePercent;
+    let current = attribute.current_value(&tick);
+    assert!(validate_level(attribute, Operator::GreaterThan, 1.0, current, "NSE").is_err());
 }
 
 #[test]

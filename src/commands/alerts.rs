@@ -6,7 +6,7 @@ use crate::cli::{AlertWriteArgs, AlertsCommands};
 use crate::instruments::InstrumentStore;
 use crate::tui::alerts::{
     AtoBasketDraft, AtoReview, Attribute, Operator, ato_ineligible_reason, lhs_matches,
-    validate_level, validate_name,
+    refuse_true_condition, validate_level, validate_name,
 };
 use crate::util::wire_value;
 use anyhow::{Context, Result, bail};
@@ -83,9 +83,16 @@ pub async fn handle(rt: &Runtime, command: AlertsCommands) -> Result<Output> {
                 .with_session(|api| api.alert(&uuid).into_future())
                 .await?;
             validate_current(&current)?;
-            // Enabling an ATO alert arms its orders, so the dry run shows them.
+            // Enabling an ATO alert arms its orders, so the dry run shows them, and
+            // a confirmed write is checked like a new alert.
             let review = if enabling && current.alert_type == AlertType::Ato {
-                Some(AtoReview::new(&current).map_err(anyhow::Error::msg)?)
+                let review = AtoReview::new(&current).map_err(anyhow::Error::msg)?;
+                let mut store = None;
+                let unchanged = AlertWriteArgs::default();
+                let mut params = condition(rt, &mut store, &unchanged, Some(&current)).await?;
+                params.status = Some(AlertStatus::Enabled);
+                check_ato_condition(rt, &mut store, &params, confirm.is_dry_run()).await?;
+                Some(review)
             } else {
                 None
             };
@@ -191,6 +198,9 @@ async fn prepare(
     params.alert_type = AlertType::Ato;
     params.basket = draft.write(!was_ato);
     params.status.get_or_insert(AlertStatus::Enabled);
+    if params.rhs_type != AlertRhsType::Constant {
+        bail!("an ATO alert compares with a constant; pass --value");
+    }
     check_ato_condition(rt, &mut store, &params, args.confirm.is_dry_run()).await?;
     let review = AtoReview::of(
         &params.lhs_exchange,
@@ -217,57 +227,82 @@ async fn check_ato_condition(
     params: &AlertParams,
     dry_run: bool,
 ) -> Result<()> {
-    if params.rhs_type != AlertRhsType::Constant {
-        bail!("an ATO alert compares with a constant; pass --value");
-    }
     let (exchange, symbol) = (&params.lhs_exchange, &params.lhs_tradingsymbol);
     if let Some(reason) = ato_ineligible_reason(exchange, symbol) {
         bail!(reason);
     }
-    let attribute = Attribute::from_wire(&params.lhs_attribute)
-        .with_context(|| format!("unsupported alert attribute: {}", params.lhs_attribute))?;
+    let attribute = attribute(&params.lhs_attribute)?;
     let operator =
         Operator::from_wire(&params.operator.to_string()).context("unsupported alert operator")?;
-    let check = |current| {
-        validate_level(attribute, operator, params.rhs_constant, current, exchange)
-            .map_err(anyhow::Error::msg)
-    };
-    check(None)?;
+    let constant = params.rhs_type == AlertRhsType::Constant;
+    if constant {
+        validate_level(attribute, operator, params.rhs_constant, None, exchange)
+            .map_err(anyhow::Error::msg)?;
+    }
     if dry_run || params.status != Some(AlertStatus::Enabled) {
         return Ok(());
     }
-    // Quotes know an index by its exchange, not by `INDICES`.
-    let key = instruments(rt, store)
-        .await?
-        .by_exact_symbol(symbol)
-        .into_iter()
-        .find(|found| {
-            lhs_matches(
-                exchange,
-                symbol,
-                &found.exchange,
-                &found.segment,
-                &found.tradingsymbol,
-            )
-        })
-        .with_context(|| format!("instrument not found: {exchange}:{symbol}"))?
-        .label();
+    let mut sides = vec![(exchange, symbol, attribute)];
+    if !constant {
+        let (exchange, symbol) = (&params.rhs_exchange, &params.rhs_tradingsymbol);
+        sides.push((exchange, symbol, self::attribute(&params.rhs_attribute)?));
+    }
+    let values = current_values(rt, store, &sides).await?;
+    let level = values.get(1).copied().unwrap_or(params.rhs_constant);
+    refuse_true_condition(attribute, operator, values[0], level, exchange)
+        .map_err(anyhow::Error::msg)
+}
+
+fn attribute(wire: &str) -> Result<Attribute> {
+    Attribute::from_wire(wire).with_context(|| format!("unsupported alert attribute: {wire}"))
+}
+
+/// What Kite has now for each side of a condition, from one request.
+async fn current_values(
+    rt: &Runtime,
+    store: &mut Option<InstrumentStore>,
+    sides: &[(&String, &String, Attribute)],
+) -> Result<Vec<f64>> {
+    let store = instruments(rt, store).await?;
+    let mut keys = Vec::new();
+    for (exchange, symbol, _) in sides {
+        // Quotes know an index by its exchange, not by `INDICES`.
+        let found = store
+            .by_exact_symbol(symbol)
+            .into_iter()
+            .find(|found| {
+                lhs_matches(
+                    exchange,
+                    symbol,
+                    &found.exchange,
+                    &found.segment,
+                    &found.tradingsymbol,
+                )
+            })
+            .with_context(|| format!("instrument not found: {exchange}:{symbol}"))?;
+        keys.push(found.label());
+    }
+    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
     let quotes = rt
-        .with_session(|api| api.quote(&[&key]).into_future())
+        .with_session(|api| api.quote(&refs).into_future())
         .await
         .context("cannot check the condition against the current price")?;
-    let quote = quotes
-        .get(&key)
-        .with_context(|| format!("Kite sent no quote for {key} to check the condition"))?;
-    let current = attribute
-        .current_value(&alert_orders::tick(quote))
-        .with_context(|| {
-            format!(
-                "Kite has no {} for {key} now, so the condition cannot be checked",
-                attribute.label()
-            )
-        })?;
-    check(Some(current))
+    keys.iter()
+        .zip(sides)
+        .map(|(key, (_, _, attribute))| {
+            let quote = quotes
+                .get(key)
+                .with_context(|| format!("Kite sent no quote for {key} to check the condition"))?;
+            attribute
+                .current_value(&alert_orders::tick(quote))
+                .with_context(|| {
+                    format!(
+                        "Kite has no {} for {key} now, so the condition cannot be checked",
+                        attribute.label()
+                    )
+                })
+        })
+        .collect()
 }
 
 /// The name and condition of an alert, with the fields `args` leaves out from `current`.

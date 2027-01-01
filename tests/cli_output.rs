@@ -2219,6 +2219,55 @@ fn a_saved_alert_with_orders_is_enabled_only_when_it_would_wait() {
     }
 }
 
+/// The condition is INFY against the high of GOLDBEES.
+#[test]
+fn a_saved_alert_that_compares_two_instruments_can_be_enabled() {
+    let exe = Path::new(env!("CARGO_BIN_EXE_kite"));
+    for (price, waits) in [(90.0, true), (105.0, false)] {
+        let setup = Setup::new();
+        cache_alert_instruments(&setup);
+        let mut alert = stored_ato();
+        for (field, value) in [
+            ("status", "disabled"),
+            ("lhs_tradingsymbol", "INFY"),
+            ("operator", ">="),
+            ("rhs_type", "instrument"),
+            ("rhs_exchange", "NSE"),
+            ("rhs_tradingsymbol", "GOLDBEES"),
+            ("rhs_attribute", "HighPrice"),
+        ] {
+            alert[field] = json!(value);
+        }
+        mock_stored_alert(&setup, &alert);
+        let quotes: Value = serde_json::from_str(&fixture("quote.json")).unwrap();
+        let mut infy = quotes["data"]["NSE:INFY"].clone();
+        let mut gold = infy.clone();
+        infy["last_price"] = json!(price);
+        gold["ohlc"]["high"] = json!(105.0);
+        let quote = setup.server.mock(|when, then| {
+            when.method(GET)
+                .path("/quote")
+                .query_param("i", "NSE:INFY")
+                .query_param("i", "NSE:GOLDBEES");
+            then.status(200).json_body(
+                json!({"status": "success", "data": {"NSE:INFY": infy, "NSE:GOLDBEES": gold}}),
+            );
+        });
+        let write = setup.server.mock(|when, then| {
+            when.method(PUT).path(format!("/alerts/{ALERT_UUID}"));
+            then.status(200).body(fixture("alerts_modify.json"));
+        });
+        let args = ["alerts", "enable", ALERT_UUID];
+        assert!(dry_run(&setup, &args)["arms"]["orders"][0].is_string());
+        let sent = setup.run(exe, &[&args[..], &["--confirm"]].concat(), false);
+        let error = setup.normalized(&sent.stderr);
+        assert_eq!(sent.status.success(), waits, "{error}");
+        assert_eq!(error.contains("already true"), !waits, "{error}");
+        quote.assert_calls(1);
+        write.assert_calls(usize::from(waits));
+    }
+}
+
 #[test]
 fn an_alert_with_orders_is_not_sent_when_its_condition_cannot_be_checked() {
     let setup = Setup::new();

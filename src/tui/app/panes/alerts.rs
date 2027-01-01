@@ -432,6 +432,7 @@ mod tests {
     #[tokio::test]
     async fn an_ato_alert_that_would_fire_at_once_is_not_enabled() {
         use super::super::super::test_support::{ltp_tick, master_inst};
+        use kiteconnect::ticker::TickerEvent;
         let mut app = test_app();
         app.instruments = Some(std::sync::Arc::new(
             crate::tui::instruments::InstrumentStore::new(vec![master_inst(
@@ -442,8 +443,9 @@ mod tests {
         let mut alert = ato_alert();
         alert.status = AlertStatus::Disabled;
         app.set_alerts(vec![alert.clone()]);
+        app.on_ws(TickerEvent::Connected);
         let price = |app: &mut App, price| {
-            app.ticks.insert(7, ltp_tick(7, price));
+            app.on_ws(TickerEvent::Ticks(vec![ltp_tick(7, price)]));
         };
         let refused = |app: &App| {
             let text = &app.toasts().back().expect("a message").text;
@@ -462,6 +464,25 @@ mod tests {
         price(&mut app, 111.0);
         app.on_key(char_key('y'));
         refused(&app);
+
+        // The price from before a reconnect says nothing about now.
+        app.on_ws(TickerEvent::Connected);
+        app.on_key(char_key('r'));
+        assert!(matches!(app.modals.pop(), Some(Modal::Confirm(_))));
+
+        // GOLDBEES last price >= its high.
+        let mut against = alert.clone();
+        against.rhs_type = "instrument".into();
+        against.rhs_exchange = Some("NSE".into());
+        against.rhs_tradingsymbol = Some("GOLDBEES".into());
+        against.rhs_attribute = Some("HighPrice".into());
+        app.set_alerts(vec![against]);
+        let mut tick = ltp_tick(7, 109.0);
+        tick.high = Some(109.0);
+        app.on_ws(TickerEvent::Ticks(vec![tick]));
+        app.on_key(char_key('r'));
+        refused(&app);
+        app.set_alerts(vec![alert.clone()]);
 
         price(&mut app, 109.0);
         app.on_key(char_key('r'));

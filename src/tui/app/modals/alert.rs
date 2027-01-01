@@ -321,15 +321,15 @@ impl App {
         })));
     }
 
-    fn alert_token(&self, alert: &Alert) -> Option<u32> {
+    fn alert_token(&self, exchange: &str, tradingsymbol: &str) -> Option<u32> {
         self.instruments
             .as_ref()?
-            .by_exact_symbol(&alert.lhs_tradingsymbol)
+            .by_exact_symbol(tradingsymbol)
             .into_iter()
             .find(|inst| {
                 alerts::lhs_matches(
-                    &alert.lhs_exchange,
-                    &alert.lhs_tradingsymbol,
+                    exchange,
+                    tradingsymbol,
                     &inst.exchange,
                     &inst.segment,
                     &inst.tradingsymbol,
@@ -338,28 +338,32 @@ impl App {
             .map(|inst| inst.instrument_token)
     }
 
-    /// Refuses a saved condition that is true at the live price, as the alert
-    /// form does. Without a live price there is nothing to check.
+    /// Refuses a saved condition that the live prices already meet. Without
+    /// them there is nothing to check.
     pub(in crate::tui::app) fn saved_condition_waits(&self, alert: &Alert) -> Result<(), String> {
-        let Some((attribute, operator)) =
-            Attribute::from_wire(&alert.lhs_attribute).zip(Operator::from_wire(&alert.operator))
-        else {
-            return Ok(());
+        let live = |exchange: &str, tradingsymbol: &str, attribute: Attribute| {
+            let token = self.alert_token(exchange, tradingsymbol)?;
+            let tick = self.tick(token).filter(|_| self.ltp_is_live(token))?;
+            attribute.current_value(tick)
         };
-        let current = self
-            .alert_token(alert)
-            .and_then(|token| self.tick(token))
-            .and_then(|tick| attribute.current_value(tick));
-        if current.is_none() || alert.rhs_type != AlertRhsType::Constant.to_string() {
-            return Ok(());
-        }
-        alerts::validate_level(
-            attribute,
-            operator,
-            alert.rhs_constant,
-            current,
-            &alert.lhs_exchange,
-        )
+        let sides = || {
+            let attribute = Attribute::from_wire(&alert.lhs_attribute)?;
+            let operator = Operator::from_wire(&alert.operator)?;
+            let value = live(&alert.lhs_exchange, &alert.lhs_tradingsymbol, attribute)?;
+            let level = if alert.rhs_type == AlertRhsType::Constant.to_string() {
+                alert.rhs_constant
+            } else {
+                live(
+                    alert.rhs_exchange.as_deref()?,
+                    alert.rhs_tradingsymbol.as_deref()?,
+                    Attribute::from_wire(alert.rhs_attribute.as_deref()?)?,
+                )?
+            };
+            Some((attribute, operator, value, level))
+        };
+        sides().map_or(Ok(()), |(attribute, operator, value, level)| {
+            alerts::refuse_true_condition(attribute, operator, value, level, &alert.lhs_exchange)
+        })
     }
 
     pub(in crate::tui::app) fn open_alert_edit(&mut self, alert: &Alert) {
@@ -395,7 +399,9 @@ impl App {
             return;
         };
 
-        let token = self.alert_token(alert).unwrap_or(0);
+        let token = self
+            .alert_token(&alert.lhs_exchange, &alert.lhs_tradingsymbol)
+            .unwrap_or(0);
         let tick_size = self.alert_tick_size(token);
         self.modals.push(Modal::Alert(Box::new(AlertFormState {
             exchange: alert.lhs_exchange.clone(),

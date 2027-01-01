@@ -92,24 +92,41 @@ pub fn validate_level(
     current_value: Option<f64>,
     exchange: &str,
 ) -> Result<(), String> {
-    if !matches!(
+    let signed = matches!(
         attribute,
         Attribute::DayChange
             | Attribute::DayChangePercent
             | Attribute::IntraDayChange
             | Attribute::IntraDayChangePercent
-    ) && level <= 0.0
-    {
+    );
+    if !signed && attribute.is_price() && level <= 0.0 {
         return Err(format!("{} level must be positive", attribute.label()));
     }
-    match current_value {
-        Some(value) if operator.matches(value, level) => Err(format!(
+    if !signed && level < 0.0 {
+        return Err(format!("{} level cannot be negative", attribute.label()));
+    }
+    current_value.map_or(Ok(()), |value| {
+        refuse_true_condition(attribute, operator, value, level, exchange)
+    })
+}
+
+/// # Errors
+/// Returns an error if `value` already meets the condition.
+pub fn refuse_true_condition(
+    attribute: Attribute,
+    operator: Operator,
+    value: f64,
+    level: f64,
+    exchange: &str,
+) -> Result<(), String> {
+    if operator.matches(value, level) {
+        return Err(format!(
             "condition is already true at current {} ({})",
             attribute.label(),
             value_text(attribute, value, exchange)
-        )),
-        _ => Ok(()),
+        ));
     }
+    Ok(())
 }
 
 /// What an ATO alert places when it triggers, for a check before it is sent.

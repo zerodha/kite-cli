@@ -91,7 +91,8 @@ fn attributes_keep_kite_web_wire_labels_and_tick_values_together() {
         assert_eq!(attribute.wire(), wire);
         assert_eq!(attribute.label(), label);
         assert_eq!(Attribute::from_wire(wire), Some(attribute));
-        assert_eq!(attribute.current_value(&tick), Some(value));
+        let current = attribute.current_value(&tick).unwrap();
+        assert!((current - value).abs() < 1e-9, "{wire}: {current}");
     }
     assert_eq!(Attribute::label_for_wire("FutureField"), "FutureField");
 }
@@ -137,6 +138,11 @@ fn selected_attribute_validation_uses_available_value_without_blocking_absence()
         )
         .is_err()
     );
+    // A book can have no buyers, but no price is zero.
+    let empty = |attribute, level| validate_level(attribute, Operator::Equal, level, None, "NSE");
+    assert!(empty(Attribute::TotalBuyQuantity, 0.0).is_ok());
+    assert!(empty(Attribute::TotalBuyQuantity, -1.0).is_err());
+    assert!(empty(Attribute::AverageTradePrice, 0.0).is_err());
     assert!(validate_level(Attribute::DayChange, Operator::LessThan, -1.0, None, "NSE").is_ok());
     assert!(
         validate_level(

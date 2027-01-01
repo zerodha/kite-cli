@@ -165,7 +165,28 @@ fn quantity_value(value: u64) -> f64 {
     value as f64
 }
 
+/// Keep the steps in this order. Rounding decides whether a change that equals
+/// the level meets it: `(last - base) / base` puts 100 to 100.60 just below 0.6.
 fn percent_change(last: Option<f64>, base: Option<f64>) -> Option<f64> {
     let (last, base) = (last?, base?);
-    (base != 0.0).then(|| (last - base) / base * 100.0)
+    (base != 0.0).then(|| (last / base - 1.0) * 100.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Attribute, Tick};
+
+    #[test]
+    fn a_change_equal_to_the_level_is_not_just_below_it() {
+        let mut tick = Tick::default();
+        tick.last_price = Some(100.6);
+        tick.open = Some(100.0);
+        tick.close = Some(100.0);
+        for attribute in [
+            Attribute::DayChangePercent,
+            Attribute::IntraDayChangePercent,
+        ] {
+            assert!(attribute.current_value(&tick).unwrap() >= 0.6);
+        }
+    }
 }

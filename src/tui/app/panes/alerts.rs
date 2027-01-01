@@ -479,9 +479,27 @@ mod tests {
         app.set_alerts(vec![against]);
         let mut tick = ltp_tick(7, 109.0);
         tick.high = Some(109.0);
+        tick.close = Some(108.0);
         app.on_ws(TickerEvent::Ticks(vec![tick]));
         app.on_key(char_key('r'));
         refused(&app);
+
+        // A tick with only a price leaves an older high and quantity behind.
+        let mut no_buyers = alert.clone();
+        no_buyers.lhs_attribute = "TotalBuyQuantity".into();
+        no_buyers.operator = "==".into();
+        no_buyers.rhs_constant = 0.0;
+        app.set_alerts(vec![no_buyers]);
+        let mut tick = ltp_tick(7, 109.0);
+        tick.close = Some(108.0);
+        tick.buy_quantity = Some(0);
+        app.on_ws(TickerEvent::Ticks(vec![tick]));
+        app.on_key(char_key('r'));
+        refused(&app);
+        app.on_ws(TickerEvent::Connected);
+        price(&mut app, 109.0);
+        app.on_key(char_key('r'));
+        assert!(matches!(app.modals.pop(), Some(Modal::Confirm(_))));
         app.set_alerts(vec![alert.clone()]);
 
         price(&mut app, 109.0);

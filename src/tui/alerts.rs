@@ -110,6 +110,9 @@ pub fn validate_level(
     })
 }
 
+/// A value within rounding of the level counts as equal to it, as 100 to 100.60
+/// is a change of 0.5999999999999943.
+///
 /// # Errors
 /// Returns an error if `value` already meets the condition.
 pub fn refuse_true_condition(
@@ -119,7 +122,11 @@ pub fn refuse_true_condition(
     level: f64,
     exchange: &str,
 ) -> Result<(), String> {
-    if operator.matches(value, level) {
+    let or_equal = matches!(
+        operator,
+        Operator::Equal | Operator::GreaterThanOrEqual | Operator::LessThanOrEqual
+    );
+    if operator.matches(value, level) || or_equal && (value - level).abs() < 1e-9 {
         return Err(format!(
             "condition is already true at current {} ({})",
             attribute.label(),

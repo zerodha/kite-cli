@@ -343,8 +343,12 @@ impl App {
     pub(in crate::tui::app) fn saved_condition_waits(&self, alert: &Alert) -> Result<(), String> {
         let live = |exchange: &str, tradingsymbol: &str, attribute: Attribute| {
             let token = self.alert_token(exchange, tradingsymbol)?;
-            let tick = self.tick(token).filter(|_| self.ltp_is_live(token))?;
-            attribute.current_value(tick)
+            let is_live = if attribute == Attribute::LastTradedPrice {
+                self.ltp_is_live(token)
+            } else {
+                self.quote_is_live(token)
+            };
+            attribute.current_value(self.tick(token).filter(|_| is_live)?)
         };
         let sides = || {
             let attribute = Attribute::from_wire(&alert.lhs_attribute)?;

@@ -157,6 +157,45 @@ fn selected_attribute_validation_uses_available_value_without_blocking_absence()
 }
 
 #[test]
+fn a_change_equal_to_the_level_meets_every_condition_that_includes_it() {
+    use Operator::{Equal, GreaterThanOrEqual, LessThanOrEqual};
+    for (last, level) in [
+        (100.6, 0.6),
+        (102.5, 2.5),
+        (101.0, 1.0),
+        (120.0, 20.0),
+        (99.4, -0.6),
+    ] {
+        let mut tick = Tick::default();
+        tick.last_price = Some(last);
+        tick.open = Some(100.0);
+        tick.close = Some(100.0);
+        for attribute in [
+            Attribute::DayChange,
+            Attribute::DayChangePercent,
+            Attribute::IntraDayChange,
+            Attribute::IntraDayChangePercent,
+        ] {
+            let current = attribute.current_value(&tick);
+            let check =
+                |operator, level| validate_level(attribute, operator, level, current, "NSE");
+            for operator in [Equal, GreaterThanOrEqual, LessThanOrEqual] {
+                assert!(check(operator, level).is_err(), "{last} {operator:?}");
+            }
+            assert!(check(GreaterThanOrEqual, level + 0.01).is_ok());
+            assert!(check(LessThanOrEqual, level - 0.01).is_ok());
+        }
+    }
+    // Rounding puts this change above 1, and the orders would go out.
+    let mut tick = Tick::default();
+    tick.last_price = Some(101.0);
+    tick.close = Some(100.0);
+    let attribute = Attribute::DayChangePercent;
+    let current = attribute.current_value(&tick);
+    assert!(validate_level(attribute, Operator::GreaterThan, 1.0, current, "NSE").is_err());
+}
+
+#[test]
 fn index_alerts_match_the_masters_segment_not_its_exchange() {
     assert!(lhs_matches(
         "INDICES", "NIFTY 50", "NSE", "INDICES", "NIFTY 50"

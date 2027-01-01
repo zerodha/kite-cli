@@ -14,6 +14,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Trading chart of the TUI follows Watch again when you click or pick the row that is already selected, or switch watchlists. After `/` on the chart it kept the searched instrument until the cursor moved to another row, while Depth showed the selected one.
 - `/` on the TUI option chain, and `kite options chain`, take an index by its own name, such as `NIFTY 50` or `NIFTY BANK`. They said it had no options, as its contracts are named `NIFTY` and `BANKNIFTY`.
 - Enabling an ATO alert is refused when its condition is already true, as its orders would go out at once. `kite alerts enable --confirm` reads the current price first, as `kite alerts create` does, and `r` in the TUI uses the live price when there is one.
+- An ATO alert, and the TUI alert form, accept a level of 0 for a quantity, such as `TotalBuyQuantity == 0`. They asked for a positive level.
+- Before sending an ATO alert, a percentage change that exactly equals the level counts as equal. A rise from 100 to 100.60 was taken as just below 0.6%.
 - The TUI option chain scrolls only when the selection reaches the top or bottom row, as the other tables do. It put the selected strike back in the middle every time, so the rows moved under the mouse on each click.
 - `kite watchlist remove` finds an instrument by every name that `kite watchlist add` knows it by, such as `INDICES:NIFTY 50`, and finds a row for which Kite sent no exchange. It said they were not on the watchlist.
 - `kite market quote`, `ohlc` and `ltp` take a symbol in any case, as other commands do. For `nse:infy` they said that Kite returned no quote.

@@ -4504,6 +4504,83 @@ fn a_watchlist_add_goes_to_the_first_group_even_when_it_is_empty() {
     assert_eq!(request["body"]["form"]["group"], "GROUP:default");
 }
 
+/// Kite can list an index as `INDICES:NIFTY 50` and leave out a row's exchange.
+#[test]
+fn a_watchlist_row_is_found_by_every_name_that_add_refuses() {
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    let setup = Setup::new();
+    let index = |id: &str, exchange: &str, symbol: &str, token: u32| {
+        json!({"id": id, "weight": 1.0001, "tradingsymbol": symbol,
+               "segment": "INDICES", "exchange": exchange, "instrument_token": token})
+    };
+    mount_watchlist(
+        &setup,
+        &json!([{"id": "GROUP:default", "name": "Default", "weight": 1, "items": [
+            index("ITEM:a", "NSE", "NIFTY 50", 256_265),
+            index("ITEM:b", "INDICES", "NIFTY BANK", 260_105),
+            {"id": "ITEM:c", "weight": 1.0003, "tradingsymbol": "SBIN", "instrument_token": 779_521}
+        ]}]),
+    );
+    let row = |token: u32, symbol: &str, segment: &str| {
+        json!({
+            "instrument_token": token, "tradingsymbol": symbol, "name": symbol,
+            "exchange": "NSE", "tick_size": 0.05, "lot_size": 1,
+            "instrument_type": "EQ", "segment": segment
+        })
+    };
+    let master = json!([
+        row(256_265, "NIFTY 50", "INDICES"),
+        row(260_105, "NIFTY BANK", "INDICES"),
+        row(779_521, "SBIN", "NSE"),
+        row(408_065, "INFY", "NSE"),
+    ]);
+    fs::write(setup.cache_path(), master.to_string()).unwrap();
+    for (name, item) in [
+        ("NSE:NIFTY 50", "ITEM:a"),
+        ("INDICES:NIFTY 50", "ITEM:a"),
+        ("NSE:NIFTY BANK", "ITEM:b"),
+        ("INDICES:NIFTY BANK", "ITEM:b"),
+        ("nse:sbin", "ITEM:c"),
+    ] {
+        let add = setup.run(kite, &["watchlist", "add", "Core", name], false);
+        let error = setup.normalized(&add.stderr);
+        assert!(error.contains("already on Core"), "{name}: {error}");
+
+        let request = dry_run(&setup, &["watchlist", "remove", "Core", name]);
+        let path = format!("/api/marketwatch/W1/items/{item}");
+        assert_eq!(request["path"], path, "{name}");
+    }
+    let other = setup.run(kite, &["watchlist", "remove", "Core", "NSE:INFY"], false);
+    let error = setup.normalized(&other.stderr);
+    assert!(error.contains("not on Core"), "{error}");
+}
+
+/// Kite answers under the upper-case name, whatever case the request has.
+#[test]
+fn a_quote_is_shown_for_a_symbol_in_any_case() {
+    let kite = Path::new(env!("CARGO_BIN_EXE_kite"));
+    for (kind, path, file) in [
+        ("ltp", "/quote/ltp", "ltp.json"),
+        ("ohlc", "/quote/ohlc", "ohlc.json"),
+        ("quote", "/quote", "quote.json"),
+    ] {
+        let setup = Setup::new();
+        setup.server.mock(|when, then| {
+            when.method(GET).path(path);
+            then.status(200).body(fixture(file));
+        });
+        let upper = setup.run(kite, &["market", kind, "NSE:INFY"], false);
+        let lower = setup.run(kite, &["market", kind, "nse:Infy"], false);
+        assert!(!upper.stdout.is_empty(), "{kind}");
+        assert_eq!(setup.normalized(&lower.stderr), "", "{kind}");
+        assert_eq!(
+            setup.normalized(&lower.stdout),
+            setup.normalized(&upper.stdout),
+            "{kind}"
+        );
+    }
+}
+
 #[test]
 fn a_contract_can_join_the_watchlist_that_holds_the_expired_one_with_its_token() {
     let kite = Path::new(env!("CARGO_BIN_EXE_kite"));

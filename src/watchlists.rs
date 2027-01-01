@@ -186,6 +186,18 @@ impl Detail {
         self.groups.iter().flat_map(|group| &group.items)
     }
 
+    /// The row that is `instrument`, under any name Kite lists it by.
+    pub fn find(&self, instrument: &Instrument) -> Option<&Item> {
+        self.items().find(|item| {
+            is_listed_as(
+                &item.exchange,
+                &item.tradingsymbol,
+                item.instrument_token,
+                instrument,
+            )
+        })
+    }
+
     /// The mutation that adds an instrument at the end of the group holding
     /// row `index`, or of the first group without a row.
     ///

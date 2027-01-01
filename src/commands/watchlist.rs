@@ -3,7 +3,7 @@ use crate::app::output::Output;
 use crate::app::render::{Col, Doc, Table};
 use crate::app::runtime::Runtime;
 use crate::cli::{ConfirmArgs, WatchlistCommands};
-use crate::watchlists::{Catalog, Detail, Item, Mutation, Summary, is_listed_as};
+use crate::watchlists::{Catalog, Detail, Item, Mutation, Summary};
 use anyhow::{Context, Error, Result, bail};
 use kiteconnect::Request;
 use serde_json::Value;
@@ -95,14 +95,7 @@ async fn add(
     let store = super::instrument_list(rt).await?;
     let instrument = find_instrument(&store, instrument)?;
     let label = instrument.label();
-    if detail.items().any(|item| {
-        is_listed_as(
-            &item.exchange,
-            &item.tradingsymbol,
-            item.instrument_token,
-            instrument,
-        )
-    }) {
+    if detail.find(instrument).is_some() {
         bail!("{label} is already on {}", summary.title());
     }
     let done = format!("{label} added to {}", summary.title());
@@ -118,8 +111,9 @@ async fn add(
     send(rt, confirm, &mutation, "add the instrument", done).await
 }
 
-/// Reads only the watchlist, so it also removes a contract that has expired
-/// and left the instrument master.
+/// Looks for the name on the watchlist first, as a contract that has expired has
+/// left the instrument list. That list is for a row under another name of the
+/// instrument: an index, or a row without an exchange.
 async fn remove(
     rt: &Runtime,
     watchlist: &str,
@@ -128,10 +122,14 @@ async fn remove(
 ) -> Result<Output> {
     let (exchange, symbol) = split_instrument(instrument)?;
     let (summary, detail) = editable(rt, watchlist).await?;
-    let item = detail
-        .items()
-        .find(|item| item.is(exchange, symbol))
-        .with_context(|| format!("{instrument} is not on {}", summary.title()))?;
+    let mut item = detail.items().find(|item| item.is(exchange, symbol));
+    if item.is_none() {
+        let store = super::instrument_list(rt).await?;
+        item = find_instrument(&store, instrument)
+            .ok()
+            .and_then(|instrument| detail.find(instrument));
+    }
+    let item = item.with_context(|| format!("{instrument} is not on {}", summary.title()))?;
     let label = label(item);
     let done = format!("{label} removed from {}", summary.title());
     let mutation = Mutation::Remove {

@@ -493,6 +493,9 @@ pub struct ChainPane {
     strike_settled: bool,
     /// The selection is a stand-in until the first spot price or a user move.
     awaits_spot: bool,
+    /// The next draw puts the selection in the middle. Later ones leave the
+    /// rows where they are, so that a click does not move the strike under it.
+    centre: Cell<bool>,
     list: ListPane<f64, ()>,
 }
 
@@ -514,6 +517,7 @@ impl ChainPane {
             call_focus: true,
             strike_settled: false,
             awaits_spot: false,
+            centre: Cell::new(true),
             list: ListPane::default(),
         }
     }
@@ -574,6 +578,7 @@ impl ChainPane {
             if let Some(chain) = &mut self.chain {
                 chain.rows.reverse();
             }
+            self.centre.set(true);
         }
     }
 
@@ -585,6 +590,7 @@ impl ChainPane {
         self.expiry.clone_from(&chain.expiry);
         self.spot_token = spot_token;
         self.chain = Some(chain);
+        self.centre.set(true);
         self.list = ListPane::default();
         if let Some(row) = self.atm_row(spot) {
             self.select(row);
@@ -618,7 +624,22 @@ impl ChainPane {
         let Some(row) = self.atm_row(spot) else {
             return false;
         };
+        self.centre.set(true);
         self.select(row)
+    }
+
+    /// The first row to draw when `visible` rows fit.
+    pub fn first_row(&self, visible: usize) -> usize {
+        let first = if visible > 0 && self.centre.take() {
+            self.display_row().saturating_sub(visible / 2)
+        } else {
+            self.list.viewport().get()
+        };
+        first.min(self.rows().len().saturating_sub(visible))
+    }
+
+    pub fn store_first_row(&self, row: usize) {
+        self.list.viewport().set(row);
     }
 
     pub fn atm_row(&self, spot: Option<f64>) -> Option<usize> {

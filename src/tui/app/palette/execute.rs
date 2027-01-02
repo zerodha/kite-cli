@@ -1,4 +1,5 @@
 use super::super::{App, ExecItem, MenuAction, Modal, PaneId, SearchState, ToastLevel};
+use crate::tui::instruments::Instrument;
 use crate::tui::palette::Jump;
 use crate::tui::settings;
 use crate::tui::ticket::{ConfirmState, PendingAction};
@@ -17,11 +18,7 @@ impl App {
             ExecItem::MoversPreset { key, .. } => self.select_movers_preset(key),
             ExecItem::Theme(name) => self.apply_theme(&name),
             ExecItem::Action(action) => self.exec_menu_action(action),
-            ExecItem::Instrument(inst) => {
-                self.select_or_add_watch(PaneId::TradingWatch, &inst);
-                self.show_pane(PaneId::TradingWatch);
-                self.ensure_candles(true);
-            }
+            ExecItem::Instrument(inst) => self.show_in_trading(&inst),
             ExecItem::Alert(inst) => self.open_alert_form(
                 &inst.exchange,
                 &inst.tradingsymbol,
@@ -61,6 +58,13 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Selects an instrument in the Trading watchlist, added first if it is not there.
+    pub(in crate::tui::app) fn show_in_trading(&mut self, inst: &Instrument) {
+        self.select_or_add_watch(PaneId::TradingWatch, inst);
+        self.show_pane(PaneId::TradingWatch);
+        self.ensure_candles(true);
     }
 
     pub(in crate::tui::app) fn apply_theme(&mut self, name: &str) {
@@ -150,7 +154,8 @@ mod tests {
     use super::super::super::{
         ExecItem, KeyCode, KeyEvent, KeyModifiers, MenuAction, Modal, SearchPurpose,
     };
-    use super::super::tests::{app_with_master, open, press, state, tabbed};
+    use super::super::tests::{app_with_master, fresh_app, open, press, state, tabbed};
+    use crate::tui::instruments::InstrumentStore;
     use crate::tui::workspace::PaneId;
 
     #[tokio::test]
@@ -205,6 +210,44 @@ mod tests {
             state(&app).selected_item(),
             Some(ExecItem::Action(MenuAction::NewAlert))
         ));
+    }
+
+    #[tokio::test]
+    async fn search_instrument_shows_the_pick_in_trading() {
+        use super::super::super::test_support::master_inst;
+        use crate::tui::marketwatch::WatchItem;
+        let listed = WatchItem {
+            exchange: "NSE".into(),
+            tradingsymbol: "INFY".into(),
+            instrument_token: 408_065,
+            segment: "NSE".into(),
+            ..WatchItem::default()
+        };
+        let first = WatchItem {
+            tradingsymbol: "SBIN".into(),
+            instrument_token: 779_521,
+            ..listed.clone()
+        };
+        for (symbol, token) in [("INFY", 408_065), ("TCS", 2_953_217)] {
+            let mut app = fresh_app(vec![first.clone(), listed.clone()]);
+            app.instruments = Some(std::sync::Arc::new(InstrumentStore::new(vec![
+                master_inst("NSE", "NSE", symbol, token),
+            ])));
+            app.set_pane(PaneId::PortfolioPositions);
+            open(&mut app, "Search instrument");
+            press(&mut app, KeyCode::Enter);
+            assert!(matches!(app.modals.last(), Some(Modal::Search(_))));
+            for c in symbol.chars() {
+                press(&mut app, KeyCode::Char(c));
+            }
+            press(&mut app, KeyCode::Enter);
+            assert!(app.modals.is_empty());
+            assert_eq!(app.focused_pane(), PaneId::TradingWatch, "{symbol}");
+            if symbol == "INFY" {
+                assert_eq!(app.pane_row(PaneId::TradingWatch), 1, "INFY is selected");
+                assert!(app.toasts().is_empty(), "nothing to report");
+            }
+        }
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use crate::instruments::{Instrument, InstrumentStore};
 use crate::tui::alerts::{AtoBasketDraft, DraftKey, validate_item};
+use crate::tui::ticks;
 use crate::util::read_json_file;
 use anyhow::{Context, Result, bail};
 use kiteconnect::{Alert, BasketOrderParams, Quote, ticker::Tick};
@@ -134,8 +135,9 @@ pub(super) fn saved(alert: &Alert) -> Result<AtoBasketDraft> {
     Ok(draft)
 }
 
-/// The fields of a quote that an alert can compare.
-pub(super) fn tick(quote: &Quote) -> Tick {
+/// The fields of a quote that an alert can compare. Kite sends 0 for a price it
+/// does not have, and for every quantity of an index.
+pub(super) fn tick(quote: &Quote, is_index: bool) -> Tick {
     let count = |value: Option<i64>| value.and_then(|value| u64::try_from(value).ok());
     #[expect(
         clippy::cast_possible_truncation,
@@ -145,17 +147,22 @@ pub(super) fn tick(quote: &Quote) -> Tick {
     let interest = |value: Option<f64>| value.map(|value| value as u64);
     let mut tick = Tick::default();
     tick.last_price = Some(quote.last_price);
-    tick.last_quantity = quote
-        .last_quantity
-        .and_then(|value| u32::try_from(value).ok());
-    tick.average_price = quote.average_price;
-    tick.volume = count(quote.volume);
-    tick.buy_quantity = count(quote.buy_quantity);
-    tick.sell_quantity = count(quote.sell_quantity);
     tick.open = Some(quote.ohlc.open);
     tick.high = Some(quote.ohlc.high);
     tick.low = Some(quote.ohlc.low);
     tick.close = Some(quote.ohlc.close);
+    ticks::discard_zero_prices(&mut tick);
+    tick.is_index = is_index;
+    if is_index {
+        return tick;
+    }
+    tick.last_quantity = quote
+        .last_quantity
+        .and_then(|value| u32::try_from(value).ok());
+    tick.average_price = quote.average_price.filter(|price| *price != 0.0);
+    tick.volume = count(quote.volume);
+    tick.buy_quantity = count(quote.buy_quantity);
+    tick.sell_quantity = count(quote.sell_quantity);
     tick.oi = interest(quote.oi);
     tick.oi_day_high = interest(quote.oi_day_high);
     tick.oi_day_low = interest(quote.oi_day_low);

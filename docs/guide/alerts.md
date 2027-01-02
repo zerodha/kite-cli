@@ -64,7 +64,7 @@ Repeat `--order` for more orders, or put a JSON array of them in a file and pass
 
 - The dry run shows the condition and every order (`arms` with `--json`). Review them before you pass `--confirm`: the alert can place them from then on.
 - An order that breaks one of these rules, or has any other field, is refused before anything is sent.
-- With `--confirm`, `kite` reads the current price first. It refuses a condition that is already true, because the orders would go out at once, and one it cannot check, such as `VolumeTraded` of an index.
+- With `--confirm`, `kite` reads the current price first. It refuses a condition that is already true, because the orders would go out at once, and one it cannot check, such as `VolumeTraded` of an index or `DayChange` of a share that has no previous close.
 - The condition needs a constant `--value`, and it cannot be on `MCX`, `NCO`, `CDS`, `BCD`, or a global index such as `GIFT NIFTY`.
 
 ## Modify an alert

@@ -2285,6 +2285,34 @@ fn an_alert_with_orders_is_not_sent_when_its_condition_cannot_be_checked() {
     }
 }
 
+/// A share that has not traded today has an average price of 0.
+#[test]
+fn an_alert_on_an_average_price_is_not_sent_before_the_first_trade() {
+    let setup = Setup::new();
+    cache_alert_instruments(&setup);
+    let mut quote: Value = serde_json::from_str(&fixture("quote.json")).unwrap();
+    quote["data"]["NSE:INFY"]["average_price"] = json!(0);
+    let quote = setup.server.mock(|when, then| {
+        when.method(GET).path("/quote");
+        then.status(200).json_body(quote);
+    });
+    let write = setup.server.mock(|when, then| {
+        when.method(POST).path("/alerts");
+        then.status(200).body(fixture("alerts_create.json"));
+    });
+    for operator in ["<=", ">="] {
+        let mut args = ATO_CREATE.to_vec();
+        let at = args.iter().position(|arg| *arg == "--operator").unwrap();
+        args[at + 1] = operator;
+        args.extend(["--attribute", "AverageTradePrice", "--confirm"]);
+        let sent = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+        let error = setup.normalized(&sent.stderr);
+        assert!(error.contains("cannot be checked"), "{operator}: {error}");
+    }
+    quote.assert_calls(2);
+    write.assert_calls(0);
+}
+
 /// The condition is NIFTY 50 <= 1400 for each attribute, then >= 1400.
 fn assert_index_alerts_are_refused(index: &Value) {
     let setup = Setup::new();

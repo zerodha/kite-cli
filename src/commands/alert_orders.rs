@@ -159,7 +159,7 @@ pub(super) fn tick(quote: &Quote, is_index: bool) -> Tick {
     tick.last_quantity = quote
         .last_quantity
         .and_then(|value| u32::try_from(value).ok());
-    tick.average_price = quote.average_price;
+    tick.average_price = quote.average_price.filter(|price| *price != 0.0);
     tick.volume = count(quote.volume);
     tick.buy_quantity = count(quote.buy_quantity);
     tick.sell_quantity = count(quote.sell_quantity);

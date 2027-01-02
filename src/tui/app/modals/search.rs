@@ -66,11 +66,11 @@ impl App {
                 if let Some(inst) = state.results.get(state.selected) {
                     match state.purpose {
                         SearchPurpose::AddToWatch => {
-                            let pane = match self.watch_instance(state.origin) {
-                                Some(_) => state.origin,
-                                None => PaneId::TradingWatch,
-                            };
-                            self.add_watch_item(pane, inst);
+                            if self.watch_instance(state.origin).is_some() {
+                                self.add_watch_item(state.origin, inst);
+                            } else {
+                                self.show_in_trading(inst);
+                            }
                         }
 
                         SearchPurpose::ChainUnderlying => {

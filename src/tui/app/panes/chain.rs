@@ -1232,6 +1232,44 @@ mod tests {
     }
 
     #[test]
+    fn a_click_below_the_last_strike_only_focuses_the_chain() {
+        let mut app = test_app();
+        app.set_workspace(Preset::Derivatives);
+        app.set_chain_for_test(test_chain());
+        app.focus_pane(PaneId::DerivativesChain);
+        app.set_selection(1);
+        let put = region_of_band(&app, ui::ChainBand::Put);
+        assert_eq!(usize::from(put.height), test_chain().rows.len());
+        let text = super::super::super::test_support::screen(&app, W, H);
+        assert!(!text.contains(", spot"), "{text}");
+
+        let other = *Preset::Derivatives
+            .panes()
+            .iter()
+            .find(|pane| **pane != PaneId::DerivativesChain)
+            .expect("a second pane");
+        app.focus_pane(other);
+        click(&mut app, W, H, put.x + 1, put.bottom());
+        assert_eq!(app.focused_pane(), PaneId::DerivativesChain);
+        assert!(app.derivatives_chain.call_focus(), "still on the calls");
+        assert_eq!(app.pane_row(PaneId::DerivativesChain), 1);
+    }
+
+    fn region_of_band(app: &App, want: ui::ChainBand) -> ratatui::layout::Rect {
+        render(app, W, H);
+        region_of(app, |action| {
+            matches!(
+                action,
+                ui::HitAction::Rows {
+                    list: ui::HitList::Chain { band, .. },
+                    ..
+                } if band == want
+            )
+        })
+        .rect
+    }
+
+    #[test]
     fn chain_a_sets_an_alert_on_the_focused_leg() {
         for (call_focus, tradingsymbol, token) in [
             (true, "NIFTY24100CE", 1001_u32),

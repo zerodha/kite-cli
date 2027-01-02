@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - The Trading chart of the TUI follows Watch again when you click or pick the row that is already selected, or switch watchlists. After `/` on the chart it kept the searched instrument until the cursor moved to another row, while Depth showed the selected one.
+- **Search instrument…** in the `Ctrl-K` menu of the TUI shows the instrument you pick in Trading, as typing its name in `Ctrl-K` does. From another pane it added the instrument to the watchlist and stayed there.
+- A click in the empty space below the last strike of the TUI option chain only focuses the pane. It picked the last strike, and the call or the put of the side you clicked.
 - `/` on the TUI option chain, and `kite options chain`, take an index by its own name, such as `NIFTY 50` or `NIFTY BANK`. They said it had no options, as its contracts are named `NIFTY` and `BANKNIFTY`.
 - Enabling an ATO alert is refused when its condition is already true, as its orders would go out at once. `kite alerts enable --confirm` reads the current price first, as `kite alerts create` does, and `r` in the TUI uses the live price when there is one.
 - An ATO alert, and the TUI alert form, accept a level of 0 for a quantity, such as `TotalBuyQuantity == 0`. They asked for a positive level.

@@ -140,7 +140,7 @@ fn draw_header(
             ));
             spans.push(Span::styled(" spot", format::dim()));
         }
-        None => spans.push(Span::styled(", spot", format::dim())),
+        None => spans.push(Span::styled(". spot", format::dim())),
     }
 
     spans.push(sep());
@@ -239,7 +239,8 @@ fn draw_table(
     if visible > 0 {
         input.pane.store_first_row(state.offset());
     }
-    record_row_hits(hits, area, &fit, &layout, state.offset());
+    let drawn = chain.rows.len().saturating_sub(state.offset());
+    record_row_hits(hits, area, &fit, &layout, state.offset(), drawn);
 }
 
 fn record_row_hits(
@@ -248,12 +249,16 @@ fn record_row_hits(
     fit: &columns::ColumnFit,
     layout: &columns::TableLayout,
     offset: usize,
+    drawn: usize,
 ) {
     let rows = Rect {
         x: area.x,
         y: area.y.saturating_add(2),
         width: area.width,
-        height: area.height.saturating_sub(3),
+        height: area
+            .height
+            .saturating_sub(3)
+            .min(u16::try_from(drawn).unwrap_or(u16::MAX)),
     };
     if rows.width == 0 || rows.height == 0 {
         return;

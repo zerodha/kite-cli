@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Enabling an ATO alert is refused when its condition is already true, as its orders would go out at once. `kite alerts enable --confirm` reads the current price first, as `kite alerts create` does, and `r` in the TUI uses the live price when there is one.
 - An ATO alert, and the TUI alert form, accept a level of 0 for a quantity, such as `TotalBuyQuantity == 0`. They asked for a positive level.
 - The check for a condition that is already true counts a day or intraday change that equals the level. A rise from 100 to 100.60 was taken as just below 0.6%.
+- `kite alerts create`, `modify` and `enable` refuse an ATO alert as one that cannot be checked when Kite sends 0 for a value it does not have. An alert on the volume of an index was sent, and the day change of a share with no previous close was its whole price.
 - The TUI option chain scrolls only when the selection reaches the top or bottom row, as the other tables do. It put the selected strike back in the middle every time, so the rows moved under the mouse on each click.
 - `kite watchlist remove` finds an instrument by every name that `kite watchlist add` knows it by, such as `INDICES:NIFTY 50`, and finds a row for which Kite sent no exchange. It said they were not on the watchlist.
 - `kite market quote`, `ohlc` and `ltp` take a symbol in any case, as other commands do. For `nse:infy` they said that Kite returned no quote.

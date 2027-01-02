@@ -264,8 +264,8 @@ async fn current_values(
     sides: &[(&String, &String, Attribute)],
 ) -> Result<Vec<f64>> {
     let store = instruments(rt, store).await?;
-    let mut keys = Vec::new();
-    for (exchange, symbol, _) in sides {
+    let mut found_sides = Vec::new();
+    for (exchange, symbol, attribute) in sides {
         // Quotes know an index by its exchange, not by `INDICES`.
         let found = store
             .by_exact_symbol(symbol)
@@ -280,21 +280,21 @@ async fn current_values(
                 )
             })
             .with_context(|| format!("instrument not found: {exchange}:{symbol}"))?;
-        keys.push(found.label());
+        found_sides.push((found.label(), found.is_index(), attribute));
     }
-    let refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let refs: Vec<&str> = found_sides.iter().map(|(key, ..)| key.as_str()).collect();
     let quotes = rt
         .with_session(|api| api.quote(&refs).into_future())
         .await
         .context("cannot check the condition against the current price")?;
-    keys.iter()
-        .zip(sides)
-        .map(|(key, (_, _, attribute))| {
+    found_sides
+        .iter()
+        .map(|(key, is_index, attribute)| {
             let quote = quotes
                 .get(key)
                 .with_context(|| format!("Kite sent no quote for {key} to check the condition"))?;
             attribute
-                .current_value(&alert_orders::tick(quote))
+                .current_value(&alert_orders::tick(quote, *is_index))
                 .with_context(|| {
                     format!(
                         "Kite has no {} for {key} now, so the condition cannot be checked",

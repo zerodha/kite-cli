@@ -2270,16 +2270,25 @@ fn a_saved_alert_that_compares_two_instruments_can_be_enabled() {
 
 #[test]
 fn an_alert_with_orders_is_not_sent_when_its_condition_cannot_be_checked() {
+    let quote: Value = serde_json::from_str(&fixture("quote.json")).unwrap();
+    let mut index = quote["data"]["NSE:INFY"].clone();
+    index["ohlc"]["open"] = json!(0);
+    index["ohlc"]["close"] = json!(0);
+    let quantities = ["volume", "oi", "average_price", "last_quantity"];
+    let mut without = index.clone();
+    for field in quantities {
+        without.as_object_mut().unwrap().remove(field);
+        index[field] = json!(0);
+    }
+    for index in [without, index] {
+        assert_index_alerts_are_refused(&index);
+    }
+}
+
+/// The condition is NIFTY 50 <= 1400 for each attribute, then >= 1400.
+fn assert_index_alerts_are_refused(index: &Value) {
     let setup = Setup::new();
     cache_alert_instruments(&setup);
-    let mut quote: Value = serde_json::from_str(&fixture("quote.json")).unwrap();
-    let mut index = quote["data"]["NSE:INFY"].take();
-    let fields = index.as_object_mut().unwrap();
-    for field in ["volume", "oi", "average_price"] {
-        fields.remove(field);
-    }
-    index["ohlc"]["open"] = json!(0);
-    index["last_quantity"] = json!(5_000_000_000_i64);
     let quote = setup.server.mock(|when, then| {
         when.method(GET).path("/quote");
         then.status(200)
@@ -2293,19 +2302,29 @@ fn an_alert_with_orders_is_not_sent_when_its_condition_cannot_be_checked() {
         "VolumeTraded",
         "OpenInterest",
         "AverageTradePrice",
+        "DayChange",
+        "DayChangePercent",
+        "IntraDayChange",
         "IntraDayChangePercent",
         "LastTradedQuantity",
     ];
     for attribute in attributes {
-        let mut args = ATO_CREATE.to_vec();
-        args[5] = "NSE:NIFTY 50";
-        args.extend(["--attribute", attribute, "--confirm"]);
-        let sent = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
-        let error = setup.normalized(&sent.stderr);
-        assert!(!sent.status.success(), "{attribute}");
-        assert!(error.contains("cannot be checked"), "{attribute}: {error}");
+        for operator in ["<=", ">="] {
+            let mut args = ATO_CREATE.to_vec();
+            args[5] = "NSE:NIFTY 50";
+            let at = args.iter().position(|arg| *arg == "--operator").unwrap();
+            args[at + 1] = operator;
+            args.extend(["--attribute", attribute, "--confirm"]);
+            let sent = setup.run(Path::new(env!("CARGO_BIN_EXE_kite")), &args, false);
+            let error = setup.normalized(&sent.stderr);
+            assert!(!sent.status.success(), "{attribute} {operator}");
+            assert!(
+                error.contains("cannot be checked"),
+                "{attribute} {operator}: {error}"
+            );
+        }
     }
-    quote.assert_calls(attributes.len());
+    quote.assert_calls(attributes.len() * 2);
     write.assert_calls(0);
 }
 

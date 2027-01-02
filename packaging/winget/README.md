@@ -3,17 +3,19 @@
 `Zerodha.KiteCLI` is not in
 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) yet.
 `template/` holds the manifests for its first submission. After that merges,
-winget-pkgs is the source of truth: the `winget` job in
-`.github/workflows/release.yml` runs `komac update` for each stable tag, which
-copies the previous manifest and changes only the version, URL, checksum,
-release date and release notes URL. Edit metadata such as the description in
-winget-pkgs, not here. Then delete `template/`.
+winget-pkgs is the source of truth: edit metadata such as the description
+there, not here, and delete `template/`. Each later stable release is submitted
+by hand with [komac](https://github.com/russellbanks/Komac).
 
 ## First submission
 
-Submit the first stable release in which `kite upgrade` refuses a binary that
-winget installed. Never submit 0.2.8 or older: their `kite upgrade` does not
-recognise a winget install and could overwrite winget's copy.
+Submit the first stable release with a signed `kite.exe`. Never submit 0.2.8 or
+older: their `kite upgrade` does not recognise a winget install and could
+overwrite winget's copy.
+
+`template/` uses manifest schema 1.28.0. If the
+[pull request template](https://github.com/microsoft/winget-pkgs/blob/master/.github/PULL_REQUEST_TEMPLATE.md)
+of winget-pkgs names a newer one, update it first.
 
 1. After that release is published, fill in the template from the repository
    root. The checksum comes from the release's `checksums.txt`:
@@ -35,10 +37,9 @@ recognise a winget install and could overwrite winget's copy.
    )
    ```
 
-2. Fork `microsoft/winget-pkgs` from the bot account described below, and copy
-   `dist/winget/manifests` over `manifests` in the fork.
-3. On Windows, check the manifests and install from them, with the version from
-   step 1:
+2. On Windows, check the manifests and install from them. Copy
+   `dist/winget/manifests` there and use the version from step 1. The first
+   command needs an administrator PowerShell:
 
    ```powershell
    winget settings --enable LocalManifestFiles
@@ -48,24 +49,37 @@ recognise a winget install and could overwrite winget's copy.
    kite upgrade --version X.Y.Z   # must refuse and name winget
    ```
 
-4. Open a pull request to `microsoft/winget-pkgs` and fill in its checklist.
-   The validation pipeline installs the package in a VM and scans it.
+3. Fork winget-pkgs once, then open the pull request:
 
-## After the first submission merges
+   ```bash
+   gh repo fork microsoft/winget-pkgs --clone=false
+   GITHUB_TOKEN=$(gh auth token) komac submit dist/winget/manifests/z/Zerodha/KiteCLI/X.Y.Z
+   ```
 
-Add the repository secret `WINGET_TOKEN`. Do not add it earlier: `komac update`
-only works for a package that already exists.
+4. Fill in the checklist on the pull request, and accept Microsoft's
+   Contributor License Agreement when its bot asks. It cannot merge without it.
+   The validation pipeline installs the package in a VM and scans it, then a
+   moderator reviews it.
 
-Use a classic personal access token with the `public_repo` scope from a
-dedicated bot account that owns the winget-pkgs fork and belongs to no
-organisation. `public_repo` can write to every public repository the account can
-push to, so never use a personal or Zerodha member account.
+## Later releases
 
-Without the secret, or when a submission fails, the `winget` job leaves a
-warning on the release run and the run stays green. Submit that version by hand
-with `komac update`. Prereleases (tags with a `-`) are never submitted.
+After the first submission merges, run this for each stable release, never for a
+prerelease (a tag with a `-`):
 
-Then add the public install instructions.
+```bash
+version=X.Y.Z   # the release to submit, without the v
+GITHUB_TOKEN=$(gh auth token) komac update Zerodha.KiteCLI \
+  --version "$version" \
+  --urls "https://github.com/zerodha/kite-cli/releases/download/v$version/kite-$version-x86_64-pc-windows-msvc.zip" \
+  --release-notes-url "https://github.com/zerodha/kite-cli/releases/tag/v$version"
+```
+
+It copies the previous manifest, changes only what differs in the new release,
+and shows the result before it opens a pull request.
+
+## Install instructions
+
+After the first submission merges, add the public install instructions.
 
 In `README.md`, after the PowerShell install command:
 
@@ -90,7 +104,7 @@ winget install Zerodha.KiteCLI
 In `CHANGELOG.md`, under `### Added` in `[Unreleased]`:
 
 ```markdown
-- Windows users can install `kite` with `winget install Zerodha.KiteCLI`. Each stable release is submitted to winget automatically.
+- Windows users can install `kite` with `winget install Zerodha.KiteCLI`.
 ```
 
 ## Runtime dependency
